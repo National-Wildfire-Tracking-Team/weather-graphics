@@ -7,7 +7,7 @@
     ['templates', 'Template Library'], ['assets', 'Asset Library'], ['projects', 'Saved Projects'], ['shared', 'Shared Projects (cloud)'], ['sep', 'Settings'], ['brand', 'Brand Settings'], ['exports', 'Export Center'], ['team', 'Team and permissions'], ['sep', 'Tools'], ['ext:plate-builder.html', 'Plate Builder (counties)']
   ];
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
-  const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Broadcast Control', '#/live']];
+  const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['starts', 'New Starts', '#/starts'], ['live', 'Live Broadcast Control', '#/live']];
   const TAB_OF = { incident: 'incidents' };   // sub-routes that belong to a top tab
   const tabOf = route => TAB_OF[route] || (TABS.some(t => t[0] === route) ? route : 'studio-home');
   const main = document.getElementById('main'), nav = document.getElementById('nav'), tabs = document.getElementById('tabs'), appEl = document.getElementById('app');
@@ -193,6 +193,7 @@
   views.team = () => NS.Cloud.teamView();
   views.incidents = () => NS.IncidentsView();
   views.incident = key => NS.IncidentPageView(key);
+  views.starts = arg => NS.FireStartsView(arg);
   views.resources = async () => { location.replace('#/incidents'); return h('div'); }; // old bookmark
   views.exports = async () => {
     const root = h('div', {}, h('h1', {}, 'Export Center'), h('p', { class: 'sub' }, 'Render any saved project at full resolution without opening the editor, and review recent exports. Files are verified (decoded size and transparency) before download.'));

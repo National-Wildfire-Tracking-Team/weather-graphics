@@ -1,0 +1,14 @@
+[Unit]
+Description=NWTT radio receiver uploader (transcribe scanner calls for the New Starts desk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+EnvironmentFile=/etc/nwtt-radio.env
+ExecStart=/home/pi/nwtt-radio/venv/bin/python /home/pi/nwtt-radio/nwtt_radio.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

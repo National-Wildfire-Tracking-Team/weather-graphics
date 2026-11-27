@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "about": "Team-maintained reporter sources for the Fire Starts tab (site/js/firestarts.js). Each entry is shown in the Reporter kit of every fire start whose location matches its scope. Scopes: national | state:XX | county:<5-digit FIPS> | dispatch:<NIFC dispatch unit ID, e.g. USCARRCC> | gacc:<GACC abbreviation, e.g. OSCC> | nws:<NWS office, e.g. SGX> | freqzone:<federal IA frequency zone, e.g. CA04>. Types: radio | social | media | official | camera | other. Only add sources you have checked; radio frequencies must come from a published plan (ICS-205, agency comms plan, or the NIFC frequency guides). Add entries in the app (Reporter kit -> Add a source) and use 'Export team sources' to produce an updated copy of this file.",
+  "entries": [
+    { "scope": "national", "type": "radio", "label": "National Air Guard (emergency aviation channel)", "freq": "168.6250 MHz", "note": "Emergency air-to-air / initial call only. Published in the NIFC National Interagency Aviation Frequency Guide." },
+    { "scope": "national", "type": "radio", "label": "National Flight Following", "freq": "168.6500 MHz", "note": "Dispatch flight following of interagency and contract aircraft (tone 110.9 Hz). Aircraft check-ins often name the incident before it is public." },
+    { "scope": "national", "type": "official", "label": "NIFC National Fire News", "url": "https://www.nifc.gov/fire-information/nfn" },
+    { "scope": "national", "type": "official", "label": "InciWeb", "url": "https://inciweb.wildfire.gov/" },
+    { "scope": "national", "type": "official", "label": "National Interagency Aviation Frequency Guide (find the IA frequency zone)", "url": "https://gacc.nifc.gov/gbcc/dispatch/ut-cdc/aviation/docs/National%20Aviation%20Frequency%20Guide%20Web.pdf", "note": "Copy hosted by a GACC dispatch center; check for the current year's edition." },
+    { "scope": "state:CA", "type": "official", "label": "CAL FIRE incidents", "url": "https://www.fire.ca.gov/incidents" },
+    { "scope": "state:CA", "type": "social", "label": "CAL FIRE on X (@CAL_FIRE)", "url": "https://x.com/CAL_FIRE" },
+    { "scope": "state:CA", "type": "camera", "label": "ALERTCalifornia camera map", "url": "https://cameras.alertcalifornia.org/" },
+    { "scope": "state:CA", "type": "official", "label": "Cal OES", "url": "https://www.caloes.ca.gov/" }
+  ]
+}

@@ -1,0 +1,25 @@
+# Example RTLSDR-Airband config for conventional NFM fire channels. Replace the frequencies with the ones published for your
+# area (agency ICS-205/comms plan, RadioReference, or the federal IA zone in the New Starts reporter kit). All channels on one
+# dongle must fit inside about 2 MHz around centerfreq. Check option names against the RTLSDR-Airband docs for your version.
+devices: ({
+  type = "rtlsdr";
+  index = 0;
+  gain = 35;
+  centerfreq = 151.0;          # MHz
+  correction = 0;              # ppm
+  mode = "multichannel";
+  channels: (
+    {
+      freq = 151.2500;         # EXAMPLE ONLY: your fire dispatch channel
+      modulation = "nfm";
+      label = "County Fire Dispatch";
+      outputs: ({ type = "file"; directory = "/home/pi/radio/calls"; filename_template = "County_Fire_Dispatch"; split_on_transmission = true; include_freq = false; });
+    },
+    {
+      freq = 151.4000;         # EXAMPLE ONLY: a second channel inside the same 2 MHz window
+      modulation = "nfm";
+      label = "Forest Dispatch";
+      outputs: ({ type = "file"; directory = "/home/pi/radio/calls"; filename_template = "Forest_Dispatch"; split_on_transmission = true; include_freq = false; });
+    }
+  );
+});
