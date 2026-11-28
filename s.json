@@ -1,0 +1,3 @@
+[{"address":"1402 Alki Ave Sw","type":"Natural Gas Odor","datetime":"2026-11-27T16:51:00.000","latitude":"47.590677","longitude":"-122.392767","report_location":{"type":"Point","coordinates":[-122.392767,47.590677]},"incident_number":"F260170571"}
+,{"address":"15th Ave Ne / Ne 52nd St","type":"Aid Response","datetime":"2026-11-27T16:49:00.000","latitude":"47.666428","longitude":"-122.311916","report_location":{"type":"Point","coordinates":[-122.311916,47.666428]},"incident_number":"F260170570"}
+,{"address":"13215 39th Ave Ne","type":"Aid Response","datetime":"2026-11-27T16:45:00.000","latitude":"47.724448","longitude":"-122.286397","report_location":{"type":"Point","coordinates":[-122.286397,47.724448]},"incident_number":"F260170568"}]

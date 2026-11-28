@@ -242,3 +242,7 @@ ul.fsteam li{display:flex;align-items:flex-start;gap:6px}
 #fsScanner details summary{cursor:pointer;margin:6px 0}
 ul.fscalls{max-height:320px;overflow:auto}
 @media (max-width:700px){.fskv{grid-template-columns:1fr}}
+.fslisten{margin:4px 0 10px}
+ul.fslog{list-style:none;margin:0;padding:0;max-height:180px;overflow:auto;font-size:12px;display:flex;flex-direction:column;gap:2px}
+ul.fslog li{color:var(--ink-muted)}
+ul.fslog li.keep{color:var(--ink)}

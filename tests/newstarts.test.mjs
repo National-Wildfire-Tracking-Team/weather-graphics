@@ -16,7 +16,12 @@ const WFIGS = { type: 'FeatureCollection', features: [inc('BAILEY', 'WF', -121.1
   inc('Prairie', 'WF', -97.5, 35.4, now - 30 * 60000, 'OK', 'Oklahoma', 3)] };
 const json = (r, body) => r.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
 
+// Seattle-style Socrata rows: local Pacific time without an offset.
+const pac = t => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(t)).replace(' ', 'T') + '.000';
+const SEA = [{ address: '4000 Discovery Park Blvd', type: 'Brush Fire', datetime: pac(now - 30 * 60000), latitude: '47.6573', longitude: '-122.4057', incident_number: 'F1' },
+  { address: '15th Ave Ne / Ne 52nd St', type: 'Aid Response', datetime: pac(now - 20 * 60000), latitude: '47.666', longitude: '-122.311', incident_number: 'F2' }];
 const { b, page, errs } = await launch();
+await page.route('https://data.seattle.gov/resource/**', r => json(r, SEA));
 await page.route('**/proxy/firms/**', r => r.fulfill({ status: 404, body: 'not here' }));
 await page.route('**/Satellite_VIIRS_Thermal_Hotspots_and_Fire_Activity/**', r => json(r, /geometry=-125/.test(decodeURIComponent(r.request().url())) ? MIRROR : { features: [] }));
 await page.route('**/NOAA_Satellite_Fire_Detections_(v1)/**', r => json(r, HMS));
@@ -87,14 +92,18 @@ check('team sources: national frequencies and California entries', /168\.6250/.t
 check('unreported start carries the unconfirmed warning', /Not in NIFC or CAL FIRE yet/.test(await page.textContent('#fsDet')));
 
 /* radio desk: pasted scanner notes */
-check('radio panel explains cloud receivers are not available without sign-in/cloud', /Pasted scanner notes still work/.test(await page.textContent('#fsScanner')));
+check('radio panel: receivers are optional, live listening works without them', /Live listening and pasted notes work without them/.test(await page.textContent('#fsScanner')));
+const feeds = await page.textContent('#fsFeeds');
+check('free dispatch feed loaded, only the fire call kept', /Seattle Fire 911 \(real time\) · 1/.test(feeds), feeds);
+const disp = await page.$$eval('#fsScanner li.st-radio', e => e.map(x => x.textContent));
+check('dispatch incident listed with its address and official tag', disp.length === 1 && /Wildfire \/ smoke/.test(disp[0]) && /dispatch/.test(disp[0]) && /4000 Discovery Park Blvd/.test(disp[0]) && /30 min ago/.test(disp[0]), disp);
 await page.click('#fsNotesBox summary');
 await page.fill('#fsNotesArea', 'Hemet, CA');
 const hhmm = new Date(now - 10 * 60000); const tm = String(hhmm.getHours()).padStart(2, '0') + ':' + String(hhmm.getMinutes()).padStart(2, '0');
 await page.fill('#fsNotes', tm + ' Engine 31 respond to a vegetation fire 4500 Pine Canyon Road\nEngine 31 on scene 2 acres moderate rate of spread structures threatened\nMedic 5 respond 100 Main Street for a fall');
 await page.click('#fsNotesAdd');
 await page.waitForSelector('#fsScanner li.st-radio', { timeout: 20000 });
-const rad = await page.$$eval('#fsScanner li.st-radio', e => e.map(x => x.textContent));
+const rad = await page.$$eval('#fsScanner li.st-radio', e => e.map(x => x.textContent).filter(t => !/Discovery Park/.test(t)));
 check('one radio incident from the two fire calls (medical call ignored)', rad.length === 1 && /2 calls/.test(rad[0]), rad);
 check('radio incident is geocoded, escalation flagged, satellite heat cross-linked', /4500 Pine Canyon Road/.test(rad[0]) && /structures threatened/.test(rad[0]) && /satellite heat/.test(rad[0]), rad[0]);
 check('satellite row shows radio traffic nearby', /radio traffic/.test(await page.textContent('#fsList li.st-new')));
@@ -103,6 +112,34 @@ await page.waitForFunction(() => /Radio: Wildfire/.test(document.getElementById(
 const det = await page.textContent('#fsDet');
 check('radio kit shows transcripts, size, escalation and the nearby satellite hotspot', /vegetation fire 4500 Pine Canyon Road/.test(det) && /2 acres/.test(det) && /structures threatened/.test(det) && /Hotspot .* km away/.test(det), det);
 check('radio kit warns about machine transcription', /Machine-transcribed/.test(det));
+
+/* live listening: fake tab audio (tone bursts = transmissions) and a stand-in transcriber (Whisper itself is not run in CI) */
+await page.evaluate(() => {
+  NS.Radio.saveManual([]);
+  const texts = ['Engine 12 respond to a brush fire 100 Main Street', 'Medic 3 respond for a fall'];
+  let n = 0; window.__segs = [];
+  NS.RadioListen.useTranscriber(async audio => { window.__segs.push(audio.length); return texts[n++ % texts.length]; });
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const ctx = new AudioContext(), osc = ctx.createOscillator(), gain = ctx.createGain(), dst = ctx.createMediaStreamDestination();
+    osc.frequency.value = 600; gain.gain.value = 0; osc.connect(gain).connect(dst); osc.start(); await ctx.resume();
+    let on = false; const tick = () => { on = !on; gain.gain.setValueAtTime(on ? 0.4 : 0, ctx.currentTime); setTimeout(tick, on ? 1500 : 1800); }; setTimeout(tick, 600);
+    return dst.stream;
+  };
+});
+await page.fill('#fsListenArea', 'Hemet, CA'); await page.fill('#fsListenLabel', 'Test Feed');
+await page.click('#fsListenStart');
+await page.waitForSelector('#fsListenStop', { timeout: 10000 });
+await page.waitForFunction(() => document.querySelectorAll('#fsListenLog li').length >= 2, null, { timeout: 30000 }).catch(() => {});
+const log = await page.$$eval('#fsListenLog li', e => e.map(x => x.className + ' ' + x.textContent));
+const segs = await page.evaluate(() => window.__segs);
+check('transmissions are cut from the audio and resampled to 16 kHz (~1.5 s each)', segs.length >= 2 && segs.every(n => n > 16000 * 0.9 && n < 16000 * 3.5), segs);
+check('live log shows every line; only the fire line is saved', log.some(t => /keep/.test(t) && /saved/.test(t) && /brush fire/.test(t)) && log.some(t => !/saved/.test(t) && /Medic 3/.test(t)), log);
+await page.waitForFunction(() => [...document.querySelectorAll('#fsScanner li.st-radio')].some(li => /Test Feed/.test(li.textContent)), null, { timeout: 15000 }).catch(() => {});
+const live = await page.$$eval('#fsScanner li.st-radio', e => e.map(x => x.textContent).filter(t => /Test Feed/.test(t)));
+check('live-transcribed fire call is geocoded and mapped like any radio call', live.length === 1 && /100 Main Street/.test(live[0]), live);
+check('medical traffic is not stored', !(await page.evaluate(() => JSON.stringify(NS.Radio.loadManual()))).includes('Medic 3'));
+await page.click('#fsListenStop');
+check('stop ends listening and restores the start form', await page.$('#fsListenStart') !== null && await page.evaluate(() => !NS.RadioListen.active));
 
 /* map */
 await page.waitForFunction(() => document.querySelector('#fsMap canvas'), null, { timeout: 20000 }).catch(() => {});
@@ -114,11 +151,16 @@ const unit = await page.evaluate(() => {
   const c = F.cluster([{ lat: 40, lon: -110, t, kind: 'viirs', sat: 'NOAA-20', frp: 1 }, { lat: 40.012, lon: -110, t, kind: 'viirs', sat: 'NOAA-20', frp: 1 }, { lat: 40.03, lon: -110, t, kind: 'goes', sat: 'GOES-West', frp: 1 }, { lat: 40.2, lon: -110, t, kind: 'viirs', sat: 'NOAA-20', frp: 1 }]);
   const R = NS.Radio;
   return { clusters: c.map(x => x.n).sort().join(','), cls: R.classify('smoke check reported, possible new start').cat, none: R.classify('Medic 5 respond for a fall'),
-    loc: R.extractLocations('working structure fire at elm street and 5th avenue').map(x => x.q).join('|'), down: R.classify('vegetation fire, forward progress stopped').downs.join() };
+    loc: R.extractLocations('working structure fire at elm street and 5th avenue').map(x => x.q).join('|'), down: R.classify('vegetation fire, forward progress stopped').downs.join(),
+    tz: new Date(R.zonedToUtc('2026-07-01T12:00:00', 'America/Los_Angeles')).toISOString(), alarm: R.classify('Automatic Fire Alarm Resd'),
+    seg: (() => { const sg = NS.RadioListen.segmenter(16000), fr = v => new Float32Array(1600).fill(v), out = []; for (let i = 0; i < 10; i++) out.push(...sg.push(fr(0.001))); for (let i = 0; i < 20; i++) out.push(...sg.push(fr(i % 2 ? 0.3 : -0.3))); for (let i = 0; i < 15; i++) out.push(...sg.push(fr(0.001))); return out.map(a => a.length); })() };
 });
 check('clustering: 2 km VIIRS links, GOES links up to 5 km, distant point separate', unit.clusters === '1,3', unit);
 check('classifier: smoke check -> wildfire; medical -> nothing; stopped flagged', unit.cls === 'wildfire' && unit.none === null && /stopped/.test(unit.down), unit);
 check('location extraction strips filler words', unit.loc === 'elm street and 5th avenue', unit);
+check('dispatch times without an offset are read in the feed time zone (PDT = UTC-7)', unit.tz === '2026-07-01T19:00:00.000Z', unit.tz);
+check('automatic fire alarms are ignored', unit.alarm === null);
+check('segmenter: 2 s burst -> one segment with pre-roll, ends after 1 s quiet', unit.seg.length === 1 && unit.seg[0] >= 32000 && unit.seg[0] <= 32000 + 16000 * 1.4, unit.seg);
 check('no page errors (the CAL FIRE stub aborts on purpose)', errs.filter(e => !/ERR_FAILED/.test(e)).length === 0, errs);
 await b.close();
 process.exit(summary() ? 1 : 0);

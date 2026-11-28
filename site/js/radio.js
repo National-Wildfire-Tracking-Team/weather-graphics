@@ -16,9 +16,10 @@
       /\bair ?attack\b/, /\b(air ?)?tankers?\b/, /\bvlat\b/, /\bseat \d+/, /\b(heli|helicopter|copter) ?\d*\b.*\b(bucket|drop|water)\b/, /\bdozers?\b/, /\bhand ?crews?\b/,
       /\bwildland (response|assignment|dispatch)\b/, /\bfull (wildland|vegetation|brush) (response|assignment)\b/, /\bspot fires?\b/, /\bslop ?over\b/, /\bhead of the fire\b/, /\b(left|right) flank\b/] },
     evac: { label: 'Evacuation / closure', color: '#F2B53D', rank: 1, re: [/\bevacuat\w*/, /\bshelter in place\b/, /\b(hard|road) closures?\b/, /\bclose (the )?(road|highway|freeway)\b/] },
-    structure: { label: 'Structure fire', color: '#FF8A3D', rank: 2, re: [/\b(structure|house|residential|commercial|apartment|garage|barn|building) fire\b/, /\bworking fire\b/, /\bfully involved\b/, /\b(smoke|flames|fire) showing\b/] },
-    hazmat: { label: 'Hazmat', color: '#B38CFF', rank: 3, re: [/\bhaz ?mat\b/, /\bgas leak\b/, /\bfuel spill\b/, /\bchemical (spill|leak)\b/] },
-    vehicle: { label: 'Vehicle fire', color: '#C9A227', rank: 4, re: [/\b(vehicle|car|truck|semi|rv|motorhome|tractor) fire\b/] }
+    structure: { label: 'Structure fire', color: '#FF8A3D', rank: 2, re: [/\b(structure|house|residential|commercial|apartment|garage|barn|building|chimney) fire\b/, /\bfire in (a |the )?(building|structure|house|residence|home)\b/, /\bworking fire\b/, /\bfully involved\b/, /\b(smoke|flames|fire) showing\b/] },
+    hazmat: { label: 'Hazmat', color: '#B38CFF', rank: 3, re: [/\bhaz ?mat\b/, /\bgas (leak|odor|smell)\b/, /\bnatural gas\b/, /\bfuel spill\b/, /\bchemical (spill|leak)\b/] },
+    vehicle: { label: 'Vehicle fire', color: '#C9A227', rank: 4, re: [/\b(vehicle|car|truck|semi|rv|motorhome|tractor|auto) fire\b/] },
+    otherfire: { label: 'Other fire', color: '#9AA7B8', rank: 5, re: [/\b(rubbish|dumpster|trash|garbage|electrical|transformer|pole|outside|illegal burn|debris) fire\b/] }
   };
   const UPGRADES = [[/\bstructures? (threatened|threat|involved)\b|\bstructure threat\b/, 'structures threatened'], [/\b(rapid|dangerous|critical|moderate to rapid) rate( of spread)?\b/, 'rapid spread'],
     [/\b(second|third|2nd|3rd|greater) alarm\b/, 'upgraded alarm'], [/\b(request\w*|need) (an? )?additional\b|\badditional (resources|engines|alarm)\b/, 'more resources requested'],
@@ -79,7 +80,7 @@
 
   /* ---------- grouping ---------- */
   const km = (a, b, c, d) => NS.FireStarts.km(a, b, c, d);
-  const COMPAT = { wildfire: ['wildfire', 'evac'], evac: ['wildfire', 'evac', 'structure', 'hazmat'], structure: ['structure', 'evac'], hazmat: ['hazmat', 'evac'], vehicle: ['vehicle', 'wildfire'] };
+  const COMPAT = { wildfire: ['wildfire', 'evac', 'otherfire'], evac: ['wildfire', 'evac', 'structure', 'hazmat'], structure: ['structure', 'evac'], hazmat: ['hazmat', 'evac'], vehicle: ['vehicle', 'wildfire'], otherfire: ['otherfire', 'wildfire'] };
   /* calls: [{id, t, rx, channel, talkgroup, transcript, cls, geo}] (newest or oldest first; sorted here).
      Located calls join an incident of a compatible category within 3 km and 90 min of its last call. Unlocated calls on the same receiver
      channel within 15 minutes of a located call are attached as follow-up traffic; the rest stay "unlocated". */
@@ -157,5 +158,51 @@
     return out;
   }
 
-  NS.Radio = { CATS, classify, extractLocations, group, geocode, store, load, unsubscribe, parseNotes, loadManual, saveManual, rxById, cloudReady };
+  /* ---------- free official dispatch feeds (data/dispatch-feeds.json) ----------
+     Some agencies publish live CAD incidents as open data. Each feed maps its own field names; incidents arrive geocoded, so they skip the
+     transcription and geocoding steps. Adapters: socrata (SODA JSON) and arcgis (FeatureServer query). Times without a zone use feed.tz. */
+  function zonedToUtc(str, tz) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/.exec(String(str || '')); if (!m) return Date.parse(str);
+    if (/[zZ]|[+-]\d\d:?\d\d$/.test(str) || !tz) return Date.parse(str);
+    const guess = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    const off = t => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+      return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t; };
+    let t = guess - off(guess); t = guess - off(t); return t;
+  }
+  function localIso(t, tz) { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t)).map(x => [x.type, x.value])); return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute + ':' + p.second; }
+  const ADAPTERS = {
+    async socrata(f, since) {
+      const q = new URLSearchParams({ $where: f.time + " > '" + localIso(since, f.tz) + "'", $order: f.time + ' DESC', $limit: '1000' });
+      const d = await NS.fetchJSON(f.url + (f.url.includes('?') ? '&' : '?') + q, 25000);
+      if (!Array.isArray(d)) throw new Error((d && d.message) || 'Unexpected response');
+      return d.map(r => ({ id: r[f.idField], t: zonedToUtc(r[f.time], f.tz), lat: +r[f.lat], lon: +r[f.lon], type: r[f.kind] || '', address: r[f.address] || '' }));
+    },
+    async arcgis(f, since) {
+      const q = new URLSearchParams({ where: f.where || '1=1', outFields: '*', orderByFields: f.time + ' DESC', resultRecordCount: '1000', returnGeometry: 'true', outSR: '4326', f: 'json' });
+      const d = await NS.fetchJSON(f.url.replace(/\/?$/, '') + '/query?' + q, 25000);
+      if (d.error) throw new Error(d.error.message || 'Query failed');
+      return (d.features || []).map(x => { const a = x.attributes || {}, g = x.geometry || {}, tv = a[f.time];
+        return { id: a[f.idField], t: typeof tv === 'number' ? tv : zonedToUtc(tv, f.tz), lat: f.lat ? +a[f.lat] : +g.y, lon: f.lon ? +a[f.lon] : +g.x, type: a[f.kind] || '', address: a[f.address] || '' }; })
+        .filter(x => x.t >= since);
+    }
+  };
+  let feedsP = null;
+  const loadFeedList = () => feedsP || (feedsP = NS.fetchJSON('data/dispatch-feeds.json', 15000).then(d => (d.feeds || []).filter(f => f.enabled !== false && ADAPTERS[f.type]), e => { feedsP = null; throw e; }));
+  async function loadFeeds(hours) {
+    const out = { incidents: [], status: [] }, since = Date.now() - hours * HOUR;
+    let feeds; try { feeds = await loadFeedList(); } catch (e) { out.status.push({ name: 'Dispatch feed list', err: e.message }); return out; }
+    await Promise.all(feeds.map(async f => {
+      try {
+        const rows = (await ADAPTERS[f.type](f, since)).filter(r => isFinite(r.lat) && isFinite(r.lon) && r.lat && r.t >= since);
+        let n = 0;
+        rows.forEach(r => { const cls = classify(r.type); if (!cls) return; n++;
+          out.incidents.push({ id: 'disp:' + f.id + ':' + (r.id || r.t + r.address), kind: 'dispatch', feed: f, cat: cls.cat, label: CATS[cls.cat].label, color: CATS[cls.cat].color, lat: r.lat, lon: r.lon,
+            place: r.address, exact: true, first: r.t, last: r.t, t: r.t, type: r.type, ups: [], downs: [], acres: null, calls: [] }); });
+        out.status.push({ name: f.name, n: rows.length, kept: n, home: f.home });
+      } catch (e) { out.status.push({ name: f.name, err: e.message, home: f.home }); }
+    }));
+    return out;
+  }
+
+  NS.Radio = { CATS, zonedToUtc, loadFeeds, classify, extractLocations, group, geocode, store, load, unsubscribe, parseNotes, loadManual, saveManual, rxById, cloudReady };
 })();

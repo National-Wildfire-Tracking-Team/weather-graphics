@@ -242,36 +242,76 @@
       const g = R.group(R.store.calls.filter(c => c.t >= since));
       g.incidents.forEach(i => { const c = cache.counties && countyAt(cache.counties, i.lat, i.lon); i.county = c; i.state = c ? c.state : ''; i.kind = 'radio'; i.t = i.last; i.status = 'radio';
         const rx = R.rxById(i.rx); i.rxName = rx ? rx.name : 'Unknown receiver'; });
-      st.radio = { incidents: g.incidents.filter(i => !st.state || i.state === st.state), unlocated: g.unlocated, all: g.incidents };
+      const disp = ((st.feeds && st.feeds.incidents) || []).filter(i => i.t >= since);
+      disp.forEach(i => { const c = cache.counties && countyAt(cache.counties, i.lat, i.lon); i.county = c; i.state = c ? c.state : (i.feed.state || ''); i.status = 'radio'; i.rxName = i.feed.name; });
+      const all = [...g.incidents, ...disp].sort((a, b) => b.t - a.t);
+      st.radio = { incidents: all.filter(i => !st.state || i.state === st.state), unlocated: g.unlocated, all };
     }
     const nearSat = i => rows.find(r => r.kind === 'hotspot' && km(r.lat, r.lon, i.lat, i.lon) <= 5);
     const nearRadio = r => (st.radio.all || []).find(i => km(r.lat, r.lon, i.lat, i.lon) <= 5);
+    async function refreshFeeds() { try { st.feeds = await NS.Radio.loadFeeds(Math.max(st.hours, 24)); } catch (e) { st.feeds = { incidents: [], status: [{ name: 'Dispatch feeds', err: e.message }] }; } }
     async function loadRadio() {
-      st.radioBusy = true; drawScanner();
+      st.radioBusy = true; drawScanner(); const fp = refreshFeeds();
       try { await NS.Radio.load(Math.max(st.hours, 24), c => { regroupRadio(); drawScanner(); drawList(); drawMap(); if (c.cls && c.cls.cat === 'wildfire') toast('Radio: ' + c.cls.label + (c.geo ? ' near ' + c.geo.name : '') + ' — "' + c.transcript.slice(0, 80) + '"', 'ok', 9000); }); }
       catch (e) { NS.Radio.store.err = e.message; }
-      st.radioBusy = false; regroupRadio(); drawScanner(); drawList(); drawMap();
+      await fp; st.radioBusy = false; regroupRadio(); drawScanner(); drawList(); drawMap();
     }
     function drawScanner() {
       const R = NS.Radio, S = R.store, cloud = S.status;
-      const head = h('h2', {}, 'Radio traffic', h('span', { class: 'hint' }, ' · scanner calls, last ' + st.hours + ' h'), ' ', h('span', { class: 'tag warn' }, 'UNVERIFIED'));
+      const head = h('h2', {}, 'Radio & dispatch', h('span', { class: 'hint' }, ' · last ' + st.hours + ' h'), ' ', h('span', { class: 'tag warn' }, 'UNVERIFIED'));
+      const feedLine = h('div', { class: 'row', id: 'fsFeeds', style: 'flex-wrap:wrap;gap:6px;margin-bottom:6px' }, h('span', { class: 'hint' }, 'Free dispatch feeds:'),
+        ...((st.feeds && st.feeds.status) || []).map(f => f.err ? h('span', { class: 'tag err', title: f.err }, f.name + ': error') : h('a', { class: 'tag ok', href: f.home || '#', target: '_blank', rel: 'noopener', title: f.n + ' calls in window, ' + f.kept + ' fire/hazmat-related' }, f.name + ' · ' + f.kept)),
+        st.feeds ? null : h('span', { class: 'hint' }, 'loading…'));
       const status = st.radioBusy ? h('p', { class: 'hint' }, 'Reading scanner calls…')
-        : cloud === 'cloud' ? h('p', { class: 'hint', id: 'fsRxStatus' }, S.receivers.length ? S.receivers.map(r => r.name + (r.active ? '' : ' (revoked)') + ' · last call ' + (r.last_seen ? ago(Date.parse(r.last_seen)) : 'never')).join(' · ') + ' · ' + S.calls.length + ' calls loaded, live updates on' : 'No receivers registered yet. An administrator can add one below; setup guide: OBS Setup Guide → Radio scanner.')
+        : cloud === 'cloud' ? h('p', { class: 'hint', id: 'fsRxStatus' }, 'NWTT receivers (optional): ', S.receivers.length ? S.receivers.map(r => r.name + (r.active ? '' : ' (revoked)') + ' · last call ' + (r.last_seen ? ago(Date.parse(r.last_seen)) : 'never')).join(' · ') + ' · ' + S.calls.length + ' calls loaded, live updates on' : 'No receivers registered yet. An administrator can add one below; setup guide: OBS Setup Guide → Radio scanner.')
         : cloud === 'error' ? h('div', { class: 'tag err', style: 'white-space:normal', id: 'fsRxStatus' }, S.err)
-        : h('p', { class: 'hint', id: 'fsRxStatus' }, cloud === 'signedout' ? 'Sign in to the NWTT cloud to see calls from team receivers. Pasted scanner notes still work.' : 'Team receivers need the shared cloud (config.json → supabase). Pasted scanner notes still work.');
+        : h('p', { class: 'hint', id: 'fsRxStatus' }, cloud === 'signedout' ? 'Optional NWTT receivers: sign in to the cloud to see them. Live listening and pasted notes work without them.' : 'Optional NWTT receivers need the shared cloud. Live listening and pasted notes work without them.');
       const items = st.radio.incidents;
       const lst = items.length ? h('ul', { class: 'incfeed fsrows' }, items.slice(0, 60).map(i => {
-        const lastCall = i.calls[i.calls.length - 1], sat = nearSat(i), isSel = st.sel && Math.abs(st.sel.lat - i.lat) < 1e-6 && Math.abs(st.sel.lon - i.lon) < 1e-6;
+        const lastCall = i.kind === 'dispatch' ? { transcript: 'Dispatched as: ' + i.type } : i.calls[i.calls.length - 1], sat = nearSat(i), isSel = st.sel && Math.abs(st.sel.lat - i.lat) < 1e-6 && Math.abs(st.sel.lon - i.lon) < 1e-6;
         return h('li', { class: 'fsrow st-radio' + (isSel ? ' sel' : ''), style: 'border-left-color:' + i.color, 'data-id': i.id, tabindex: '0', role: 'button', onclick: () => select({ lat: i.lat, lon: i.lon }, i), onkeydown: e => { if (e.key === 'Enter') select({ lat: i.lat, lon: i.lon }, i); } },
-          h('span', { class: 'when', title: when(i.first) }, ago(i.last)), h('span', { class: 'tag', style: 'border-color:' + i.color + ';color:' + i.color }, i.label),
+          h('span', { class: 'when', title: when(i.first) }, ago(i.last)), h('span', { class: 'tag', style: 'border-color:' + i.color + ';color:' + i.color }, i.label), i.kind === 'dispatch' ? h('span', { class: 'tag ok', title: 'Official dispatch (CAD) record from ' + i.feed.name }, 'dispatch') : null,
           h('span', { class: 'grow' }, h('b', {}, i.place || (i.lat.toFixed(3) + ', ' + i.lon.toFixed(3))), i.exact ? '' : h('span', { class: 'hint', title: 'Located from a street, highway or landmark, not an exact address' }, ' (approx.)'),
-            h('span', { class: 'hint' }, ' · ' + i.rxName + ' · ' + i.calls.length + ' call' + (i.calls.length === 1 ? '' : 's')), h('div', { class: 'posttext hint' }, '"' + lastCall.transcript.slice(0, 160) + '"')),
+            h('span', { class: 'hint' }, ' · ' + i.rxName + (i.kind === 'dispatch' ? '' : ' · ' + i.calls.length + ' call' + (i.calls.length === 1 ? '' : 's'))), h('div', { class: 'posttext hint' }, '"' + lastCall.transcript.slice(0, 160) + '"')),
           ...i.ups.map(u => h('span', { class: 'tag err' }, u)), ...i.downs.map(d => h('span', { class: 'tag ok' }, d)), sat ? h('span', { class: 'tag warn', title: 'Satellite hotspot within 5 km' }, 'satellite heat') : null);
-      })) : h('div', { class: 'empty', id: 'fsRadioEmpty' }, st.radioBusy ? 'Loading…' : 'No located fire, evacuation, hazmat or vehicle traffic in this window.');
+      })) : h('div', { class: 'empty', id: 'fsRadioEmpty' }, st.radioBusy ? 'Loading…' : 'No located fire, evacuation, hazmat or vehicle traffic in this window. Start live listening on an online scanner feed, paste notes, or add a dispatch feed.');
       const un = st.radio.unlocated;
       const unl = un.length ? h('details', { id: 'fsUnlocated' }, h('summary', { class: 'hint' }, un.length + ' detected call' + (un.length === 1 ? '' : 's') + ' without a usable location'),
         h('ul', { class: 'incsocial' }, un.slice(0, 50).map(c => { const rx = NS.Radio.rxById(c.rx); return h('li', {}, h('div', { class: 'row' }, h('span', { class: 'tag', style: 'border-color:' + R.CATS[c.cls.cat].color + ';color:' + R.CATS[c.cls.cat].color }, c.cls.label), h('span', { class: 'hint' }, ago(c.t) + ' · ' + (rx ? rx.name : '') + (c.channel ? ' · ' + c.channel : '')), c.geoErr ? h('span', { class: 'tag err', title: c.geoErr }, 'geocoding failed') : null), h('div', { class: 'posttext' }, c.transcript.slice(0, 400))); }))) : null;
-      fill(scan, head, status, lst, unl, notesForm(), receiversPanel());
+      fill(scan, head, feedLine, listenBox(), lst, unl, notesForm(), status, receiversPanel());
+    }
+    /* Listen live: Whisper in the browser on a shared tab (online scanner feed) or an audio input (scanner line-in). */
+    function listenBox() {
+      const L = NS.RadioListen, act = L.active;
+      L.hook = () => { if (!scan.isConnected) return; const s = document.getElementById('fsListenStatus'), lg = document.getElementById('fsListenLog'); if (s && L.statusText) { s.textContent = L.statusText[0]; s.className = 'tag ' + (L.statusText[1] || ''); } if (lg) fill(lg, ...logItems()); };
+      const logItems = () => L.log.slice(0, 12).map(e => h('li', { class: e.keep ? 'keep' : '' }, h('span', { class: 'hint' }, new Date(e.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + ' '), e.keep ? h('span', { class: 'tag warn' }, 'saved') : null, ' ' + e.text));
+      const src = h('select', { id: 'fsListenSrc', 'aria-label': 'Audio source' }, h('option', { value: 'tab' }, 'A browser tab playing a scanner feed'), h('option', { value: 'input' }, 'Audio input (scanner line-in or mic)'));
+      const area = h('input', { type: 'text', id: 'fsListenArea', placeholder: 'Area the feed covers, e.g. Hemet, CA', style: 'width:230px', value: (L.lastArea || ''), 'aria-label': 'Area the feed covers' });
+      const label = h('input', { type: 'text', id: 'fsListenLabel', placeholder: 'Feed name, e.g. Riverside Co. Fire', style: 'width:200px', value: (L.lastLabel || ''), 'aria-label': 'Feed name' });
+      const model = h('select', { id: 'fsListenModel', 'aria-label': 'Speech model' }, h('option', { value: 'tiny.en' }, 'Fast (tiny.en)'), h('option', { value: 'base.en' }, 'Accurate (base.en)'));
+      const start = async () => {
+        if (!area.value.trim()) { toast('Enter the area the feed covers, so spoken places can be found on the map.', 'err'); return; }
+        if (!NS.config.token) { toast('A Mapbox token is needed to place calls on the map.', 'err'); return; }
+        let g; try { g = (await NS.geocode(area.value.trim(), NS.config.token, { country: 'us' }))[0]; } catch (e) { toast('Area lookup failed: ' + e.message, 'err'); return; }
+        if (!g) { toast('Area not found: ' + area.value, 'err'); return; }
+        L.lastArea = area.value.trim(); L.lastLabel = label.value.trim();
+        const rxInfo = { id: 'listen:' + g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: (label.value.trim() || 'Live listen') + ' (' + g.name.split(',')[0] + ')', center_lat: g.center[1], center_lon: g.center[0], radius_km: 60 };
+        try {
+          await L.start({ source: src.value, rxInfo, model: model.value, label: label.value.trim() || 'Live listen',
+            onStatus: (t, lvl) => { L.statusText = [t, lvl]; L.hook && L.hook(); },
+            onLine: e => { L.hook && L.hook(); if (e.keep && scan.isConnected) loadRadio(); },
+            onStop: () => { if (scan.isConnected) drawScanner(); } });
+          drawScanner();
+        } catch (e) { toast(e.name === 'NotAllowedError' ? 'Audio sharing was cancelled.' : e.message, 'err', 9000); }
+      };
+      return h('div', { class: 'fssec fslisten', id: 'fsListen' },
+        h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, h('b', {}, 'Listen live (free)'), act ? h('span', { class: 'tag ok' }, 'ON · ' + act.label) : null,
+          act ? h('span', { id: 'fsListenStatus', class: 'tag ' + ((L.statusText || [])[1] || '') }, (L.statusText || ['Listening'])[0]) : null),
+        act ? null : h('div', { class: 'bar' }, src, label, area, model, h('button', { class: 'btn primary', id: 'fsListenStart', onclick: start }, 'Start listening')),
+        act ? h('div', { class: 'row' }, h('button', { class: 'btn danger', id: 'fsListenStop', onclick: () => { L.stop(); drawScanner(); } }, 'Stop listening'), h('span', { class: 'hint' }, 'Keeps listening while you use other tabs of the Studio.')) : null,
+        h('p', { class: 'hint' }, 'Open an online scanner feed in another tab (', h('a', { href: 'https://www.broadcastify.com/listen/', target: '_blank', rel: 'noopener' }, 'Broadcastify'), ', ', h('a', { href: 'https://openmhz.com/', target: '_blank', rel: 'noopener' }, 'OpenMHz'),
+          ' or an agency stream), press Start, pick that tab and tick "Share tab audio". Speech-to-text runs in this browser (free; the model downloads once). Only fire, smoke, evacuation and hazmat lines are kept, in this browser; audio is never stored.'),
+        L.log.length ? h('ul', { class: 'fslog', id: 'fsListenLog' }, ...logItems()) : act ? h('ul', { class: 'fslog', id: 'fsListenLog' }) : null);
     }
     function notesForm() {
       const area = h('input', { type: 'text', id: 'fsNotesArea', placeholder: 'Area, e.g. Hemet, CA', style: 'width:200px', 'aria-label': 'Area the scanner covers' });
@@ -439,12 +479,18 @@
       const link = (label, url) => h('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener' }, label + ' ↗');
       const kv = (k, ...v) => h('div', { class: 'fskv' }, h('span', { class: 'hint' }, k), h('span', {}, ...v));
       const head = h('div', { class: 'fskithead' }, h('h2', {}, 'Reporter kit'),
-        h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, row && row.kind === 'radio' ? h('span', { class: 'tag', style: 'border-color:' + row.color + ';color:' + row.color }, 'Radio: ' + row.label) : row ? h('span', { class: 'tag ' + STATUS[row.status][1], title: STATUS[row.status][2] }, STATUS[row.status][0]) : h('span', { class: 'tag' }, 'Custom location'),
+        h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, row && row.kind === 'dispatch' ? h('span', { class: 'tag ok' }, 'Dispatch: ' + row.type) : row && row.kind === 'radio' ? h('span', { class: 'tag', style: 'border-color:' + row.color + ';color:' + row.color }, 'Radio: ' + row.label) : row ? h('span', { class: 'tag ' + STATUS[row.status][1], title: STATUS[row.status][2] }, STATUS[row.status][0]) : h('span', { class: 'tag' }, 'Custom location'),
           h('b', { id: 'fsKitWhere' }, county ? county.name + ' County, ' + county.state : ll), h('span', { class: 'hint' }, ll),
           h('button', { class: 'btn sm', id: 'fsCopyBrief', onclick: () => copy(brief()) }, 'Copy brief'),
           h('button', { class: 'btn sm', onclick: () => copy(location.href.split('#')[0] + '#/starts/@' + lat.toFixed(4) + ',' + lon.toFixed(4)) }, 'Copy link'),
           h('button', { class: 'btn sm', onclick: () => { st.sel = null; st.selRow = null; delete kit.dataset.at; fill(kit); history.replaceState(null, '', '#/starts'); drawList(); if (selMarker) selMarker.remove(); } }, 'Close')));
       const det = sec('fsDet', 'Detection');
+      if (row && row.kind === 'dispatch') {
+        put(det, kv('Dispatch feed', row.feed.name), kv('Dispatched as', h('b', {}, row.type)), kv('Address', row.place || '—'), kv('Time', when(row.t) + ' (' + ago(row.t) + ')'),
+          row.feed.home ? h('div', {}, link('Feed', row.feed.home)) : null,
+          h('p', { class: 'hint' }, 'Official dispatch (CAD) record published by the agency. The call type is what was dispatched; crews may find something else on arrival.'));
+        const sat = nearSat(row); if (sat) put(det, kv('Satellite', 'Hotspot ' + km(sat.lat, sat.lon, row.lat, row.lon).toFixed(1) + ' km away, first seen ' + ago(sat.t)));
+      }
       if (row && row.kind === 'radio') {
         put(det, kv('Scanner', row.rxName), kv('First call', when(row.first) + ' (' + ago(row.first) + ')'), kv('Located from', (row.calls.find(c => c.geo) || { geo: {} }).geo.from + ' → ' + (row.place || '') + (row.exact ? '' : ' (approximate)')),
           row.acres != null ? kv('Size on radio', row.acres + ' acres') : null, row.ups.length ? kv('Escalation', row.ups.join(', ')) : null, row.downs.length ? kv('De-escalation', row.downs.join(', ')) : null,
@@ -473,9 +519,10 @@
       const facts = { ll, county, place: null, office: null, alerts: [], dispatch: null, gacc: null, zone: null, juris: null, cams: [] };
       function brief() {
         const L = [];
-        L.push((row && row.kind === 'radio' ? ('RADIO: ' + row.label).toUpperCase() : row ? STATUS[row.status][0].toUpperCase() : 'LOCATION') + ' — ' + (county ? county.name + ' County, ' + county.state : ll) + (facts.place ? ' (' + facts.place + ')' : ''));
+        L.push((row && row.kind === 'dispatch' ? ('DISPATCH: ' + row.type).toUpperCase() : row && row.kind === 'radio' ? ('RADIO: ' + row.label).toUpperCase() : row ? STATUS[row.status][0].toUpperCase() : 'LOCATION') + ' — ' + (county ? county.name + ' County, ' + county.state : ll) + (facts.place ? ' (' + facts.place + ')' : ''));
         L.push('Coordinates: ' + ll);
         if (row && row.c) L.push('Satellite: first ' + when(row.c.first) + ', ' + row.c.n + ' detection(s) by ' + row.c.sats.join(', ') + ', max FRP ' + row.c.maxFrp.toFixed(1) + ' MW, signal ' + row.sig + '. UNCONFIRMED until an agency confirms.');
+        if (row && row.kind === 'dispatch') L.push('Dispatch (' + row.feed.name + '): ' + row.type + ' at ' + row.place + ', ' + when(row.t));
         if (row && row.kind === 'radio') L.push('Radio (' + row.rxName + ', UNVERIFIED transcript): ' + row.calls.map(c => when(c.t) + ' "' + c.transcript.slice(0, 200) + '"').join(' / '));
         if (row && row.match) L.push((row.match.x.src === 'calfire' ? 'CAL FIRE' : 'NIFC') + ': ' + row.match.x.name + (row.match.x.start ? ', discovered ' + when(row.match.x.start) : ''));
         if (facts.dispatch) L.push('Dispatch: ' + facts.dispatch.DispName + ' (' + facts.dispatch.DispUnitID + ')' + (facts.dispatch.phone ? ', ' + phone(facts.dispatch.phone) : '') + (facts.dispatch.email ? ', ' + facts.dispatch.email : ''));
@@ -640,6 +687,7 @@
     }
 
     const timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); NS.Radio.unsubscribe(); return; } if (st.auto && !st.busy && !document.hidden) load(); }, AUTO_MS);
+    const feedTimer = setInterval(async () => { if (!root.isConnected) { clearInterval(feedTimer); return; } if (document.hidden || st.busy) return; await refreshFeeds(); regroupRadio(); drawScanner(); drawList(); drawMap(); }, 2 * 60000);
     const leave = () => setTimeout(() => { if (!root.isConnected) { NS.Radio.unsubscribe(); window.removeEventListener('hashchange', leave); } }, 0);
     window.addEventListener('hashchange', leave);
     drawBar(); drawSources(); drawList();

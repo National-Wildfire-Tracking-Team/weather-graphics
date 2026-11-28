@@ -1,4 +1,4 @@
-# Radio scanner setup (New Starts desk)
+# Radio scanner and dispatch feeds (New Starts desk)
 
 The **New Starts** tab puts possible incidents on one map from two feeds:
 
@@ -6,6 +6,37 @@ The **New Starts** tab puts possible incidents on one map from two feeds:
 - **Satellite heat** from NASA FIRMS (VIIRS) and NOAA GOES (HMS), checked against NIFC and CAL FIRE incidents.
 
 Everything on the desk is **unverified** until an agency confirms it. Click any item to open its reporter kit: dispatch center and phone, radio links, cameras, NWS office and alerts, and social searches.
+
+## Free, no hardware (start here)
+
+### Listen live
+
+The Studio transcribes an online scanner feed for you.
+
+1. In another browser tab, open a scanner feed for the area: a [Broadcastify](https://www.broadcastify.com/listen/) county page, the [OpenMHz](https://openmhz.com/) player, or an agency's own stream.
+2. In **New Starts → Radio & dispatch → Listen live**, pick *A browser tab playing a scanner feed*.
+3. Enter a feed name and the area the feed covers (for example "Hemet, CA"), then press **Start listening**.
+4. Chrome asks what to share. Pick the scanner tab and tick **Share tab audio**.
+
+Each transmission is transcribed by Whisper inside your browser. It's free and the speech model downloads once (about 40 MB for *Fast*, 80 MB for *Accurate*). Lines that mention fire, smoke, evacuations or hazmat are classified, located and put on the map. Other traffic is shown in the live log only and isn't kept.
+
+Listening continues while you use the rest of the Studio, but it stops if you close the Studio tab. If you own a physical scanner, connect its headphone jack to the computer's line-in (or use a USB audio adapter) and pick *Audio input*.
+
+Use Chrome or Edge. Other browsers may not share tab audio.
+
+### Free dispatch feeds
+
+Some agencies publish live 911/CAD incidents as open data (for example Seattle Fire's real-time 911 calls). These arrive with exact locations and are tagged **dispatch**.
+
+To add a feed, put an entry in `site/data/dispatch-feeds.json` with type `socrata` or `arcgis` and the feed's field names. Only fire, smoke, evacuation, hazmat and vehicle-fire call types are shown. Only add feeds an agency publishes for public use.
+
+### Paste scanner notes
+
+Reporters listening on any scanner can paste lines. See "No receiver yet?" below.
+
+## Optional: NWTT receivers (24/7, needs a Raspberry Pi)
+
+Use this when you want coverage running all day without a browser tab open.
 
 ## What it costs
 

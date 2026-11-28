@@ -1,0 +1,20 @@
+{
+  "about": "Free, official live dispatch (CAD) feeds shown in the New Starts tab (site/js/radio.js). Only add feeds an agency publishes as open data. type: socrata | arcgis. Field names map the feed's columns; tz is the zone of times that carry no offset. Incidents are kept only when their type matches a fire / smoke / evacuation / hazmat / vehicle-fire keyword.",
+  "feeds": [
+    {
+      "id": "seattle-fire",
+      "name": "Seattle Fire 911 (real time)",
+      "type": "socrata",
+      "url": "https://data.seattle.gov/resource/kzjm-xkqj.json",
+      "home": "https://data.seattle.gov/Public-Safety/Seattle-Real-Time-Fire-911-Calls/kzjm-xkqj",
+      "time": "datetime",
+      "tz": "America/Los_Angeles",
+      "lat": "latitude",
+      "lon": "longitude",
+      "kind": "type",
+      "address": "address",
+      "idField": "incident_number",
+      "state": "WA"
+    }
+  ]
+}
