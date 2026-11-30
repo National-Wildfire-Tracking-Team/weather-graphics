@@ -266,7 +266,7 @@
         L.timer = setTimeout(show, L.speed);
         for (const k of list.slice(start).concat(list.slice(0, start))) {   // load from the hour shown onward while already playing what is loaded
           if (L.stopped) return; if (L.frames.has(k)) continue;
-          try { L.frames.set(k, await p.fetch(Object.assign({ run: meta.run }, stepOf(k)))); }
+          try { L.frames.set(k, await p.fetch(Object.assign({ run: meta.run, noAws: every < 1 }, stepOf(k)))); }
           catch (e) { L.list = L.list.filter(x => x !== k); if (!L.stopped) toast('Skipped ' + NS.Models.stepLabel(stepOf(k).fhr, stepOf(k).min) + ': ' + e.message, 'err', 5000); }
         }
       }

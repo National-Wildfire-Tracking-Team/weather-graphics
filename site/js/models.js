@@ -37,6 +37,56 @@
   }
   const availableCached = (mid, run) => { const c = availCache[mid + '|' + run]; return c ? MODELS[mid].hours(run).filter(k => k <= c.max) : null; };
 
+  /* ---------- AWS: Sentinel's weather-models field builder (Lambda, us-west-2) ----------
+     Like Sentinel's Models tab: the builder makes every model run into 8-bit grayscale PNG frames on S3 (one per variable and
+     forecast hour), CloudFront serves them (config "modelFrames", e.g. https://<distribution>/weather-models; CORS open), and
+     the browser only colours them on the GPU (Mapbox raster-color). Here the colours come from our own scales (SCALES), so the
+     look is unchanged. Frames are cut into the same ~8x4 degree patches as before so they also sit right in Albers / globe.
+     Byte 0 = no data, 1..255 = the variable's range (linear or sqrt), units SI (°C, m/s, dBZ, mm). Frames exist for the runs the
+     builder made (its "current" run in the manifest, older ones kept 3 days); anything else falls back to the Supabase cache,
+     then to drawing in the browser. */
+  const AWS_VAR = { temp: 'temperature', gust: 'windGust', refc: 'compositeReflectivity', qpf: 'precipitationTotal' };
+  const awsBase = () => { const u = NS.config && NS.config.modelFrames; return u ? String(u).replace(/\/+$/, '') + '/fields/v1' : null; };
+  let awsMan = null;
+  function awsManifest() {
+    const base = awsBase(); if (!base) return Promise.resolve(null);
+    if (awsMan && awsMan.base === base && Date.now() - awsMan.at < 60000) return awsMan.p;
+    const p = fetch(base + '/manifest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    awsMan = { base, at: Date.now(), p }; return p;
+  }
+  const runId = run => ymd(run) + 'T' + hh(run) + 'Z';
+  async function awsCurrent(mid) { const m = await awsManifest(), c = m && m.models && m.models[mid] && m.models[mid].current; return c && c.complete !== false ? Date.parse(c.runTime) : null; }
+  /* Our colour scale as a Mapbox raster-color for an 8-bit frame: byte -> SI value -> display units -> LUT colour (with clear-below / fade). */
+  function rasterColor(fid, enc) {
+    const F = FIELDS[fid], S = SCALES[F.scale], L = lut(F.scale), native = fid === 'temp' ? x => x + 273.15 : x => x;
+    const out = ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)', 0.5, 'rgba(0,0,0,0)'];
+    for (let b = 1; b <= 255; b++) {
+      const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo), v = F.conv(native(si));
+      let a = 1, k; if (S.min != null && v < S.min) { a = S.fade ? Math.max(0, 1 - (S.min - v) / S.fade) : 0; k = L.pos(S.min) * 4; } else k = L.pos(v) * 4;
+      out.push(b, 'rgba(' + L.t[k] + ',' + L.t[k + 1] + ',' + L.t[k + 2] + ',' + a.toFixed(3) + ')');
+    }
+    return out;
+  }
+  async function fromAws(mid, fid, run, fhr) {
+    const base = awsBase(), m = base && await awsManifest(), md = m && m.models && m.models[mid], v = AWS_VAR[fid];
+    if (!md || !v || !(md.variables || []).includes(v) || !m.variables[v]) return null;
+    const img = md.image, lvl = img.levels && img.levels.hi ? 'hi' : 'lo', url = base + '/' + mid + '/' + runId(run) + '/' + v + '/' + lvl + '/' + pad(fhr, 3) + '.png';
+    const r = await fetch(url).catch(() => null); if (!r || !r.ok) return null;   // that run/hour was not built on AWS: next source
+    const bm = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const [w, s, e, n] = img.bounds, W = bm.width, H = bm.height, my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s);
+    const iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / W;
+    const full = document.createElement('canvas'); full.width = W; full.height = H; const fx = full.getContext('2d', { willReadFrequently: true }); fx.drawImage(bm, 0, 0); bm.close && bm.close();
+    const pc = document.createElement('canvas'), px = pc.getContext('2d'), nx = Math.max(1, Math.round((e - w) / 8)), ny = Math.max(1, Math.round((n - s) / 4)), tiles = [];
+    for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
+      const x0 = Math.max(0, Math.round(W * b / nx) - 1), x1 = Math.min(W, Math.round(W * (b + 1) / nx) + 1), y0p = Math.max(0, Math.round(H * a / ny) - 1), y1p = Math.min(H, Math.round(H * (a + 1) / ny) + 1);
+      const d = fx.getImageData(x0, y0p, x1 - x0, y1p - y0p); let any = false; for (let q = 0; q < d.data.length; q += 4) if (d.data[q]) { any = true; break; }
+      if (!any) continue;
+      pc.width = x1 - x0; pc.height = y1p - y0p; px.putImageData(d, 0, 0);
+      tiles.push({ image: pc.toDataURL('image/png'), coordinates: [[ix(x0), iy(y0p)], [ix(x1), iy(y0p)], [ix(x1), iy(y1p)], [ix(x0), iy(y1p)]] });
+    }
+    return { tiles, coordinates: [[w, n], [e, n], [e, s], [w, s]], raster: rasterColor(fid, m.variables[v].encoding), meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'AWS frame ' + v + ' (' + lvl + ')', source: 'aws' } };
+  }
+
   const runCache = {};
   /* "Latest" = the newest COMPLETE run (every forecast hour published), so any hour picked from it exists.
      Newer runs still being published are kept in runCache[mid].partial and offered separately ("in progress"). */
@@ -48,7 +98,14 @@
       const run = start - k * step, hrs = M.hours(run), av = await availableHours(mid, run);
       if (!av.length) continue;
       if (firstAny == null) firstAny = run;
-      if (av[av.length - 1] === hrs[hrs.length - 1]) { runCache[mid] = { run, at: Date.now(), partial }; return run; }
+      if (av[av.length - 1] === hrs[hrs.length - 1]) {
+        const aws = await awsCurrent(mid).catch(() => null);
+        if (aws && aws < run && run - aws <= M.back * step) {   // "Latest" = the run built on AWS (what Sentinel shows); newer NOAA runs stay pickable
+          const newer = []; for (let t = start; t > aws; t -= step) { if ((await availableHours(mid, t)).length) newer.push(t); }
+          runCache[mid] = { run: aws, at: Date.now(), partial: newer, aws: true }; return aws;
+        }
+        runCache[mid] = { run, at: Date.now(), partial, aws: !!aws && aws === run }; return run;
+      }
       partial.push(run);
     }
     if (firstAny != null) { runCache[mid] = { run: firstAny, at: Date.now(), partial: partial.filter(r => r !== firstAny) }; return firstAny; }   // nothing complete: newest with any hour
@@ -137,6 +194,7 @@
         if (!cfg.run || cfg.run === 'latest') {   // "Latest": if that hour is not out (e.g. a 48-hour hour on an 18-hour run), use the newest run that has it
           for (const r of NS.Models.runs(M.id, run)) { if ((await availableHours(M.id, r)).includes(min ? fhr + 1 : fhr)) { run = r; break; } }
         }
+        if (!min && !cfg.noAws) { try { const c = await fromAws(M.id, fid, run, fhr); if (c) return c; } catch (e) { console.warn('AWS model frames unavailable:', e.message); } }
         try { const c = await fromCache(M.id, fid, run, fhr, min); if (c) return c; }
         catch (e) { console.warn('Model cache (Supabase) unavailable, drawing in the browser:', e.message); }
         const fld = await loadField(M.id, fid, run, fhr, min), img = render(fld);
@@ -145,7 +203,7 @@
     });
   }));
 
-  NS.Models = { subhOk: C.subhOk, stepLabel: C.stepLabel, latestRunCached: mid => runCache[mid] && runCache[mid].run, partialRuns: mid => (runCache[mid] && runCache[mid].partial) || [], availableHours, availableCached,
+  NS.Models = { awsManifest, rasterColor, subhOk: C.subhOk, stepLabel: C.stepLabel, latestRunCached: mid => runCache[mid] && runCache[mid].run, partialRuns: mid => (runCache[mid] && runCache[mid].partial) || [], availableHours, availableCached,
     /* Hour <option>s for a run: hours not published yet are disabled and marked. */
     hourOptions(h, mid, run, selected, F) {
       const av = availableCached(mid, run);
@@ -155,8 +213,9 @@
     runOptions(h, mid, selected) {
       const lr = runCache[mid] && runCache[mid].run; if (lr == null) return [h('option', { value: 'latest' }, 'Latest (looking it up…)')];
       const lab = r => fmtRun(mid, r) + ', ' + new Date(r).toISOString().slice(0, 10);
-      const part = (runCache[mid].partial || []).map(r => { const av = availableCached(mid, r) || []; return h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r) + ' · in progress' + (av.length ? ' (F00–F' + pad(av[av.length - 1], 2) + ' out)' : '')); });
-      return part.concat(h('option', { value: 'latest', selected: !selected || selected === 'latest' }, 'Latest complete (' + lab(lr) + ')'),
+      const part = (runCache[mid].partial || []).map(r => { const av = availableCached(mid, r) || [], hrs = MODELS[mid].hours(r), done = av.length && av[av.length - 1] === hrs[hrs.length - 1];
+        return h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r) + (done ? ' · newer than the AWS run (drawn on demand)' : ' · in progress' + (av.length ? ' (F00–F' + pad(av[av.length - 1], 2) + ' out)' : ''))); });
+      return part.concat(h('option', { value: 'latest', selected: !selected || selected === 'latest' }, 'Latest complete (' + lab(lr) + (runCache[mid].aws ? ', on AWS' : '') + ')'),
         NS.Models.runs(mid, lr).slice(1).map(r => h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r))));
     },
     MODELS, FIELDS, SCALES, latestRun, loadField, value, render, lut, fmtRun, fmtValid,
