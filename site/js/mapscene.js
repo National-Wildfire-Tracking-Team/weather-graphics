@@ -179,6 +179,7 @@
       try { m.setProjection(s.projection || 'mercator'); } catch (e) {}
       this.applyToggles();
       this.installOverlays();
+      this.installFocus();
       this.installFeatureLayers();
       this.refreshFeatures();
       this.applyTerrain();
@@ -309,29 +310,40 @@
        canvas (no image decoding, ~ms) and coloured on the GPU by raster-color, then it crossfades in (fadeMs; 0 = instant swap while
        scrubbing). Saved projects and exports still use the image patches (data.tiles). */
     showFrame(p, sid, d, op, before) {
-      const m = this.map, fr = d.frame, key = fr.W + 'x' + fr.H + '|' + d.coordinates.join(','), tgt = Math.min(1, op / 0.85);
+      const m = this.map, fr = d.frame, merc = (this.state.projection || 'mercator') === 'mercator', w = d.coordinates[0][0], n = d.coordinates[0][1], e = d.coordinates[1][0], s = d.coordinates[2][1];
+      // One canvas covers the frame in Mercator (exact); in Albers / globe a canvas is stretched linearly between its corners, so ~8°×4° pieces.
+      const nx = merc ? 1 : Math.max(1, Math.round((e - w) / 8)), ny = merc ? 1 : Math.max(1, Math.round((n - s) / 4));
+      const key = fr.W + 'x' + fr.H + '|' + d.coordinates.join(',') + '|' + nx + 'x' + ny, tgt = Math.min(1, op / 0.85);
       this._cv = this._cv || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {}; this._imgKey = this._imgKey || {};
       this.dropImages(sid, x => x != null);   // image patches of earlier hours
       let c = this._cv[sid];
-      if (!c || c.key !== key || !m.getSource(sid + '-cv0')) {
+      if (!c || c.key !== key || !m.getSource(sid + '-cv0-0')) {
         this.dropCanvas(sid);
-        c = this._cv[sid] = { key, k: 0, frame: null, s: [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = fr.W; cv.height = fr.H; const x = cv.getContext('2d'), img = x.createImageData(fr.W, fr.H); for (let j = 3; j < img.data.length; j += 4) img.data[j] = 255; return { cv, x, img }; }) };
-        [0, 1].forEach(i => { m.addSource(sid + '-cv' + i, { type: 'canvas', canvas: c.s[i].cv, coordinates: d.coordinates, animate: false });
-          m.addLayer({ id: sid + '-img-cv' + i, type: 'raster', source: sid + '-cv' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } }, before); });
+        const my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s), iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / fr.H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / fr.W;
+        const parts = []; for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
+          const x0 = Math.max(0, Math.round(fr.W * b / nx) - (b ? 1 : 0)), x1 = Math.min(fr.W, Math.round(fr.W * (b + 1) / nx) + (b < nx - 1 ? 1 : 0)), ya = Math.max(0, Math.round(fr.H * a / ny) - (a ? 1 : 0)), yb = Math.min(fr.H, Math.round(fr.H * (a + 1) / ny) + (a < ny - 1 ? 1 : 0));
+          parts.push({ x0, x1, y0: ya, y1: yb, coordinates: [[ix(x0), iy(ya)], [ix(x1), iy(ya)], [ix(x1), iy(yb)], [ix(x0), iy(yb)]] });
+        }
+        c = this._cv[sid] = { key, k: 0, frame: null, parts, s: [0, 1].map(() => parts.map(q => { const cv = document.createElement('canvas'); cv.width = q.x1 - q.x0; cv.height = q.y1 - q.y0; const x = cv.getContext('2d'), img = x.createImageData(cv.width, cv.height); for (let j = 3; j < img.data.length; j += 4) img.data[j] = 255; return { cv, x, img }; })) };
+        [0, 1].forEach(i => parts.forEach((q, k) => { m.addSource(sid + '-cv' + i + '-' + k, { type: 'canvas', canvas: c.s[i][k].cv, coordinates: q.coordinates, animate: false });
+          m.addLayer({ id: sid + '-img-cv' + i + '-' + k, type: 'raster', source: sid + '-cv' + i + '-' + k, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } }, before); }));
       }
-      if (c.frame === fr) { m.setPaintProperty(sid + '-img-cv' + c.k, 'raster-opacity', tgt); return; }   // same frame: opacity only
-      const n = c.frame ? 1 - c.k : c.k, o = 1 - n, t = c.s[n], a = t.img.data, by = fr.bytes;
-      for (let i = 0, j = 0; i < by.length; i++, j += 4) a[j] = by[i];
-      t.x.putImageData(t.img, 0, 0);
-      const src = m.getSource(sid + '-cv' + n); src.play(); m.once('render', () => { try { if (this._cv[sid] === c) src.pause(); } catch (e) {} });
-      const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220), nl = sid + '-img-cv' + n, ol = sid + '-img-cv' + o;
-      if (c.frame) m.moveLayer(nl, m.getStyle().layers[m.getStyle().layers.findIndex(l => l.id === ol) + 1].id);   // new frame just above the old one
-      m.setPaintProperty(nl, 'raster-opacity-transition', { duration: c.frame ? D : 0, delay: 0 }); m.setPaintProperty(nl, 'raster-opacity', tgt);
-      if (c.frame) { m.setPaintProperty(ol, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(ol, 'raster-opacity', 0); }
-      c.k = n; c.frame = fr; const g = (this._imgGen[p.id] || 0) + 1; this._imgGen[p.id] = g; this._imgShown[p.id] = g; this._imgKey[p.id] = null;
+      const L = i => c.parts.map((q, k) => sid + '-img-cv' + i + '-' + k);
+      if (c.frame === fr) { L(c.k).forEach(l => m.setPaintProperty(l, 'raster-opacity', tgt)); return; }   // same frame: opacity only
+      const nk = c.frame ? 1 - c.k : c.k, ok = 1 - nk, by = fr.bytes, W = fr.W;
+      c.parts.forEach((q, k) => { const t = c.s[nk][k], a = t.img.data;
+        for (let y = q.y0, j = 0; y < q.y1; y++) { const o = y * W; for (let x = q.x0; x < q.x1; x++, j += 4) a[j] = by[o + x]; }
+        t.x.putImageData(t.img, 0, 0); const src = m.getSource(sid + '-cv' + nk + '-' + k); src.play(); m.once('render', () => { try { if (this._cv[sid] === c) src.pause(); } catch (e2) {} }); });
+      const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220), newL = L(nk), oldL = L(ok);
+      if (c.frame) { const ls = m.getStyle().layers, last = ls.reduce((ix, l, i2) => oldL.includes(l.id) ? i2 : ix, -1), nxt = ls.slice(last + 1).find(l => !newL.includes(l.id)); newL.forEach(l => m.moveLayer(l, nxt && nxt.id)); }   // new frame just above the old one
+      newL.forEach(l => { m.setPaintProperty(l, 'raster-opacity-transition', { duration: c.frame ? D : 0, delay: 0 }); m.setPaintProperty(l, 'raster-opacity', tgt); });
+      if (c.frame) oldL.forEach(l => { m.setPaintProperty(l, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(l, 'raster-opacity', 0); });
+      c.k = nk; c.frame = fr; const g = (this._imgGen[p.id] || 0) + 1; this._imgGen[p.id] = g; this._imgShown[p.id] = g; this._imgKey[p.id] = null;
     }
     dropCanvas(sid) {
-      const m = this.map; [0, 1].forEach(i => { if (m.getLayer(sid + '-img-cv' + i)) m.removeLayer(sid + '-img-cv' + i); if (m.getSource(sid + '-cv' + i)) m.removeSource(sid + '-cv' + i); });
+      const m = this.map, st = m.getStyle() || {};
+      (st.layers || []).filter(l => l.id.startsWith(sid + '-img-cv')).forEach(l => m.removeLayer(l.id));
+      Object.keys(st.sources || {}).filter(id => id.startsWith(sid + '-cv')).forEach(id => m.removeSource(id));
       if (this._cv) delete this._cv[sid];
     }
     dropImages(sid, keep) {
@@ -348,6 +360,34 @@
           'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } }, before);
       m.addLayer({ id: sid + '-pts', type: 'circle', source: sid, filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]],
         paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1 } }, before);
+    }
+    /* "Show only" (NS.Focus): mask everything outside the chosen states / counties / region (hidden or dimmed, over the basemap,
+       data layers and labels), with an outline around the area; drawn features stay on top. Loads the shapes on first use. */
+    installFocus() {
+      const m = this.map, f = this.state.focus, st = () => (m.getStyle() || {});
+      const imgs = () => (st().layers || []).filter(l => l.id.startsWith('ns-focus-img')).map(l => l.id);
+      const dropImg = () => { imgs().forEach(l => m.removeLayer(l)); Object.keys(st().sources || {}).filter(x => x.startsWith('ns-focus-img')).forEach(x => m.removeSource(x)); };
+      const off = () => { dropImg(); ['ns-focus-mask', 'ns-focus-line'].forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); ['ns-focus-mask', 'ns-focus-area'].forEach(i => { if (m.getSource(i)) m.removeSource(i); }); this._focusKey = null; };
+      if (!NS.Focus || !NS.Focus.active(f)) { off(); return; }
+      if (!NS.Focus.ready()) { NS.Focus.load().then(() => { if (this.map && !this.destroyed) { this.installFocus(); this.installFeatureLayers(); } }).catch(e => this.opts.onError && this.opts.onError('Show only: ' + e.message)); return; }
+      const split = (this.state.projection || 'mercator') !== 'mercator', key = JSON.stringify([f.kind, f.ids, f.region, split]);
+      if (key !== this._focusKey || !imgs().length) {   // shapes or projection changed: rebuild (colour / mode / outline changes only repaint)
+        const g = NS.Focus.build(f, { split }); if (!g) { off(); return; }
+        dropImg();
+        if (m.getSource('ns-focus-mask')) m.getSource('ns-focus-mask').setData(g.mask); else m.addSource('ns-focus-mask', { type: 'geojson', data: g.mask });
+        if (m.getSource('ns-focus-area')) m.getSource('ns-focus-area').setData(g.area); else m.addSource('ns-focus-area', { type: 'geojson', data: g.area });
+        g.images.forEach((im, n) => { m.addSource('ns-focus-img-' + n, { type: 'image', url: im.url, coordinates: im.coordinates });
+          m.addLayer({ id: 'ns-focus-img-' + n, type: 'raster', source: 'ns-focus-img-' + n, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color-mix': [1, 0, 0, 0], 'raster-color-range': [0, 1] } }); });
+        this._focusKey = key;
+      }
+      if (!m.getLayer('ns-focus-mask')) m.addLayer({ id: 'ns-focus-mask', type: 'fill', source: 'ns-focus-mask', paint: { 'fill-antialias': false } });
+      if (!m.getLayer('ns-focus-line')) m.addLayer({ id: 'ns-focus-line', type: 'line', source: 'ns-focus-area', layout: { 'line-join': 'round' }, paint: {} });
+      const col = f.color || '#0C1119', op = f.mode === 'dim' ? 0.62 : 1, il = imgs();
+      m.setPaintProperty('ns-focus-mask', 'fill-color', col); m.setPaintProperty('ns-focus-mask', 'fill-opacity', op);
+      il.forEach(l => { m.setPaintProperty(l, 'raster-color', ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)', 1, col]); m.setPaintProperty(l, 'raster-opacity', op); });
+      m.setPaintProperty('ns-focus-line', 'line-color', f.lineColor || '#FFFFFF'); m.setPaintProperty('ns-focus-line', 'line-width', f.lineWidth || 2.5); m.setPaintProperty('ns-focus-line', 'line-opacity', f.outline === false ? 0 : 0.95);
+      const top = (st().layers || []).find(l => /^ns-(fill|line-|pts|labels|draft|sel)/.test(l.id));   // drawn features and Map Studio handles stay above
+      ['ns-focus-mask'].concat(il, ['ns-focus-line']).forEach(i => m.moveLayer(i, top && top.id));   // above the basemap, data layers and labels
     }
     installFeatureLayers() {
       const m = this.map;
@@ -481,6 +521,7 @@
       if (!state.layerData[p.id]) { await NS.fetchLayer(state, p.id); }
       if (!state.layerData[p.id]) throw new Error('Layer "' + p.name + '" is enabled but its data could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + '). Disable the layer or try again.');
     }
+    if (NS.Focus && NS.Focus.active(state.focus)) await NS.Focus.load();   // "Show only" shapes ready before the off-screen map installs
     const holder = document.createElement('div');
     holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + w + 'px;height:' + h + 'px;pointer-events:none';
     document.body.appendChild(holder);

@@ -145,6 +145,8 @@
         if (tool === 'select') { if (dragging) return; const id = hit(e.point); selectFeature(id); return; }
         if (tool === 'marker') { addFeature('marker', { type: 'Point', coordinates: ll }, { label: '', size: defaults.size }); return; }
         if (tool === 'value') { placeValue(ll); return; }
+        if (tool === 'focuspick') { const f = state.focus; if (!f || !NS.Focus.ready()) return; const id = NS.Focus.pick(ll[0], ll[1], f.kind === 'county' ? 'county' : 'state'); if (!id) return;
+          f.ids = f.ids.includes(id) ? f.ids.filter(x => x !== id) : f.ids.concat(id); changed = true; scene.installFocus(); scene.installFeatureLayers(); renderLeft(); return; }
         if (tool === 'label') { addFeature('label', { type: 'Point', coordinates: ll }, { label: 'Label', size: 0, labelAnchor: 'center', labelSize: 22 }); return; }
         if (tool === 'circle') { if (!draft) { draft = { kind: 'circle', pts: [ll] }; drawDraft(); } else { const km = NS.geo.distKm(draft.pts[0], ll); if (km < 0.05) return; const c = draft.pts[0]; draft = null; drawDraft(); addFeature('circle', NS.geo.circlePolygon(c, km), { center: c, radiusKm: km }); setTool('select'); } return; }
         if (['line', 'route', 'polygon', 'arrow', 'track'].includes(tool)) { if (!draft) draft = { kind: tool, pts: [] }; draft.pts.push(ll); drawDraft(ll); }
@@ -156,7 +158,7 @@
         else { if (pts.length < 2) { toast('A line needs at least 2 points.', 'err'); return; } addFeature(k === 'route' ? 'route' : k, { type: 'LineString', coordinates: pts }, k === 'route' ? { lineStyle: 'dashed' } : k === 'track' ? { size: 7, pointLabels: '' } : {}); }
         setTool('select');
       }
-      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); if (t !== 'select' && t !== 'value') panel('right', true); }
+      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); if (t !== 'select' && t !== 'value' && t !== 'focuspick') panel('right', true); }
       function renderTools() {
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
         Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
@@ -173,6 +175,7 @@
         const res = h('div', { class: 'srlist', id: 'msResults' }, q.err ? h('div', { class: 'tag err', style: 'white-space:normal' }, q.err) : q.results.map(r => h('button', { onclick: () => goto(r) }, r.name, h('small', { class: 'hint', style: 'display:block' }, r.type))));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Search'), input, res));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Region'), h('div', { class: 'btnrow' }, Object.keys(NS.VIEWS).map(k => h('button', { class: 'btn sm', onclick: () => { scene.fit(NS.VIEWS[k], 10); changed = true; } }, k)))));
+        left.append(focusSec());
         const ext = [0, 1, 2, 3].map(() => h('input', { type: 'number', step: 'any', style: 'width:72px' })); const b = map.getBounds(); [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].forEach((v, i) => ext[i].value = v.toFixed(3));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Extent (W S E N)'), h('div', { class: 'btnrow' }, ext), h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'msSetExtent', onclick: () => { const v = ext.map(x => parseFloat(x.value)); if (v.some(isNaN) || v[0] >= v[2] || v[1] >= v[3]) { toast('Enter a valid extent: west < east, south < north.', 'err'); return; } scene.fit([[v[0], v[1]], [v[2], v[3]]], 0); changed = true; } }, 'Fit to extent'), h('button', { class: 'btn sm', onclick: () => { map.easeTo({ bearing: 0, pitch: 0 }); } }, 'Reset north'))));
         // style
@@ -522,6 +525,37 @@
         try { q.results = await NS.geocode(t, NS.config.token); if (!q.results.length) q.err = 'No results for "' + t + '".'; } catch (e) { q.err = 'Search unavailable: ' + e.message; } renderLeft();
       }
       function goto(r) { if (r.bbox) scene.fit([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], 30); else map.flyTo({ center: r.center, zoom: { address: 15, street: 14, place: 10, locality: 11, district: 8, region: 6, country: 4 }[r.type] || 9, duration: 600 }); changed = true; }
+      /* Show only: one area of the map (states, counties or a region); outside is hidden or dimmed (NS.Focus, js/focus.js). */
+      function focusSec() {
+        const f = state.focus = state.focus || { kind: 'off', ids: [], mode: 'hide', outline: true };
+        const apply = () => { changed = true; scene.installFocus(); scene.installFeatureLayers(); renderLeft(); };
+        const box = h('div', { class: 'sec', id: 'msFocus' }, h('h4', { title: 'Hide or dim everything outside the chosen states, counties or region' }, 'Show only'));
+        const kindSel = h('select', { id: 'focusKind', 'aria-label': 'Show only', onchange: e => { f.kind = e.target.value; f.ids = []; if (f.kind === 'region' && !f.region) f.region = 'Southeast'; if (tool === 'focuspick') setTool('select'); apply(); if (f.kind === 'region') zoomFocus(); } },
+          [['off', 'Whole map'], ['state', 'Selected states'], ['county', 'Selected counties'], ['region', 'A region']].map(([v, l]) => h('option', { value: v, selected: v === (f.kind || 'off') }, l)));
+        box.append(h('div', { class: 'prop' }, h('label', {}, 'Show'), kindSel));
+        if (f.kind === 'state' || f.kind === 'county') {
+          if (!NS.Focus.ready()) { box.append(h('div', { class: 'hint' }, 'Loading state and county shapes…')); NS.Focus.load().then(renderLeft).catch(e => toast('Could not load state/county shapes: ' + e.message, 'err')); }
+          else {
+            const list = NS.Focus.items(f.kind), dlId = 'focusList-' + f.kind, inp = h('input', { type: 'search', id: 'focusAdd', list: dlId, placeholder: f.kind === 'county' ? 'Type a county, e.g. Harris, TX' : 'Type a state', 'aria-label': 'Add ' + f.kind, style: 'flex:1;min-width:0',
+              onkeydown: e => { if (e.key === 'Enter') add(e.target.value); }, onchange: e => add(e.target.value) });
+            const add = v => { const t = String(v || '').trim().toLowerCase(); if (!t) return; const m = list.find(x => x.name.toLowerCase() === t) || list.find(x => x.name.toLowerCase().startsWith(t)); if (!m) { toast('No ' + f.kind + ' named "' + v + '".', 'err'); return; } if (!f.ids.includes(m.id)) f.ids.push(m.id); apply(); if (f.ids.length === 1) zoomFocus(); setTimeout(() => { const x = document.getElementById('focusAdd'); if (x) x.focus(); }, 0); };
+            box.append(h('div', { class: 'row', style: 'gap:6px' }, inp, h('datalist', { id: dlId }, list.map(x => h('option', { value: x.name }))),
+              h('button', { class: 'btn sm' + (tool === 'focuspick' ? ' on' : ''), id: 'focusPick', title: 'Click states/counties on the map to add or remove them', onclick: () => { setTool(tool === 'focuspick' ? 'select' : 'focuspick'); renderLeft(); } }, tool === 'focuspick' ? 'Done' : 'Pick on map')));
+            if (f.ids.length) box.append(h('div', { class: 'chips', 'data-focus-chips': '' }, f.ids.map(id => h('button', { class: 'chip on', title: 'Remove', onclick: () => { f.ids = f.ids.filter(x => x !== id); apply(); } }, NS.Focus.nameOf(f.kind, id), h('span', { 'aria-hidden': 'true' }, ' ×'))),
+              h('button', { class: 'chip', onclick: () => { f.ids = []; apply(); } }, 'Clear')));
+            else box.append(h('div', { class: 'hint' }, 'Add ' + (f.kind === 'county' ? 'counties' : 'states') + ' by name, or press Pick on map and click them.'));
+          }
+        }
+        if (f.kind === 'region') box.append(h('div', { class: 'prop' }, h('label', {}, 'Region'), h('select', { id: 'focusRegion', 'aria-label': 'Region', onchange: e => { f.region = e.target.value; apply(); zoomFocus(); } }, Object.keys(NS.Focus.REGIONS).map(r => h('option', { value: r, selected: r === f.region }, r)))));
+        if (f.kind && f.kind !== 'off') box.append(
+          h('div', { class: 'prop' }, h('label', {}, 'Outside'), h('div', { class: 'ctl', style: 'display:flex;gap:6px;align-items:center' },
+            h('select', { id: 'focusMode', 'aria-label': 'Outside the area', onchange: e => { f.mode = e.target.value; apply(); } }, [['hide', 'Hide'], ['dim', 'Dim']].map(([v, l]) => h('option', { value: v, selected: v === (f.mode || 'hide') }, l))),
+            h('input', { type: 'color', 'aria-label': 'Outside color', value: f.color || '#0C1119', oninput: e => { f.color = e.target.value; changed = true; scene.installFocus(); } }),
+            h('label', { class: 'hint' }, h('input', { type: 'checkbox', id: 'focusOutline', checked: f.outline !== false, onchange: e => { f.outline = e.target.checked; apply(); } }), ' Outline'))),
+          h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'focusZoom', disabled: !NS.Focus.active(f), onclick: zoomFocus }, 'Zoom to area')));
+        return box;
+      }
+      async function zoomFocus() { if (!NS.Focus.active(state.focus)) return; await NS.Focus.load(); const g = NS.Focus.build(state.focus); if (g) { scene.fit(g.bbox, 40); changed = true; } }
       function importExportSec() {
         return h('div', { class: 'sec' }, h('h4', {}, 'GeoJSON'), h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'msImport', onclick: () => importGeo() }, 'Import file…'), h('button', { class: 'btn sm', onclick: () => { const b = new Blob([JSON.stringify(state.features, null, 1)], { type: 'application/geo+json' }); NS.Export.download(b, 'map-features.geojson'); } }, 'Export features')), h('div', { class: 'hint' }, 'Imported features become editable map features (max 5 MB, 5000 features).'));
       }

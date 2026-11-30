@@ -76,7 +76,7 @@
     const [w, s, e, n] = img.bounds, W = bm.width, H = bm.height, my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s);
     const iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / W;
     const full = document.createElement('canvas'); full.width = W; full.height = H; const fx = full.getContext('2d', { willReadFrequently: true }); fx.drawImage(bm, 0, 0); bm.close && bm.close();
-    const pc = document.createElement('canvas'), px = pc.getContext('2d'), nx = Math.max(1, Math.ceil(W / 2048)), ny = Math.max(1, Math.ceil(H / 2048)), tiles = [];   // frames are already in Web Mercator rows, so a few big images (≤ 2048 px, safe for every GPU) place exactly; small tiles only slowed loading (GFS: 256 tiles, ~16 s)
+    const pc = document.createElement('canvas'), px = pc.getContext('2d'), nx = Math.max(1, Math.round((e - w) / 8)), ny = Math.max(1, Math.round((n - s) / 4)), tiles = [];   // ~8°×4° patches: an image source is stretched linearly between its corners, which is exact in Mercator but only close enough in Albers / globe for small patches (exports and saved graphics use these; Map Studio draws frames on canvases, mapscene showFrame)
     for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
       const x0 = Math.max(0, Math.round(W * b / nx) - 1), x1 = Math.min(W, Math.round(W * (b + 1) / nx) + 1), y0p = Math.max(0, Math.round(H * a / ny) - 1), y1p = Math.min(H, Math.round(H * (a + 1) / ny) + 1);
       const d = fx.getImageData(x0, y0p, x1 - x0, y1p - y0p); let any = false; for (let q = 0; q < d.data.length; q += 4) if (d.data[q]) { any = true; break; }
