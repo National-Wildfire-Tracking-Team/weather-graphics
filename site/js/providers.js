@@ -486,6 +486,9 @@
   const CALOES_MAX_AGE = 30 * 24 * 3600000;
   const CALOES_ZONES = 'https://services.arcgis.com/BLN4oKB0N1YSgvY8/arcgis/rest/services/CA_EVACUATIONS_CalOESHosted_view/FeatureServer/0/query';
   const EVAC_STATUS = { order: ['EVACUATION ORDER', '#E8202A', 0], warning: ['EVACUATION WARNING', '#FFC21A', 1], shelter: ['SHELTER IN PLACE', '#B565F0', 2] };
+  /* Status colors (cfg.colors overrides the defaults; set from the layer row in Map Studio). Recolors the features in place. */
+  const evacColor = NS.evacColor = (fc, cfg) => { const c = (cfg && cfg.colors) || {}; (fc.features || []).forEach(f => { const q = f.properties, col = c[q.evac] || (EVAC_STATUS[q.evac] || [])[1]; if (col) { q.color = q.fill = q.stroke = col; } }); return fc; };
+  NS.EVAC_STATUS = EVAC_STATUS;
   const evacKey = t => /shelter[- ]in[- ]place/i.test(t) ? 'shelter' : /warning|prepare|voluntary|advis/i.test(t) && !/order|immediate|mandatory/i.test(t) ? 'warning' : 'order';
   const EVAC_RE = /evacuat|shelter[- ]in[- ]place|evacuaci[oó]n/i, LIFTED_RE = /\b(lifted|rescinded|all clear|cancel(l)?ed|repopulat|return home|may return)\b/i;
   async function caloesZones() {
@@ -497,7 +500,7 @@
     const fresh = [], stale = [], old = Date.now() - CALOES_MAX_AGE;
     (d.features || []).filter(f => f.geometry).forEach(f => { const t = f.properties.EDIT_DATE || f.properties.EditDate; (t && t < old ? stale : fresh).push(f); });
     const out = fresh.map(f => { const a = f.properties, k = evacKey(a.STATUS || ''), st = EVAC_STATUS[k];
-      return lg({ type: 'Feature', geometry: f.geometry, properties: { src: 'Cal OES', status: a.STATUS, county: a.COUNTY, zone: a.ZONE_NAME || a.ZONE_ID, reason: a.NOTES || '', updated: a.EDIT_DATE || a.EditDate } }, st[0], 'Cal OES zones', st[2], st[1]); });
+      return lg({ type: 'Feature', geometry: f.geometry, properties: { evac: k, src: 'Cal OES', status: a.STATUS, county: a.COUNTY, zone: a.ZONE_NAME || a.ZONE_ID, reason: a.NOTES || '', updated: a.EDIT_DATE || a.EditDate } }, st[0], 'Cal OES zones', st[2], st[1]); });
     out.stale = stale.length ? stale.length + ' Cal OES zone' + (stale.length === 1 ? '' : 's') + ' not updated in 30+ days left out (' + [...new Set(stale.map(f => (f.properties.COUNTY || '?').replace(/\b\w+/g, w => w[0] + w.slice(1).toLowerCase()) + ' ' + new Date(f.properties.EDIT_DATE || f.properties.EditDate).getFullYear()))].join(', ') + ')' : '';
     return out;
   }
@@ -522,13 +525,13 @@
         if (a.polygon && typeof a.polygon === 'object' && a.polygon.type) geoms.push(a.polygon);
         else if (typeof a.polygon === 'string' && a.polygon.trim()) { const ring = a.polygon.trim().split(/\s+/).map(pt => pt.split(',').map(Number)).map(([la, lo]) => [lo, la]); if (ring.length > 3) geoms.push({ type: 'Polygon', coordinates: [ring] }); }
         [].concat(a.circle || []).forEach(c => { const m = /^\s*(-?[\d.]+),\s*(-?[\d.]+)\s+([\d.]+)/.exec(c); if (m && +m[3] > 0) geoms.push(NS.geo.circlePolygon([+m[2], +m[1]], +m[3])); });
-        geoms.forEach(g => out.push(lg({ type: 'Feature', geometry: g, properties: { src: 'FEMA IPAWS', status: st[0], sender: i.senderName || r.sender, headline: wea || i.headline || i.event, area: a.areaDesc || '', sent: r.sent, expires: i.expires } }, st[0], 'FEMA IPAWS alerts, last ' + hours + ' h', st[2], st[1])));
+        geoms.forEach(g => out.push(lg({ type: 'Feature', geometry: g, properties: { evac: k, src: 'FEMA IPAWS', status: st[0], sender: i.senderName || r.sender, headline: wea || i.headline || i.event, area: a.areaDesc || '', sent: r.sent, expires: i.expires } }, st[0], 'FEMA IPAWS alerts, last ' + hours + ' h', st[2], st[1])));
       });
     });
     return out;
   }
   const evacZones = () => outlookLayer({
-    id: 'evac-zones', group: 'Incidents', name: 'Evacuation zones (Cal OES + FEMA IPAWS)', style: { color: '#E8202A', kind: 'poly', perFeatureColor: true, fillOpacity: 0.55, casing: '#1A0F08' }, lineWidth: 1.6,
+    id: 'evac-zones', group: 'Incidents', name: 'Evacuation zones (Cal OES + FEMA IPAWS)', style: { color: '#E8202A', kind: 'poly', perFeatureColor: true, fillOpacity: 0.75, casing: '#1A0F08' }, lineWidth: 1.6,
     attribution: 'Cal OES California Active Evacuation Zones; FEMA IPAWS (OpenFEMA)', updateFreq: 'Cal OES about every 10 minutes; IPAWS archive hours to ~1 day behind; refresh manually', staleAfter: 30 * MIN,
     supplies: 'Active evacuation orders and warnings: California zone polygons from Cal OES (county Genasys/Zonehaven zones), plus evacuation and shelter-in-place alerts from state and local alerting authorities via FEMA IPAWS (Wireless Emergency Alerts / EAS, what PBS WARN relays) drawn with the alert\'s own area polygon. Red = evacuation order, yellow = warning, purple = shelter in place.',
     limitations: 'Cal OES covers California only; zones whose county edit is over 30 days old are left out (the statewide feed still holds some never-cleared 2023 orders) and the layer says how many. IPAWS comes from the OpenFEMA archive, which runs hours to about a day behind real time, so a new order can be missing; IPAWS alerts are shown if sent in the last 24 / 48 / 72 hours (default 48) (an alert\'s expiry is only its broadcast window), so check that each is still in effect; IPAWS alerts that only name counties (no polygon) are left out. NWS-issued evacuation alerts are in NWS Alerts → Any alert type. Not every county publishes zones or uses IPAWS: confirm every zone with the county OES or sheriff before going on air. Snapshot is frozen when fetched; press Refresh to update.',
@@ -536,7 +539,7 @@
       const src = (cfg && cfg.src) || 'both', hours = [24, 48, 72].includes(+(cfg && cfg.hours)) ? +cfg.hours : 48, jobs = [];
       if (src !== 'ipaws') jobs.push(caloesZones().catch(e => { throw new Error('Cal OES evacuation zones could not be read (' + e.message + ').'); }));
       if (src !== 'caloes') jobs.push(ipawsEvac(hours).catch(e => { throw new Error('FEMA IPAWS alerts could not be read (' + e.message + '). Pick "Cal OES only" to map California zones without them.'); }));
-      const parts = await Promise.all(jobs), fc = FC(parts.flat()), stale = parts.map(x => x.stale).filter(Boolean).join('; '); if (stale) fc.stale = stale; return fc;
+      const parts = await Promise.all(jobs), fc = FC(parts.flat()), stale = parts.map(x => x.stale).filter(Boolean).join('; '); if (stale) fc.stale = stale; return evacColor(fc, cfg);
     }
   });
   window.NS.Providers = [

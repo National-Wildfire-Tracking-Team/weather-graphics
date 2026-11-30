@@ -30,6 +30,10 @@ const tag = await page.locator('[data-evac-count]').innerText(); console.log('  
 check('layer row shows how many zones / alert areas', /Cal OES zones|IPAWS alert areas|No active evacuation zones/.test(tag), tag);
 await page.selectOption('[data-evac-src]', 'caloes'); await page.waitForFunction(() => { const d = NS.MapStudio.current.state.layerData['evac-zones']; return d && d.data.features.every(f => f.properties.src === 'Cal OES') && NS.MapStudio.current.state.layers['evac-zones'].src === 'caloes'; }, null, { timeout: 90000 });
 check('Sources picker re-fetches and is stored with the layer', true);
+check('color pickers for order / warning / shelter (defaults red / yellow / purple)', await ev(() => ['order', 'warning', 'shelter'].map(k => document.querySelector('[data-evac-color=' + k + ']').value).join()) === '#e8202a,#ffc21a,#b565f0');
+await page.locator('[data-evac-color=warning]').evaluate(e => { e.value = '#ff7a00'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+const rc = await ev(() => { const s = NS.MapStudio.current.state, fs = s.layerData['evac-zones'].data.features; return { cfg: s.layers['evac-zones'].colors, warn: [...new Set(fs.filter(f => f.properties.evac === 'warning').map(f => f.properties.fill))], order: [...new Set(fs.filter(f => f.properties.evac === 'order').map(f => f.properties.fill))] }; });
+check('changing the warning color recolors warnings only and is stored with the layer', rc.cfg.warning === '#ff7a00' && rc.warn.every(c => c === '#ff7a00') && rc.order.every(c => c === '#E8202A'), rc);
 await page.click('#msApply'); await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 120000 });
 const g = await ev(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); return NS.legendEntries(m.mapState).map(e => e.title + ' · ' + e.sub); });
 check('graphic legend lists the statuses on the map', r.ca === 0 || g.some(t => /^EVACUATION (ORDER|WARNING) · Cal OES zones/.test(t)), g);
