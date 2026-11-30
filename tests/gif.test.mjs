@@ -1,0 +1,58 @@
+import { launch, check, summary } from './lib.mjs';
+import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+// Animated GIF export: encoder round-trip (decoded by Pillow), single-frame GIF of a plain graphic, and an HRRR forecast-hour loop (live AWS data).
+const { b, page, errs } = await launch();
+const ev = (fn, a) => page.evaluate(fn, a);
+const OUT = process.env.GIFDIR || '/tmp';
+const save = async (name, blobExpr) => { const b64 = await ev(blobExpr); writeFileSync(OUT + '/' + name, Buffer.from(b64, 'base64')); return OUT + '/' + name; };
+const toB64 = 'async blob => { const u8 = new Uint8Array(await blob.arrayBuffer()); let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); }';
+// Pillow reads every frame back: frame count, size, durations, and the RGB of a few pixels per frame.
+const pil = f => JSON.parse(execFileSync('python3', ['-I', '-c', `
+import sys, json
+from PIL import Image, ImageSequence
+im = Image.open(sys.argv[1]); out = {"size": im.size, "n": im.n_frames, "loop": im.info.get("loop"), "frames": []}
+for fr in ImageSequence.Iterator(im):
+    c = fr.convert("RGBA"); out["frames"].append({"d": fr.info.get("duration"), "px": [c.getpixel((x, y)) for (x, y) in [(5, 5), (c.width // 2, c.height // 2), (c.width - 6, c.height - 6)]]})
+print(json.dumps(out))`, f]).toString());
+
+console.log('GIF encoder');
+const p1 = await save('enc.gif', `(async () => { const w = 64, h = 40, mk = (r, g, bl, sq) => { const d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const x = i % w, y = (i / w) | 0, s = sq && x > 20 && x < 40 && y > 10 && y < 30; d.set(s ? [255, 255, 255, 255] : [r, g, bl, 255], i * 4); } return d; };
+  const blob = NS.Gif.encode([{ data: mk(200, 30, 30, false), delay: 300 }, { data: mk(200, 30, 30, true), delay: 300 }, { data: mk(20, 60, 200, true), delay: 1000 }], w, h); return (${toB64})(blob); })()`);
+const e = pil(p1);
+check('3 frames, 64x40, loops forever', e.n === 3 && e.size.join() === '64,40' && e.loop === 0, e);
+check('frame durations kept (300, 300, 1000 ms)', e.frames.map(f => f.d).join() === '300,300,1000', e.frames.map(f => f.d));
+const near = (a, c) => a.slice(0, 3).every((v, i) => Math.abs(v - c[i]) <= 8);
+check('pixels decode to the right colors in every frame (incl. changed-rectangle frames)', near(e.frames[0].px[1], [200, 30, 30]) && near(e.frames[1].px[1], [255, 255, 255]) && near(e.frames[1].px[0], [200, 30, 30]) && near(e.frames[2].px[0], [20, 60, 200]) && near(e.frames[2].px[1], [255, 255, 255]), e.frames.map(f => f.px));
+
+console.log('Single-frame GIF from the export dialog');
+await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(600);
+await ev(() => { NS.App.editor.ed.addText('GIF TEST'); NS.App.editor.ed.commit(); });
+await page.click('#exportBtn'); await page.selectOption('select[aria-label=Format]', 'gif');
+check('GIF options explain that a graphic without a model layer gives one frame', /has no HRRR \/ GFS layer/.test(await page.locator('#gifOpts').innerText()));
+await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 60000 });
+check('one-frame GIF at 960x540 (0.5x)', /^1 frame/.test(await page.locator('#gifFrames').innerText()) && /960 × 540/.test(await page.locator('dialog[aria-label=Export]').innerText()));
+const dl = page.waitForEvent('download'); await page.click('#exportDownload'); const d = await dl;
+check('downloads as .gif', /\.gif$/.test(d.suggestedFilename()), d.suggestedFilename());
+await page.keyboard.press('Escape');
+
+console.log('HRRR forecast loop');
+await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option[value=latest]:not(:has-text("looking"))', { state: 'attached', timeout: 60000 });
+await page.selectOption('#mdField', 'temp'); await page.selectOption('#mdRegion', 'Southeast');
+await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
+await page.click('#exportBtn'); await page.selectOption('select[aria-label=Format]', 'gif');
+await page.selectOption('#gifFrom', '1'); await page.selectOption('#gifTo', '3'); await page.selectOption('select[aria-label="Frame time"]', '750');
+await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 300000 });
+check('3 frames F01–F03', /^3 frames, loops · F01–F03/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
+const f2 = await save('loop.gif', `(async () => { const src = document.querySelector('dialog[aria-label=Export] img').src; return (${toB64})(await (await fetch(src)).blob()); })()`);
+const L = pil(f2);
+check('Pillow reads 3 frames at 960x540 with 750/750/1500 ms', L.n === 3 && L.size.join() === '960,540' && L.frames.map(f => f.d).join() === '750,750,1500', { n: L.n, size: L.size, d: L.frames.map(f => f.d) });
+const cmp = execFileSync('python3', ['-I', '-c', `
+import sys
+from PIL import Image, ImageSequence, ImageChops
+fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
+print(ImageChops.difference(fr[0], fr[2]).getbbox() is not None)`, f2]).toString().trim();
+check('first and last frames are different images', cmp === 'True', cmp);
+const bad = errs.filter(x => !/Failed to load resource|net::/.test(x));
+check('no unexpected page errors', !bad.length, bad);
+await b.close(); process.exit(summary() ? 1 : 0);

@@ -92,6 +92,7 @@
           if (bg.transparent) warnings.push(o.format === 'jpeg' ? 'JPEG cannot be transparent; transparent areas were filled white.' : 'This design has a transparent background but "Transparent" was off: background filled with ' + fill + '.');
         }
         ctx.drawImage(art, 0, 0);
+        if (o.raw) { sc.dispose(); return { canvas: out, w: outW, h: outH, warnings }; }   // frames for the GIF encoder
         blob = await new Promise(r => out.toBlob(r, o.format === 'jpeg' ? 'image/jpeg' : 'image/png', o.quality));
       }
       sc.dispose();
@@ -102,6 +103,48 @@
       const r = { blob, w: info.w || outW, h: info.h || outH, format: o.format, warnings, info, ext: o.format === 'jpeg' ? 'jpg' : o.format, target: o.target || null };
       warnings.push(...E.targetWarnings(project, r, o.target));
       return r;
+    },
+    /* Model layer the GIF can animate: the first map frame with an HRRR/GFS layer that has data. */
+    gifSource(project) {
+      for (const o of project.objects || []) {
+        if (o.type !== 'MapFrame' || !o.mapState) continue; const st = o.mapState;
+        const id = (st.layerOrder || []).find(k => st.layers[k] && st.layers[k].on && /^model-/.test(k) && st.layerData[k] && st.layerData[k].data && st.layerData[k].data.meta);
+        if (id) { const meta = st.layerData[id].data.meta, M = NS.Models.MODELS[meta.model], F = NS.Models.FIELDS[meta.field]; return { id, meta, hours: M.hours(meta.run).filter(k => !(F.noF0 && k === 0)), provider: NS.Providers.find(p => p.id === id) }; }
+      }
+      return null;
+    },
+    /* Animated GIF. With an HRRR/GFS layer: one frame per forecast hour in o.hours (same run; every map frame showing that layer
+       is updated, and the graphic's valid-time/run fields follow when it tracks the model). Without one: a single frame.
+       o = {scale, hours, delay (ms), hold (ms on the last frame), transparent, onProgress(text)}. Every frame is real model data;
+       an hour that cannot be read stops the export with that error rather than being skipped or repeated. */
+    async renderGif(project, o) {
+      o = Object.assign({ scale: 0.5, delay: 500, hold: 1500 }, o); const say = o.onProgress || (() => {});
+      const W = Math.round(project.canvas.w * o.scale), H = Math.round(project.canvas.h * o.scale);
+      if (W * H > 4e6) throw new Error('GIF frames are limited to about 4 megapixels (' + W + '×' + H + ' requested). Use a smaller scale.');
+      const src = E.gifSource(project), hours = src && o.hours && o.hours.length ? o.hours : null;
+      if (hours && hours.length > 60) throw new Error('At most 60 frames per GIF.');
+      const transparent = !!(o.transparent && project.canvas.bg.transparent), frames = [], warnings = [];
+      const steps = hours || [null];
+      for (let i = 0; i < steps.length; i++) {
+        let p = project;
+        if (hours) {
+          say('Reading ' + src.provider.name + ' F' + String(steps[i]).padStart(2, '0') + ' (' + (i + 1) + '/' + steps.length + ')…');
+          const data = await src.provider.fetch({ run: src.meta.run, fhr: steps[i] });
+          p = JSON.parse(JSON.stringify(project));
+          p.objects.forEach(m => { if (m.type === 'MapFrame' && m.mapState && m.mapState.layerData[src.id]) { const st = m.mapState; st.layers[src.id] = Object.assign({}, st.layers[src.id], { run: src.meta.run, fhr: steps[i] }); st.layerData[src.id] = { fetchedAt: Date.now(), data }; NS.syncModelFields && NS.syncModelFields(p, st); } });
+        }
+        say('Rendering frame ' + (i + 1) + ' of ' + steps.length + '…');
+        const r = await E.render(p, { raw: true, format: 'png', scale: o.scale, transparent });
+        if (i === 0) warnings.push(...r.warnings);
+        frames.push({ data: r.canvas.getContext('2d').getImageData(0, 0, r.w, r.h).data, delay: i === steps.length - 1 && steps.length > 1 ? o.hold : o.delay });
+      }
+      say('Encoding GIF…'); await new Promise(r => setTimeout(r, 0));
+      const blob = NS.Gif.encode(frames, W, H, { transparent });
+      const bmp = await createImageBitmap(blob), info = { w: bmp.width, h: bmp.height, hasAlpha: transparent, bytes: blob.size, mismatch: bmp.width !== W || bmp.height !== H, frames: frames.length }; bmp.close && bmp.close();
+      if (info.mismatch) warnings.push('Decoded GIF is ' + info.w + '×' + info.h + ', expected ' + W + '×' + H + '.');
+      warnings.push('GIF uses 255 colors, so smooth gradients and photos are slightly banded.');
+      if (blob.size > 15e6) warnings.push('GIF is ' + NS.ui.fmtBytes(blob.size) + '; X/Twitter limits GIFs to 15 MB. Use fewer hours or a smaller scale.');
+      return { blob, w: W, h: H, format: 'gif', ext: 'gif', warnings, info, target: null, frames: frames.length, hours };
     },
     /* Decode the produced file and check its real dimensions / transparency (not just what we asked for). */
     async verify(blob, format, w, h) {
