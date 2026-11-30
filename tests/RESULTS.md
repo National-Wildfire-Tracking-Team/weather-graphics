@@ -46,3 +46,6 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - `gif` 10/10 (live AWS): encoder round-trip decoded by Pillow (frames, sizes, durations, pixel colors incl. changed-rectangle frames), single-frame GIF from the dialog, HRRR F01–F03 loop (3 frames, 960×540, 750/750/1500 ms, frames differ).
 - `todayrisks` 10/10: 14 products each show risk / none / failed (live: WPC WSSI with a real winter storm, 4"+ snow; SPC and ERO stubbed), general thunder ignored, two-panel and combined graphics.
 - `tabs` updated for the new first Weather data sub-tab (only failure: the known local CAL FIRE CORS error); alerts 13, hazards 16 pass.
+
+## 2026-11-30: 2024/2025 burn scars
+- `burnscars` 11/11 (live NIFC): 1,002 (2025) and 1,133 (2024) perimeters of 100+ acres, 1,000-acre minimum re-fetches, legend per year, rendered West map checked visually.
