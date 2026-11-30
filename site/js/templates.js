@@ -407,6 +407,13 @@
     st.layerData[id] = { fetchedAt: Date.now(), data: o.data };
     const p = NS.blankProject(r.canvas.w, r.canvas.h, o.title, o.category || 'severe');
     Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: r.fields || {}, fieldDefs: r.fieldDefs || [], templateId: o.templateId || 'nws-alert' });
+    if (o.alertText && NS.AlertText) {   // alert's own text in a panel on the left; the map is framed to the right of it
+      const top = regional ? 236 : 155, bottom = regional ? 1080 - 116 : 1080 - 56, col = (n, fb) => NS.brandColor(brand, n, fb);
+      const pn = NS.AlertText.panel(brand, o.alertText.sections, { x: regional ? 32 : 24, y: top, w: 600, maxH: bottom - top, accent: o.accent || p.fields.accent || col('Accent', '#F2453D'), navy: col('Navy', '#0C1119'), ink: col('Ink', '#E8EDF3'), muted: col('Muted', '#9AA7B8'), source: o.alertText.source });
+      p.objects.push(...pn.objects); Object.assign(p.fields, pn.fields); p.fieldDefs = p.fieldDefs.concat(pn.defs);
+      st.fit.padding.left = (regional ? 32 : 24) + pn.width + 30;
+      p.alertTextShortened = pn.shortened;
+    }
     return p;
   }
 

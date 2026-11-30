@@ -54,3 +54,4 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 ## 2026-11-30: model runs still being published
 - Fixes "HRRR 14Z forecast hour 2 is not on AWS yet": `modelruns` 8/8 (in-progress run simulated by intercepting F02+), `models` 21/21, `gif` 10/10 (live AWS).
 - Map Studio Play loop (whole run): `modelloop` 7/7 (13Z HRRR F00–F18, 19 frames, steps on its own, Pause keeps the hour, Apply keeps it), `models` and `modelruns` re-run.
+- Alert text panel: `alerttext` 14/14 (long-fused and short-fused NWS wording, both looks, fields, Text from, off), alerts 13, regional 12, todayrisks 10.
