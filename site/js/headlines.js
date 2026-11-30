@@ -53,7 +53,7 @@
               h('button', { class: 'btn sm', title: 'Copy headline', onclick: () => copy(label.split(' · ')[0] + ': ' + line + ' (' + it.srcName + ')') }, 'Copy'));
           })) : h('p', { class: 'hint' }, s.covered.length ? 'No hazard areas in ' + s.covered.join(', ') + '.' : 'No official outlook reaches this day.'));
       })), h('div', { class: 'row' }, st.hz.sources.filter(s => s.error).map(s => h('span', { class: 'tag err', 'data-src': s.id }, s.short + ' unavailable')),
-        h('a', { class: 'btn sm', href: '#/hazards' }, 'Open Week-Ahead Hazards →')));
+        h('a', { class: 'btn sm', href: '#/data/hazards' }, 'Open Week-Ahead Hazards →')));
     }
 
     function drawAlerts() {
@@ -78,7 +78,7 @@
               h('li', {}, h('div', {}, a.headline || a.event), h('div', { class: 'hint' }, (a.sender || 'NWS') + ' · until ' + fmtTime(a.expires) + ' · ' + (a.areaDesc || '').slice(0, 220))))),
             r.as.length > 25 ? h('p', { class: 'hint' }, '…and ' + (r.as.length - 25) + ' more.') : null);
         })),
-        h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'btn sm', href: '#/alerts' }, 'Make an alert graphic →'),
+        h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'btn sm', href: '#/data/alerts' }, 'Make an alert graphic →'),
           h('span', { class: 'hint' }, 'Source: National Weather Service, api.weather.gov.')));
     }
 

@@ -1,6 +1,6 @@
 import { launch, check, summary } from './lib.mjs';
 import { writeFileSync } from 'node:fs';
-// HRRR / GFS fields read live from NOAA Open Data on AWS: run discovery, GRIB2 decode, Model Graphics page, Map Studio controls, value labels, export.
+// HRRR / GFS fields read live from NOAA Open Data on AWS: run discovery, GRIB2 decode, Model Forecasts page, Map Studio controls, value labels, export, and adding model data to any graphic from the editor.
 const { b, page, errs } = await launch();
 const ev = (fn, a) => page.evaluate(fn, a);
 console.log('NOAA models on AWS');
@@ -18,8 +18,8 @@ check('GFS 2 m temperature F24 renders to georeferenced image patches', gfs.meta
 check('GFS has no snowfall field (not invented from a snow ratio)', await ev(() => !NS.Providers.some(p => p.id === 'model-gfs-snow')));
 check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,GFS,GFS,GFS,GFS'));
 
-console.log('Model Graphics page');
-await page.click('#nav a[data-r=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });
+console.log('Weather data › Model Forecasts page');
+await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });
 await page.selectOption('#mdlField', 'gust'); await page.selectOption('#mdlHour', '6');
 check('title and subtitle follow the model, run and hour', (await page.inputValue('#mdlTitle')) === 'WIND GUSTS' && /^\d\dZ HRRR forecast wind gusts$/.test(await page.inputValue('#mdlSub')), [await page.inputValue('#mdlTitle'), await page.inputValue('#mdlSub')]);
 await page.fill('#mdlPlace', 'Tennessee'); await page.press('#mdlPlace', 'Enter'); await page.waitForTimeout(2500);
@@ -51,6 +51,24 @@ await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects(
 const png = await ev(async () => { const r = await NS.Export.render(NS.App.editor.ed.syncProject(), { format: 'png', scale: 1 }); const u8 = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return { b64: btoa(s), warn: r.warnings || [] }; });
 writeFileSync(process.env.SHOT || '/tmp/model-graphic.png', Buffer.from(png.b64, 'base64'));
 check('model graphic exports at 1920x1080', png.b64.length > 10000, png.warn);
+console.log('Add HRRR / GFS data to any graphic (editor)');
+await page.evaluate(() => { location.hash = '#/new/blank'; }); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(600);
+const openDlg = async () => { await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option[value=latest]:not(:has-text("looking"))', { state: 'attached', timeout: 60000 }); };
+await openDlg(); await page.click('input[data-mode=values]'); await page.fill('#mdPlaces', 'Nashville, TN\nMemphis, TN');
+await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 90000 });
+const vt = await ev(() => NS.App.editor.ed.canvas.getObjects().filter(o => o.type === 'textbox').map(o => [o.name, o.text]));
+check('values at places inserted as text from the model grid', vt.some(([n, t]) => /^HRRR temperature values · \d\dZ HRRR F01$/.test(n) && /^NASHVILLE  -?\d+°F\nMEMPHIS  -?\d+°F$/.test(t)), vt);
+check('source line names model, run, hour and valid time', vt.some(([n, t]) => n === 'Model source line' && /^HRRR TEMPERATURE · \d\dZ RUN · F01 · VALID /.test(t)), vt);
+await openDlg(); await page.click('input[data-mode=values]'); await page.fill('#mdPlaces', 'Honolulu, HI');
+await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForTimeout(6000);
+check('a place outside the HRRR grid is reported, not filled in', /outside the HRRR grid|Could not find/.test(await page.locator('#mdStatus').innerText()));
+await page.click('dialog[aria-label="Add HRRR / GFS data"] button:has-text("Cancel")');
+await openDlg(); await page.selectOption('#mdModel', 'gfs'); await page.waitForSelector('#mdRun option[value=latest]:has-text("GFS")', { state: 'attached', timeout: 60000 });
+await page.selectOption('#mdField', 'qpf'); await page.selectOption('#mdRegion', 'Southeast');
+await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
+await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = m && NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 90000 });
+const ml = await ev(() => { const st = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame').mapState; return { order: st.layerOrder, cb: NS.colorbars(st).map(c => c.title + ' | ' + c.sub) }; });
+check('GFS precipitation added as a map layer with its color bar', ml.order[0] === 'model-gfs-qpf' && /^TOTAL PRECIPITATION \(IN\) \| \d\dZ GFS · F01 · VALID /.test(ml.cb[0] || ''), ml);
 const bad = errs.filter(e => !/Failed to load resource|net::/.test(e));
 check('no unexpected page errors', !bad.length, bad);
 await b.close(); process.exit(summary() ? 1 : 0);

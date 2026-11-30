@@ -35,3 +35,9 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - End-to-end: 62 passed on every run (7 runs). Adds the administrator UI (pending count, Approve with role, Decline), Request access when self sign-up is off, and unapproved accounts seeing nothing.
 - Fixed a real bug behind the earlier intermittent "producer2 sees the controls" failure: a console built by a superseded render shut down the visible console's Realtime and polling, freezing it. Consoles now start only once attached, clean up only themselves, and the app re-renders on cloud events only when sign-in state or role changes. The new regression test fails on the old code ("Reconnecting (polling)") and passes on the fix.
 - Existing suites touched (tabs 13, app 14, templates 25, obs 43): all pass.
+
+## 2026-11-30: sidebar consolidation + HRRR/GFS on any graphic
+- Sidebar cut from 19 entries to 11 sections with sub-tabs, a find box, and aliases for old routes. Suites updated for the new nav (editor, editor2, export, map, outlooks, regional, alerts, hazards, models).
+- `tabs` 22 checks: new section, sub-tab, alias and find-box checks pass; the only failure is the known CAL FIRE CORS error on a local server (needs the Netlify proxy).
+- `models` 21/21 (live AWS): adds editor checks (values at Nashville/Memphis, source line, Honolulu reported outside the HRRR grid, GFS precipitation added as a map layer with color bar).
+- editor 23, editor2 26, map 34 (one earlier run failed with a race while another suite ran in parallel; passed on re-run alone), alerts 13, hazards 16, app 14, outlooks 7, regional 12, export 15: all pass.

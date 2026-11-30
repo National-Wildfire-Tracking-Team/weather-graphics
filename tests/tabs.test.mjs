@@ -30,6 +30,18 @@ await page.click('#tab-studio-home'); await page.waitForTimeout(300);
 check('back to Graphics Studio shows the sidebar and dashboard', await page.evaluate(() => location.hash === '#/dashboard' && getComputedStyle(document.getElementById('sidebar')).display !== 'none'));
 await page.click('#nav a[data-r=templates]'); await page.waitForTimeout(300);
 check('studio sub-pages keep the Graphics Studio tab active', await page.evaluate(() => document.querySelector('#tab-studio-home').classList.contains('active')));
+console.log('Sidebar sections and find box');
+check('sidebar is one entry per section', (await page.$$eval('#nav a', e => e.map(x => x.dataset.r))).join() === 'dashboard,new,data,templates,projects,assets,exports,brand,team,obs,ext:plate-builder.html');
+await page.click('#nav a[data-r=data]'); await page.waitForSelector('.subtabs a[data-sub=alerts].on');
+check('Weather data has alerts / hazards / models sub-tabs', (await page.$$eval('.subtabs a', e => e.map(x => x.dataset.sub))).join() === 'alerts,hazards,models');
+for (const [old, sec, sub] of [['models', 'data', 'models'], ['hazards', 'data', 'hazards'], ['social', 'templates', 'social'], ['map', 'new', 'map'], ['studio', 'new', 'blank']]) {
+  await page.evaluate(o => { location.hash = '#/' + o; }, old); await page.waitForSelector('.subtabs a[data-sub=' + sub + '].on', { timeout: 10000 }).catch(() => {});
+  check('old #/' + old + ' opens ' + sec + ' › ' + sub, await page.evaluate(([s, u]) => !!document.querySelector('.subtabs a[data-sub=' + u + '].on') && document.querySelector('#nav a.active').dataset.r === s, [sec, sub]));
+}
+await page.fill('#navFind', 'lower third');
+check('find box lists matching pages', (await page.$$eval('#navResults a', e => e.map(x => x.textContent))).includes('Templates › Broadcast'));
+await page.fill('#navFind', 'gfs'); await page.press('#navFind', 'Enter'); await page.waitForTimeout(400);
+check('Enter opens the first match and clears the box', await page.evaluate(() => location.hash === '#/data/models' && document.getElementById('navFind').value === '' && !document.getElementById('nav').hidden));
 const bad = errs.filter(e => !/Failed to load resource|net::|HTTP \d+/.test(e));
 console.log('page errors:', bad);
 check('no unexpected page errors', bad.length === 0);

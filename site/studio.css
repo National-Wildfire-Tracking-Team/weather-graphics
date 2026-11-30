@@ -217,3 +217,15 @@ details.lgrp[open] > summary { color: inherit; }
 details.lprod { margin: 2px 0 2px 12px; }
 details.lprod > summary { cursor: pointer; padding: 3px 0; font-weight: 500; }
 details.lprod > .lyr { margin-left: 4px; }
+/* Section sub-tabs and sidebar find box */
+.subtabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin:0 0 16px}
+.subtabs a{padding:7px 14px;color:var(--ink-muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:600}
+.subtabs a:hover{color:var(--ink);background:var(--surface-hover)}
+.subtabs a.on{color:var(--ink);border-bottom-color:var(--accent)}
+.navfind{padding:var(--space-2) 12px 0}
+.navfind input{width:100%;box-sizing:border-box}
+#sidebar .navresults{padding:var(--space-2) 0}
+.wheregrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-bottom:8px}
+.where{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface-panel);color:var(--ink);text-decoration:none}
+.where:hover{border-color:var(--accent);background:var(--surface-hover)}
+.where span{color:var(--ink-muted);font-size:12px}

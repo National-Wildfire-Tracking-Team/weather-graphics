@@ -3,7 +3,7 @@ const { b, page, errs } = await launch();
 const ev = (fn, arg) => page.evaluate(fn, arg);
 console.log('Interactive map');
 check('token loaded from config.json', await ev(() => !!NS.config.token && !!NS.config.style));
-await page.click('#nav a[data-r=map]'); await page.waitForSelector('#createMap');
+await page.click('#nav a[data-r=new]'); await page.click('.subtabs a[data-sub=map]'); await page.waitForSelector('#createMap');
 await page.selectOption('#mapRegion', 'Southeast'); await page.click('#createMap');
 await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(4000);
 check('map studio opened with a real mapbox canvas', await page.locator('#msMap canvas.mapboxgl-canvas').count() === 1);
