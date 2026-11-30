@@ -92,10 +92,14 @@
       c.shadowText('', 120 * S, 186 * S, 1680 * S, { size: 40 * S, weight: 800, fill: '#FFFFFF', align: 'center', key: 'subtitle', fmt: 'upper', name: 'Subtitle', cs: 20 });
       c.shadowText('', 28 * S, 1080 * S - 84 * S, 1000 * S, { size: 21 * S, weight: 700, fill: '#FFFFFF', key: 'validTime', fmt: 'datetime', tpl: cfg.asOfTpl || 'DATA AS OF {v}', name: 'As-of time', family: brand.fonts.body });
       c.shadowText('', 28 * S, 1080 * S - 56 * S, 1000 * S, { size: 21 * S, weight: 700, fill: '#FFFFFF', opacity: 0.8, key: 'source', fmt: 'upper', name: 'Credit / source', family: brand.fonts.body, showIf: 'attribution' });
+      if (cfg.modelTime) {   // model frames: big valid time bottom-left, run line above the credit (kept in sync with the model layer, see NS.syncModelFields)
+        c.objs.filter(o => o.fieldKey === 'validTime').forEach(o => { o.set({ fieldKey: 'runLine', fieldFmt: 'upper', fieldTpl: '{v}', name: 'Model run' }); });
+        c.shadowText('', 28 * S, 1080 * S - 168 * S, 900 * S, { size: 66 * S, weight: 800, fill: '#FFFFFF', key: 'validTime', fmt: 'daytime', name: 'Valid time (model)' });
+      }
       if (cfg.sample !== false) c.sample(24 * S, 250 * S);
       const fields = { title, subtitle: cfg.subtitle || '', validTime: isoNow(), forecastTime: isoNow(), source: cfg.source || [brand.orgName, brand.attribution].filter(Boolean).join(' · '), attribution: true, accent: c.acc, org: brand.orgName, alertType: cfg.alertType || title };
       if (cfg.fields) Object.assign(fields, cfg.fields);
-      const defs = [F.title, F.subtitle, Object.assign({}, F.validTime, { label: 'Data as of' }), Object.assign({}, F.source, { label: 'Credit / source line' }), F.attribution, F.windUnit, F.tempUnit];
+      const defs = [F.title, F.subtitle, Object.assign({}, F.validTime, { label: cfg.modelTime ? 'Valid time (from the model layer)' : 'Data as of' }), ...(cfg.modelTime ? [{ key: 'runLine', label: 'Model run line', type: 'text' }] : []), Object.assign({}, F.source, { label: 'Credit / source line' }), F.attribution, F.windUnit, F.tempUnit];
       return finish(c, { canvas: { w: 1920, h: 1080, bg: { transparent: false, color: '#5C5F66' }, titleBar: 160 }, fields, fieldDefs: defs });
     };
   }
@@ -396,8 +400,32 @@
     return p;
   }
 
+  /* Regional model graphic (HRRR/GFS field from AWS), PettusWX-style: boxed title, subtitle, color bar, big valid time, run + credit line.
+     `o` = {title, subtitle, layerId, layerCfg, data (snapshot from the provider), extent, style, projection}. */
+  async function modelGraphic(brand, o) {
+    await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);
+    const meta = o.data.meta, M = NS.Models.MODELS[meta.model];
+    const r = regionalGraphic({ title: o.title, subtitle: o.subtitle, style: o.style, projection: o.projection, sample: false, alertType: o.title, modelTime: true,
+      source: [brand.orgName, M.name + ' via NOAA Open Data on AWS'].filter(Boolean).join(' · '),
+      fields: { validTime: localIso(meta.valid), runLine: NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0'), modelSync: true } })(brand);
+    const m = r.objects.find(x => x.type === 'MapFrame'), st = m.mapState;
+    st.projection = o.projection || 'mercator'; st.fit = { extent: o.extent, padding: { top: 230, bottom: 40, left: 30, right: 30 } }; st.extent = o.extent;
+    st.layers[o.layerId] = Object.assign({ on: true, opacity: 0.85 }, o.layerCfg); st.layerOrder.unshift(o.layerId); st.layerData[o.layerId] = { fetchedAt: Date.now(), data: o.data };
+    const p = NS.blankProject(r.canvas.w, r.canvas.h, o.title, 'weather');
+    Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: r.fields || {}, fieldDefs: r.fieldDefs || [], templateId: 'model-graphic' });
+    return p;
+  }
+  /* After Map Studio: if the graphic tracks a model layer, rewrite its valid-time and run fields from that layer. Returns true if changed. */
+  NS.syncModelFields = function (project, state) {
+    const f = project.fields; if (!f || !f.modelSync) return false;
+    const id = (state.layerOrder || []).find(k => state.layers[k] && state.layers[k].on && state.layerData[k] && state.layerData[k].data && state.layerData[k].data.meta); if (!id) return false;
+    const meta = state.layerData[id].data.meta;
+    f.validTime = localIso(meta.valid); f.runLine = NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0');
+    return true;
+  };
+
   NS.Templates = {
-    alertGraphic,
+    alertGraphic, modelGraphic,
     list: T,
     async instantiate(t, brand) {
       await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);

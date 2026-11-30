@@ -33,7 +33,11 @@
         ctx.fillStyle = 'rgba(8,12,18,.6)'; const tw = ctx.measureText(txt).width; ctx.fillRect(x + w - tw - fs * 1.4, y + h - fs * 1.9, tw + fs * 1.4, fs * 1.9);
         ctx.fillStyle = '#E8EDF3'; ctx.fillText(txt, x + w - fs * 0.7, y + h - fs * 0.55);
       }
-      if (st && st.showLegend !== false && e && e.status === 'ok') NS.drawLegend(ctx, NS.legendEntries(st), x, y, w, h, st.legendPos || 'br');
+      if (st && st.showLegend !== false && e && e.status === 'ok') {
+        const pos = st.legendPos || 'br'; let lift = 0;
+        NS.colorbars(st).forEach(cb => { lift += NS.drawColorbar(ctx, cb, x, y, w, h, pos, lift); });   // model color bars nearest the corner, alert/outlook legend above
+        NS.drawLegend(ctx, NS.legendEntries(st), x, y, w, h, pos, lift);
+      }
       ctx.restore();
     },
     _toSVG() {
@@ -56,6 +60,7 @@
       case 'temp': if (v !== '' && !isNaN(+v)) { v = settings.tempUnit === 'C' ? Math.round((+v - 32) * 5 / 9) : Math.round(+v); u = '°'; } break;
       case 'wind': if (v !== '' && !isNaN(+v)) { const c = WIND_U[settings.windUnit] || WIND_U.mph; v = Math.round(+v * c[0]); u = c[1]; } break;
       case 'datetime': v = fmtDT(v); break;
+      case 'daytime': { const d = new Date(v); v = !v || isNaN(d) ? v : d.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(',', '').toUpperCase(); break; }
       case 'upper': v = v.toUpperCase(); break;
     }
     return (obj.fieldTpl || '{v}{u}').replace('{v}', v).replace('{u}', u);

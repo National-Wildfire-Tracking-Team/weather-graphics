@@ -215,28 +215,47 @@
         if (p.mode === 'none') return;
         const cfg = s.layers[p.id], on = !!(cfg && cfg.on), op = cfg && cfg.opacity != null ? cfg.opacity : 0.85, sid = 'ns-ov-' + p.id;
         const ids = [sid + '-fill', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
-        if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid); return; }
+        if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
+          if (p.mode === 'image') { ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-')).forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); if (this._imgKey) delete this._imgKey[p.id]; }
+          return; }
         if (p.mode === 'raster') {
           if (!m.getSource(sid)) m.addSource(sid, { type: 'raster', tiles: p.tiles, tileSize: p.tileSize || 256, maxzoom: p.maxzoom || 18, attribution: '' });
           if (!m.getLayer(sid + '-raster')) m.addLayer({ id: sid + '-raster', type: 'raster', source: sid, paint: { 'raster-opacity': op, 'raster-fade-duration': 0 } }, before);
           else m.setPaintProperty(sid + '-raster', 'raster-opacity', op);
           return;
         }
+        if (p.mode === 'image') {   // model fields: georeferenced image patches per snapshot (js/models.js)
+          const d = s.layerData[p.id] && s.layerData[p.id].data, tiles = d && d.tiles || [], key = tiles.length + '|' + (tiles[0] ? tiles[0].image.length + tiles[0].image.slice(-40) : '');
+          const mine = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-'));
+          if (this._imgKey && this._imgKey[p.id] !== key) { mine.forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); }   // new snapshot: replace every patch
+          (this._imgKey = this._imgKey || {})[p.id] = key;
+          tiles.forEach((t, k) => {
+            const id = sid + '-' + k;
+            if (!m.getSource(id)) m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
+            if (!m.getLayer(sid + '-img-' + k)) m.addLayer({ id: sid + '-img-' + k, type: 'raster', source: id, paint: { 'raster-opacity': op, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
+            else m.setPaintProperty(sid + '-img-' + k, 'raster-opacity', op);
+          });
+          return;
+        }
         const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? snap.data : emptyFC());
         if (!m.getSource(sid)) m.addSource(sid, { type: 'geojson', data }); else m.getSource(sid).setData(data);
         const col0 = (cfg && cfg.color) || (p.style && p.style.color) || '#F2453D', col = p.style && p.style.perFeatureColor ? ['coalesce', ['get', 'color'], col0] : col0;
         const solid = (p.style && p.style.solid) || (cfg && cfg.solid);
-        const fillOp = solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity   // solid fills are opaque at the default opacity
+        const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
         else {
           if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
-          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || (p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
+          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
           if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', fillOp);
-          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); if (cfg.lineWidth) m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
+          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
         }
       });
       // layer order: later in layerOrder = higher
-      order.forEach(id => ['-fill', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); }));
+      const all = ((m.getStyle() || {}).layers || []).map(l => l.id);
+      order.forEach(id => {
+        ['-fill', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
+        all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, before));
+      });
     }
     installTropical(sid, op, before) {
       const m = this.map; if (m.getLayer(sid + '-fill')) return;
@@ -259,11 +278,13 @@
       add({ id: 'ns-line-solid', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'solid'], notHead], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: lineBase });
       add({ id: 'ns-line-dashed', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dashed']], layout: { 'line-join': 'round' }, paint: Object.assign({ 'line-dasharray': [2.2, 1.6] }, lineBase) });
       add({ id: 'ns-line-dotted', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dotted']], layout: { 'line-cap': 'round' }, paint: Object.assign({ 'line-dasharray': [0.01, 2] }, lineBase) });
-      add({ id: 'ns-pts', type: 'circle', filter: Pt, paint: { 'circle-radius': ['coalesce', ['get', 'size'], 9], 'circle-color': ['coalesce', ['get', 'fill'], '#F2453D'],
+      const isVal = ['==', ['get', 'kind'], 'value'];
+      add({ id: 'ns-pts', type: 'circle', filter: ['all', Pt, ['!', isVal]], paint: { 'circle-radius': ['coalesce', ['get', 'size'], 9], 'circle-color': ['coalesce', ['get', 'fill'], '#F2453D'],
         'circle-stroke-color': ['coalesce', ['get', 'stroke'], '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'trackdot'], 1.5, 2.5] } });
       add({ id: 'ns-labels', type: 'symbol', filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']], layout: {
-        'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': ['coalesce', ['get', 'labelSize'], 16], 'text-anchor': ['coalesce', ['get', 'labelAnchor'], 'top'],
-        'text-offset': ['case', Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12 },
+        'text-field': ['get', 'label'], 'text-font': ['case', isVal, ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']], ['literal', FONT]], 'text-size': ['coalesce', ['get', 'labelSize'], 16],
+        'text-anchor': ['case', isVal, 'bottom', ['coalesce', ['get', 'labelAnchor'], 'top']],
+        'text-offset': ['case', isVal, ['literal', [0, -0.45]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12 },
         paint: { 'text-color': ['coalesce', ['get', 'labelColor'], '#FFFFFF'], 'text-halo-color': 'rgba(8,12,18,0.9)', 'text-halo-width': 1.6 } });
       // top of the stack
       ['ns-fill', 'ns-line-solid', 'ns-line-dashed', 'ns-line-dotted', 'ns-pts', 'ns-labels'].forEach(id => m.moveLayer(id));
@@ -300,6 +321,12 @@
     const cfg = state.layers[p.id]; if (p.mode === 'none') return { state: 'unavailable', text: 'Not configured' };
     if (!cfg || !cfg.on) return { state: 'off', text: 'Off' };
     if (p.mode === 'raster') return { state: 'ok', text: 'Live tiles · current at render time' };
+    if (p.mode === 'image') {
+      const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: 'Loading model data…' };
+      if (live.state === 'error') return { state: 'error', text: 'Error: ' + live.error };
+      const snap = state.layerData[p.id]; if (!snap || !snap.data) return { state: 'idle', text: 'No data fetched yet' };
+      return { state: p.staleAfter && Date.now() - snap.fetchedAt > p.staleAfter ? 'stale' : 'ok', text: p.describe(snap.data) + ' · fetched ' + new Date(snap.fetchedAt).toLocaleTimeString() };
+    }
     const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: 'Loading…' };
     if (live.state === 'error') return { state: 'error', text: 'Error: ' + live.error };
     const snap = state.layerData[p.id]; if (!snap) return { state: 'idle', text: 'No data fetched yet' };

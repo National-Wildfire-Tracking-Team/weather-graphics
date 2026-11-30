@@ -331,7 +331,7 @@
         const m = ed.addMap(state, Math.round(ed.p.canvas.w * .9), Math.round(ed.p.canvas.h * .8)); if (r === 'edit') editMap(m);
       }
       function editMap(o) {
-        NS.MapStudio.open(o.mapState, { w: Math.round(o.width), h: Math.round(o.height), title: ed.p.name, onApply: state => { o.mapState = state; state.size = [Math.round(o.width), Math.round(o.height)]; NS.mapImages.delete(o.id); ed.refreshMap(o); ed.commit(); renderProps(); }, onToast: toast });
+        NS.MapStudio.open(o.mapState, { w: Math.round(o.width), h: Math.round(o.height), title: ed.p.name, onApply: state => { o.mapState = state; state.size = [Math.round(o.width), Math.round(o.height)]; NS.mapImages.delete(o.id); NS.syncModelFields && NS.syncModelFields(ed.p, state) && ed.applyFields(true); ed.refreshMap(o); ed.commit(); renderProps(); }, onToast: toast });
       }
       function addScaleBar() {
         const m = ed.canvas.getObjects().find(x => x.type === 'MapFrame'); const spec = NS.Charts.defaults('scalebar'); spec.font = brand.fonts.body;

@@ -3,7 +3,7 @@
   const { h, toast } = NS.ui;
   const NAV = [
     ['dashboard', 'Dashboard'], ['studio', 'Graphics Studio'], ['map', 'Interactive Map Studio'], ['sep', 'Workspaces'],
-    ['weather', 'Weather Graphics'], ['alerts', 'NWS Alert Graphics'], ['hazards', 'Week-Ahead Hazards'], ['news', 'Breaking News Graphics'], ['broadcast', 'Broadcast Graphics'], ['social', 'Social Media Graphics'], ['sep', 'Live production'], ['obs', 'OBS Setup Guide'], ['live', 'Live Broadcast Control'], ['sep', 'Library'],
+    ['weather', 'Weather Graphics'], ['alerts', 'NWS Alert Graphics'], ['hazards', 'Week-Ahead Hazards'], ['models', 'Model Graphics'], ['news', 'Breaking News Graphics'], ['broadcast', 'Broadcast Graphics'], ['social', 'Social Media Graphics'], ['sep', 'Live production'], ['obs', 'OBS Setup Guide'], ['live', 'Live Broadcast Control'], ['sep', 'Library'],
     ['templates', 'Template Library'], ['assets', 'Asset Library'], ['projects', 'Saved Projects'], ['shared', 'Shared Projects (cloud)'], ['sep', 'Settings'], ['brand', 'Brand Settings'], ['exports', 'Export Center'], ['team', 'Team and permissions'], ['sep', 'Tools'], ['ext:plate-builder.html', 'Plate Builder (counties)']
   ];
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
@@ -117,6 +117,7 @@
   views.weather = () => gallery('Weather Graphics', 'Forecast panels, weather maps, severe weather and tropical templates. Sample content is flagged and must be replaced before publishing; live layers only appear when their source returns data.', ['weather', 'severe', 'tropical'], h('div', { class: 'hint', style: 'margin-bottom:10px' }, 'Controls for forecast/valid time, units, legend, attribution, title and accent colour are in each project\'s Fields tab; map layers and region are in Map Studio.'));
   views.alerts = () => NS.AlertsView();
   views.hazards = () => NS.HazardsView();
+  views.models = () => NS.ModelsView();
   views.news = () => gallery('Breaking News Graphics', 'Full-screen headline, alert, location and chart graphics. Edit headlines and fields without rebuilding the design.', ['breaking', 'safety', 'general']);
   views.broadcast = () => gallery('Broadcast Graphics', 'Lower thirds, bugs, straps, cards and presenter overlays. Transparent templates export as true transparent PNG.', ['broadcast'], NS.Broadcast.kitTable());
   views.obs = arg => NS.Broadcast.guideView(arg);

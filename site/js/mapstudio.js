@@ -211,14 +211,51 @@
       }
       function layerRow(p) {
         const cfg = state.layers[p.id] || {}, st = NS.statusFor(state, p), tagCls = { ok: 'ok', error: 'err', stale: 'warn', loading: '', unavailable: '', idle: '', empty: 'warn', off: '' }[st.state];
-        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) state.layerOrder.push(p.id); if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;
-          if (e.target.checked && p.mode.startsWith('geojson') && !state.layerData[p.id]) { await NS.fetchLayer(state, p.id, renderLeft); }
+        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
+          if (e.target.checked && (p.mode.startsWith('geojson') || p.mode === 'image') && !state.layerData[p.id]) { await NS.fetchLayer(state, p.id, renderLeft); }
           scene.installOverlays(); renderLeft(); } });
         const row = h('div', { class: 'lyr' }, cb, h('div', {}, p.name, h('small', {}, p.attribution || ''), h('span', { class: 'tag ' + (tagCls || ''), style: 'margin-top:2px' }, st.text)),
-          h('div', { class: 'row', style: 'gap:2px' }, cfg.on && p.mode.startsWith('geojson') && p.mode !== 'geojson-static' ? h('button', { class: 'btn sm', title: 'Refresh data', onclick: async () => { delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } }, '⟳') : null,
+          h('div', { class: 'row', style: 'gap:2px' }, cfg.on && (p.mode.startsWith('geojson') || p.mode === 'image') && p.mode !== 'geojson-static' ? h('button', { class: 'btn sm', title: 'Refresh data', onclick: async () => { delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } }, '⟳') : null,
             cfg.on ? [h('button', { class: 'btn sm', title: 'Move up', 'aria-label': 'Move layer up', onclick: () => moveLayer(p.id, 1) }, '↑'), h('button', { class: 'btn sm', title: 'Move down', 'aria-label': 'Move layer down', onclick: () => moveLayer(p.id, -1) }, '↓')] : null));
         if (cfg.on) row.append(h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: cfg.opacity == null ? 0.85 : cfg.opacity, 'aria-label': p.name + ' opacity', oninput: e => { cfg.opacity = +e.target.value; changed = true; scene.installOverlays(); } }));
+        if (cfg.on && p.mode === 'image') row.append(modelControls(p, cfg));
+        if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
+      }
+      /* Model layers (HRRR/GFS on AWS): run + forecast hour, step buttons, and value labels at the cities shown on the map. */
+      function modelControls(p, cfg) {
+        const M = NS.Models.MODELS[p.model], meta = state.layerData[p.id] && state.layerData[p.id].data && state.layerData[p.id].data.meta;
+        const reload = async () => {
+          delete state.layerData[p.id]; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
+          // value labels from this layer must match the hour shown: redo them, or remove them if the new hour failed to load
+          if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
+            if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
+          }
+        };
+        const run = meta ? meta.run : null, hours = run ? M.hours(run) : [], fhr = cfg.fhr == null ? 1 : +cfg.fhr;
+        const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; reload(); } }, h('option', { value: 'latest', selected: !cfg.run || cfg.run === 'latest' }, 'Latest run' + (run && (!cfg.run || cfg.run === 'latest') ? ' (' + NS.Models.fmtRun(p.model, run) + ')' : '')));
+        if (run) NS.Models.runs(p.model, NS.Models.latestRunCached(p.model) || run).forEach(r => runSel.append(h('option', { value: String(r), selected: String(cfg.run) === String(r) }, NS.Models.fmtRun(p.model, r) + ' · ' + new Date(r).toISOString().slice(5, 10))));
+        const hrSel = h('select', { 'aria-label': p.name + ' forecast hour', 'data-model-fhr': p.id, onchange: e => { cfg.fhr = +e.target.value; reload(); } },
+          (hours.length ? hours : [fhr]).map(f => h('option', { value: f, selected: f === fhr }, 'F' + String(f).padStart(2, '0') + (run ? ' · ' + NS.Models.fmtValid(run + f * 3600000) : ''))));
+        const step = d => { const i = hours.indexOf(fhr) + d; if (i >= 0 && i < hours.length) { cfg.fhr = hours[i]; reload(); } };
+        return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
+          h('button', { class: 'btn sm', title: 'Previous hour', 'aria-label': 'Previous forecast hour', onclick: () => step(-1) }, '◀'), hrSel, h('button', { class: 'btn sm', title: 'Next hour', 'aria-label': 'Next forecast hour', onclick: () => step(1) }, '▶'),
+          h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
+      }
+      async function labelCities(p, quiet) {
+        const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.meta) return;
+        let fld; try { fld = await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        const ids = ((map.getStyle() || {}).layers || []).filter(l => l.type === 'symbol' && !/^ns-/.test(l.id) && /(city|settlement|place|town)/.test(l.id) && /label/.test(l.id) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
+        const seen = new Set(), out = [];
+        map.queryRenderedFeatures({ layers: ids }).forEach(f => {
+          const nm = f.properties.name_en || f.properties.name; if (!nm || seen.has(nm) || f.geometry.type !== 'Point') return; seen.add(nm);
+          const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
+          const F = NS.Models.FIELDS[d.meta.field], txt = F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
+          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 30, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
+        });
+        if (!out.length) { toast('No city labels are visible on the map to label. Turn on city labels or zoom in.', 'err'); return; }
+        state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)).concat(out); push();
+        if (!quiet) toast(out.length + ' value labels added (' + p.describe(d) + '). They are redone automatically when you change the hour or run.', 'ok', 7000);
       }
       function moveLayer(id, dir) { const o = state.layerOrder, i = o.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; changed = true; scene.installOverlays(); }
       async function applyStyle() { try { await scene.setStyle(state); } catch (e) { toast('Could not load that style: ' + e.message, 'err'); } renderLeft(); }
