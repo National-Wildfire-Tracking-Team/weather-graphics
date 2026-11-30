@@ -21,7 +21,7 @@ check('model layers sit in their own family', await ev(() => NS.Providers.filter
 console.log('Model Graphics page');
 await page.click('#nav a[data-r=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });
 await page.selectOption('#mdlField', 'gust'); await page.selectOption('#mdlHour', '6');
-check('title and subtitle follow the model, run and hour', /HRRR WIND GUSTS/.test(await page.inputValue('#mdlTitle')) && /^\d\dZ HRRR forecast wind gusts$/.test(await page.inputValue('#mdlSub')), [await page.inputValue('#mdlTitle'), await page.inputValue('#mdlSub')]);
+check('title and subtitle follow the model, run and hour', (await page.inputValue('#mdlTitle')) === 'WIND GUSTS' && /^\d\dZ HRRR forecast wind gusts$/.test(await page.inputValue('#mdlSub')), [await page.inputValue('#mdlTitle'), await page.inputValue('#mdlSub')]);
 await page.fill('#mdlPlace', 'Tennessee'); await page.press('#mdlPlace', 'Enter'); await page.waitForTimeout(2500);
 await page.click('#mdlCreate'); await page.waitForSelector('#workspace canvas', { timeout: 90000 });
 await page.waitForFunction(() => { const m = NS.App.editor && NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = m && NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 90000 });
@@ -29,7 +29,7 @@ const g = await ev(() => { const ed = NS.App.editor.ed, m = ed.canvas.getObjects
   return { order: st.layerOrder, meta: st.layerData['model-hrrr-gust'].data.meta, cb: NS.colorbars(st).map(c => c.title + ' | ' + c.sub), texts: ed.canvas.getObjects().filter(o => o.type === 'textbox').map(o => [o.name, o.text]), fields: ed.p.fields, ext: st.extent }; });
 check('graphic has the HRRR gust layer under the county lines', g.order.join() === 'model-hrrr-gust,us-counties' && g.meta.fhr === 6, g.order);
 check('color bar legend shows field, run, hour and valid time', g.cb.length === 1 && /^WIND GUSTS \(MPH\) \| \d\dZ HRRR · F06 · VALID /.test(g.cb[0]), g.cb);
-check('big valid time and run line on the graphic', g.texts.some(([n, t]) => n === 'Valid time (model)' && /^[A-Z]{3} \d{1,2}:\d\d [AP]M$/.test(t)) && g.texts.some(([n, t]) => n === 'Model run' && /Z HRRR · \d{4}-\d\d-\d\d · F06/.test(t)), g.texts);
+check('kicker names the model; big valid time and run line on the graphic', g.texts.some(([n, t]) => n === 'Kicker' && t === 'HRRR FORECAST') && g.texts.some(([n, t]) => n === 'Valid time (model)' && /^[A-Z]{3} \d{1,2}:\d\d [AP]M$/.test(t)) && g.texts.some(([n, t]) => n === 'Model run' && /Z HRRR · \d{4}-\d\d-\d\d · F06/.test(t)), g.texts);
 check('framed on Tennessee', g.ext[0][0] > -91 && g.ext[1][0] < -81, g.ext);
 
 console.log('Map Studio model controls');

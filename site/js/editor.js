@@ -35,8 +35,8 @@
       }
       if (st && st.showLegend !== false && e && e.status === 'ok') {
         const pos = st.legendPos || 'br'; let lift = 0;
-        NS.colorbars(st).forEach(cb => { lift += NS.drawColorbar(ctx, cb, x, y, w, h, pos, lift); });   // model color bars nearest the corner, alert/outlook legend above
-        NS.drawLegend(ctx, NS.legendEntries(st), x, y, w, h, pos, lift);
+        NS.colorbars(st).forEach(cb => { lift += NS.drawColorbar(ctx, cb, x, y, w, h, pos, lift, st.legendAccent); });   // model color bars nearest the corner, alert/outlook legend above
+        NS.drawLegend(ctx, NS.legendEntries(st), x, y, w, h, pos, lift, st.legendAccent);
       }
       ctx.restore();
     },

@@ -1,6 +1,6 @@
 import { launch, check, summary } from './lib.mjs';
 import { writeFileSync } from 'node:fs';
-// Regional alert look (boxed title, gray county basemap, NWS official colors) and the WeatherWise-style outlook products.
+// Regional alert look (title slab, slate county basemap, NWS official colors) and the WeatherWise-style outlook products.
 // The alert feed is stubbed (Middle/West Tennessee wind headlines) so the graphic is deterministic; outlook layers are fetched live.
 const box = (x, y, w, h) => ({ type: 'Polygon', coordinates: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]] });
 const Z = id => 'https://api.weather.gov/zones/forecast/' + id;
@@ -34,11 +34,11 @@ const st = await ev(() => NS.App.editor.ed.canvas.getObjects().find(o => o.type 
 const D = st.layerData['nws-custom'].data.features;
 check('alerts drawn in official NWS colors (Wind Advisory tan, High Wind Warning goldenrod)', D.some(f => f.properties.event === 'Wind Advisory' && f.properties.color === '#D2B48C') && D.some(f => f.properties.event === 'High Wind Warning' && f.properties.color === '#DAA520'), D.map(f => f.properties.color));
 check('warnings drawn on top of advisories', D[D.length - 1].properties.event === 'High Wind Warning');
-check('solid fills on the regional basemap, black county lines above them', st.style === 'regional' && st.layers['nws-custom'].solid && st.layerOrder.join() === 'nws-custom,us-counties' && st.layers['us-counties'].color === '#000000', { o: st.layerOrder, s: st.style });
+check('solid fills on the regional basemap, navy county lines above them', st.style === 'regional' && st.layers['nws-custom'].solid && st.layerOrder.join() === 'nws-custom,us-counties' && st.layers['us-counties'].color === '#0C1119', { o: st.layerOrder, s: st.style });
 const leg = await ev(() => NS.legendEntries(NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame').mapState).map(e => e.title));
 check('legend lists the alert types, advisory first', leg.join('|') === 'WIND ADVISORY|HIGH WIND WARNING', leg);
 const texts = await ev(() => NS.App.editor.ed.canvas.getObjects().filter(o => o.type === 'textbox').map(o => [o.name, o.text]));
-check('boxed title, centered subtitle and as-of line', texts.some(([n, t]) => n === 'Title' && t === 'WIND ADVISORY') && texts.some(([n, t]) => n === 'Subtitle' && /^SUNDAY 9 AM/.test(t)) && texts.some(([n, t]) => n === 'As-of time' && /^NWS ALERTS AS OF /.test(t)), texts);
+check('title slab with kicker, subtitle strip and as-of line', texts.some(([n, t]) => n === 'Title' && t === 'WIND ADVISORY') && texts.some(([n, t]) => n === 'Kicker' && t === 'NWS ALERT') && texts.some(([n, t]) => n === 'Subtitle' && /^Sunday 9 AM/.test(t)) && texts.some(([n, t]) => n === 'As-of time' && /^NWS ALERTS AS OF /.test(t)), texts);
 await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 60000 });
 check('regional basemap renders', true);
 const png = await ev(async () => { const r = await NS.Export.render(NS.App.editor.ed.syncProject(), { format: 'png', scale: 1 }); const u8 = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); });

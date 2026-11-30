@@ -77,7 +77,7 @@
       const title = h('input', { type: 'text', id: 'nwsTitle', value: opt.title, oninput: e => { opt.title = e.target.value; titleEdited = true; } }), sub = h('input', { type: 'text', id: 'nwsSub', value: opt.subtitle, oninput: e => { opt.subtitle = e.target.value; subEdited = true; } });
       const col = h('input', { type: 'color', id: 'nwsColor', value: opt.color || '#F2453D', 'aria-label': 'Alert color', oninput: e => { opt.color = e.target.value; } });
       const look = h('select', { id: 'nwsLook', 'aria-label': 'Look', onchange: e => { opt.look = e.target.value; if (opt.look === 'regional') { opt.style = 'regional'; opt.scheme = 'official'; } else { opt.style = NS.config.style ? 'broadcast' : 'dark'; } draw(); } },
-        [['broadcast', 'Broadcast header bar'], ['regional', 'Regional: boxed title, gray county map, NWS colors']].map(([v, t]) => h('option', { value: v, selected: opt.look === v }, t)));
+        [['broadcast', 'Broadcast header bar'], ['regional', 'Regional: title slab, slate county map, NWS colors']].map(([v, t]) => h('option', { value: v, selected: opt.look === v }, t)));
       const scheme = h('select', { id: 'nwsScheme', 'aria-label': 'Alert colors', onchange: e => { opt.scheme = e.target.value; opt.color = ''; draw(); } },
         [['official', 'NWS official hazard colors'], ['simple', 'Simple: warning red, watch amber, advisory blue']].map(([v, t]) => h('option', { value: v, selected: opt.scheme === v }, t)));
       const summary = !sel.events.size ? h('span', { class: 'hint' }, 'Select an alert type to continue.')

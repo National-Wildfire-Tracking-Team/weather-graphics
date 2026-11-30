@@ -55,12 +55,12 @@
       .map(p => Object.assign(p.colorbar(), { sub: p.describe(state.layerData[p.id].data).toUpperCase() }));
   };
   /* Draws one color bar box (bottom or top corner, `lift` px above earlier boxes); returns the height it used. */
-  NS.drawColorbar = function (ctx, cb, x, y, w, h, pos, lift) {
+  NS.drawColorbar = function (ctx, cb, x, y, w, h, pos, lift, accent) {
     const k = Math.max(0.35, h / 1080), pad = 18 * k, bw = 470 * k, barH = 18 * k, margin = 30 * k, S = cb.scale, L = NS.Models.lut(cb.scaleId);
     const bh = pad * 2 + 24 * k + 10 * k + barH + 26 * k + (cb.sub ? 24 * k : 0);
     const bx = /l$/.test(pos) ? x + margin : x + w - margin - bw, by = /^t/.test(pos) ? y + margin + lift : y + h - margin - bh - 26 * k - lift;
     ctx.save();
-    ctx.fillStyle = 'rgba(12,17,25,.86)'; ctx.fillRect(bx, by, bw, bh); ctx.strokeStyle = '#3A4558'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(12,17,25,.88)'; ctx.fillRect(bx, by, bw, bh); ctx.fillStyle = accent || '#F2453D'; ctx.fillRect(bx, by, bw, 5 * k);
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.fillStyle = '#FFFFFF'; ctx.font = '800 ' + 22 * k + 'px "Barlow Condensed", Oswald, sans-serif';
     ctx.fillText(cb.title, bx + pad, by + pad + 20 * k);
     const x0 = bx + pad, x1 = bx + bw - pad, yb = by + pad + 34 * k, lo = S.stops[0][0], hi = S.stops[S.stops.length - 1][0];
@@ -76,7 +76,7 @@
     return bh + 12 * k;
   };
 
-  NS.drawLegend = function (ctx, entries, x, y, w, h, pos, lift) {
+  NS.drawLegend = function (ctx, entries, x, y, w, h, pos, lift, accent) {
     lift = lift || 0;
     if (!entries.length) return;
     const compact = entries.length > 8 || entries.every(e => !e.sub), k = Math.max(0.35, h / 1080), pad = 22 * k, sw = (compact ? 26 : 40) * k, gap = 16 * k, rowH = (compact ? 36 : 58) * k, margin = 30 * k;
@@ -85,8 +85,8 @@
     let tw = 0; entries.forEach(e => { ctx.font = tf; const a = ctx.measureText(e.title).width; ctx.font = sf; tw = Math.max(tw, a, compact ? 0 : ctx.measureText(e.sub).width); });
     const bw = pad * 2 + sw + gap + tw, bh = pad * 2 + rowH * entries.length - (rowH - sw);
     const bx = /l$/.test(pos) ? x + margin : x + w - margin - bw, by = /^t/.test(pos) ? y + margin + lift : y + h - margin - bh - 26 * k - lift;
-    ctx.fillStyle = 'rgba(12,17,25,.82)'; ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = '#3A4558'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(12,17,25,.86)'; ctx.fillRect(bx, by, bw, bh);
+    if (accent) { ctx.fillStyle = accent; ctx.fillRect(bx, by, bw, 5 * k); } else { ctx.strokeStyle = '#3A4558'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(bx, by, bw, bh); }
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     entries.forEach((e, i) => {
       const ry = by + pad + i * rowH;

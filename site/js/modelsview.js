@@ -1,5 +1,5 @@
 /* Model Graphics (sidebar): HRRR / GFS forecast fields from NOAA Open Data on AWS as a regional map graphic
-   (boxed title, color bar, big valid time, run line). Data access, decoding and rendering live in js/models.js. */
+   (title slab with the model as kicker, color bar, valid-time chip, run line). Data access, decoding and rendering live in js/models.js. */
 (function () {
   const { h, toast } = NS.ui;
   NS.ModelsView = async function () {
@@ -12,7 +12,7 @@
     const runMs = () => opt.run === 'latest' ? latest[opt.model] : +opt.run;
     const auto = () => {
       const F = NS.Models.FIELDS[opt.field], r = runMs();
-      if (!titleEdited) opt.title = (M().name + ' ' + F.name.replace(/\s*\(.*\)/, '')).toUpperCase();
+      if (!titleEdited) opt.title = F.name.replace(/\s*\(.*\)/, '').toUpperCase();   // the model name is in the kicker line above the title
       // No valid time here: it is shown (and kept in sync with the model layer) in the big time bottom-left.
       if (!subEdited) opt.subtitle = (r != null ? NS.Models.fmtRun(opt.model, r) + ' forecast ' : 'Forecast ') + F.name.replace(/\s*\(.*\)/, '').toLowerCase();
     };

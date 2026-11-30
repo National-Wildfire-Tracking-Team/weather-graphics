@@ -30,30 +30,30 @@
     'satellite-labels': { name: 'Satellite with labels', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
     outdoors: { name: 'Terrain (Outdoors)', url: 'mapbox://styles/mapbox/outdoors-v12', note: 'Hillshade and contour lines; 3D terrain optional.' },
     minimal: { name: 'Minimal / muted', url: 'mapbox://styles/mapbox/light-v11', hide: /(road|bridge|tunnel|poi|transit|label)/, note: 'Light basemap with roads and labels hidden by default.' },
-    regional: { name: 'Regional gray (county detail)', get url() { return REGIONAL; }, note: 'Mid-gray land, black state lines, bold white city labels: built for zoomed-in alert maps with the county-boundary layer drawn in black on top of the alert fills.' },
+    regional: { name: 'Regional slate (county detail)', get url() { return REGIONAL; }, note: 'Slate-blue land, navy state lines, white spaced-caps city labels: built for zoomed-in alert and model maps with the county-boundary layer drawn on top of the fills.' },
     custom: { name: 'Custom style URL', get url() { return ''; } }
   };
-  /* Regional alert basemap (gray land, black state borders, white bold city labels), from Mapbox Streets v8 with the same token.
+  /* Regional basemap (slate-blue land, navy state borders, white spaced-caps city labels), from Mapbox Streets v8 with the same token.
      Layer IDs follow the repo contract (water, admin-1-boundary, state-label, city-label, city-dot) so toggles and overlay placement work. */
   const REGIONAL = {
-    version: 8, name: 'Regional gray', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
+    version: 8, name: 'Regional slate', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
     sources: { composite: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } },
     layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': '#5C5F66' } },
-      { id: 'water', type: 'fill', source: 'composite', 'source-layer': 'water', paint: { 'fill-color': '#2E3238' } },
+      { id: 'background', type: 'background', paint: { 'background-color': '#4B5668' } },
+      { id: 'water', type: 'fill', source: 'composite', 'source-layer': 'water', paint: { 'fill-color': '#1F2836' } },
       { id: 'waterway-river', type: 'line', source: 'composite', 'source-layer': 'waterway', minzoom: 7, filter: ['==', ['get', 'class'], 'river'],
-        paint: { 'line-color': '#1B1D21', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 2.5] } },
+        paint: { 'line-color': '#1F2836', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 2.5] } },
       { id: 'admin-1-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 1], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
-        layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.2, 7, 2.6, 10, 3.5] } },
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#0C1119', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 7, 3, 10, 4] } },
       { id: 'admin-0-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 0], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
-        layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 7, 3] } },
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#0C1119', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 7, 3.4] } },
       { id: 'state-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label', maxzoom: 6, filter: ['==', ['get', 'class'], 'state'],
         layout: { 'text-field': ['upcase', ['get', 'name_en']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': 15, 'text-letter-spacing': 0.15 },
-        paint: { 'text-color': '#D5D9DF', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.5 } },
+        paint: { 'text-color': '#AEB8C6', 'text-halo-color': 'rgba(12,17,25,0.85)', 'text-halo-width': 1.5 } },
       { id: 'city-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label',
         filter: ['all', ['==', ['get', 'class'], 'settlement'], ['==', ['get', 'iso_3166_1'], 'US'], ['<=', ['get', 'symbolrank'], ['step', ['zoom'], 6, 5, 7, 6, 8, 7, 10, 8, 12]]],
-        layout: { 'text-field': ['get', 'name_en'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 14, 6, 19, 9, 23], 'text-padding': 28, 'symbol-sort-key': ['get', 'symbolrank'] },
-        paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(0,0,0,0.9)', 'text-halo-width': 1.6, 'text-halo-blur': 0.5 } }
+        layout: { 'text-field': ['upcase', ['get', 'name_en']], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 12, 6, 16, 9, 19], 'text-letter-spacing': 0.08, 'text-padding': 28, 'symbol-sort-key': ['get', 'symbolrank'] },
+        paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(12,17,25,0.95)', 'text-halo-width': 1.8 } }
     ]
   };
 
@@ -279,12 +279,18 @@
       add({ id: 'ns-line-dashed', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dashed']], layout: { 'line-join': 'round' }, paint: Object.assign({ 'line-dasharray': [2.2, 1.6] }, lineBase) });
       add({ id: 'ns-line-dotted', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dotted']], layout: { 'line-cap': 'round' }, paint: Object.assign({ 'line-dasharray': [0.01, 2] }, lineBase) });
       const isVal = ['==', ['get', 'kind'], 'value'];
+      if (!m.hasImage('ns-chip')) {   // stretchable rounded pill behind model value labels
+        const N = 32, cv = document.createElement('canvas'); cv.width = cv.height = N; const x = cv.getContext('2d');
+        x.fillStyle = 'rgba(12,17,25,0.88)'; x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 2; x.beginPath(); x.roundRect(1, 1, N - 2, N - 2, 8); x.fill(); x.stroke();
+        m.addImage('ns-chip', x.getImageData(0, 0, N, N), { pixelRatio: 2, stretchX: [[10, 22]], stretchY: [[10, 22]], content: [7, 5, 25, 27] });
+      }
       add({ id: 'ns-pts', type: 'circle', filter: ['all', Pt, ['!', isVal]], paint: { 'circle-radius': ['coalesce', ['get', 'size'], 9], 'circle-color': ['coalesce', ['get', 'fill'], '#F2453D'],
         'circle-stroke-color': ['coalesce', ['get', 'stroke'], '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'trackdot'], 1.5, 2.5] } });
       add({ id: 'ns-labels', type: 'symbol', filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']], layout: {
         'text-field': ['get', 'label'], 'text-font': ['case', isVal, ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']], ['literal', FONT]], 'text-size': ['coalesce', ['get', 'labelSize'], 16],
         'text-anchor': ['case', isVal, 'bottom', ['coalesce', ['get', 'labelAnchor'], 'top']],
-        'text-offset': ['case', isVal, ['literal', [0, -0.45]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12 },
+        'text-offset': ['case', isVal, ['literal', [0, -0.7]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12,
+        'icon-image': ['case', isVal, 'ns-chip', ''], 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 6, 2, 6], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
         paint: { 'text-color': ['coalesce', ['get', 'labelColor'], '#FFFFFF'], 'text-halo-color': 'rgba(8,12,18,0.9)', 'text-halo-width': 1.6 } });
       // top of the stack
       ['ns-fill', 'ns-line-solid', 'ns-line-dashed', 'ns-line-dotted', 'ns-pts', 'ns-labels'].forEach(id => m.moveLayer(id));

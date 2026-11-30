@@ -251,7 +251,7 @@
           const nm = f.properties.name_en || f.properties.name; if (!nm || seen.has(nm) || f.geometry.type !== 'Point') return; seen.add(nm);
           const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
           const F = NS.Models.FIELDS[d.meta.field], txt = F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
-          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 30, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
+          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
         });
         if (!out.length) { toast('No city labels are visible on the map to label. Turn on city labels or zoom in.', 'err'); return; }
         state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)).concat(out); push();
