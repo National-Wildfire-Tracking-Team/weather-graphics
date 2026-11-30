@@ -4,7 +4,7 @@
   /* Sidebar: one entry per section; sections with several pages show sub-tabs (SECTIONS below). [id, label, search keywords] */
   const NAV = [
     ['dashboard', 'Dashboard', 'home start recent favorites'], ['new', 'New graphic', 'blank canvas size map graphic interactive map studio create'],
-    ['data', 'Weather data', 'nws alerts warnings watches advisories week ahead hazards outlook spc wpc cpc model hrrr gfs forecast gusts temperature radar precipitation snowfall'],
+    ['data', 'Weather data', 'today risks nws alerts warnings watches advisories week ahead hazards outlook spc wpc cpc model hrrr gfs forecast gusts temperature radar precipitation snowfall'],
     ['templates', 'Templates', 'template library weather breaking news broadcast lower third social instagram youtube'],
     ['sep', 'Library'], ['projects', 'Projects', 'saved projects shared cloud import'], ['assets', 'Assets', 'asset library images logos photos upload'], ['exports', 'Export Center', 'export png jpeg history obs streamyard'],
     ['sep', 'Settings'], ['brand', 'Brand Settings', 'brand colors fonts logos mapbox token'], ['team', 'Team and permissions', 'team roles users approve cloud'],
@@ -13,11 +13,11 @@
   /* Sections with sub-tabs: section -> [[sub, label, keywords]]. Old routes (#/models, #/weather, #/map, #/shared…) still work via ALIAS. */
   const SECTIONS = {
     new: [['blank', 'Blank canvas', 'blank size preset custom'], ['map', 'Map graphic', 'interactive map studio region basemap data layers']],
-    data: [['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['models', 'Model Forecasts (HRRR / GFS)', 'model hrrr gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
+    data: [['today', "Today's Risks", 'today risks risk selector day 1 severe tornado hail wind flash flood fire weather dry thunderstorms winter snow ice tropical warnings now all risks'], ['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['models', 'Model Forecasts (HRRR / GFS)', 'model hrrr gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
     templates: [['all', 'All', 'template library'], ['weather', 'Weather', 'forecast severe tropical weather maps'], ['news', 'Breaking news', 'breaking news safety headline'], ['broadcast', 'Broadcast', 'lower third bug strap nwtt kit obs'], ['social', 'Social media', 'instagram facebook youtube x story']],
     projects: [['local', 'In this browser', 'saved projects local'], ['shared', 'Shared (cloud)', 'shared cloud team projects']]
   };
-  const ALIAS = { studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
+  const ALIAS = { today: ['data', 'today'], studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
   const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Broadcast Control', '#/live']];
   const TAB_OF = { incident: 'incidents' };   // sub-routes that belong to a top tab
@@ -71,8 +71,8 @@
     const root = h('div', {}, h('h1', {}, 'Dashboard'), h('p', { class: 'sub' }, 'Start a graphic, pick up a recent project, or open a favorite template.'));
     const projects = (await NS.Store.all('projects').catch(() => [])).sort((a, b) => b.updated - a.updated);
     const usage = await settings('usage', { counts: {} }); const f = await settings('favorites', { ids: [] });
-    root.append(h('h2', {}, 'Create new'), h('div', { class: 'row' }, [['Blank 1920×1080', () => App.newBlank(1920, 1080)], ['Map graphic', () => location.hash = '#/new/map'], ['NWS alert graphic', () => location.hash = '#/data/alerts'], ['HRRR / GFS forecast map', () => location.hash = '#/data/models'], ['Week-ahead hazards', () => location.hash = '#/data/hazards'], ['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')]].map(([l, fn]) => h('button', { class: 'btn', onclick: fn }, l))));
-    const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
+    root.append(h('h2', {}, 'Create new'), h('div', { class: 'row' }, [['Blank 1920×1080', () => App.newBlank(1920, 1080)], ['Map graphic', () => location.hash = '#/new/map'], ["Today's risks", () => location.hash = '#/data/today'], ['NWS alert graphic', () => location.hash = '#/data/alerts'], ['HRRR / GFS forecast map', () => location.hash = '#/data/models'], ['Week-ahead hazards', () => location.hash = '#/data/hazards'], ['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')]].map(([l, fn]) => h('button', { class: 'btn', onclick: fn }, l))));
+    const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'Today\'s risks, NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
       ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Broadcast Control', 'Take graphics live to OBS.']];
     root.append(h('h2', {}, 'Where things are'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
       h('p', { class: 'hint' }, 'Tip: type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). HRRR and GFS data can be added to any graphic in the editor: Add → Weather data.'));
@@ -147,7 +147,7 @@
     social: () => gallery('Social Media Graphics', 'Facebook, Instagram, YouTube, X and web formats. Use Canvas → "Create variant" inside a project to make another aspect ratio without touching the original.', ['social'])
   };
   views.templates = sub => section('templates', sub, tplPages);
-  views.data = sub => section('data', sub, { alerts: () => NS.AlertsView(), hazards: () => NS.HazardsView(), models: () => NS.ModelsView() });
+  views.data = sub => section('data', sub, { today: () => NS.TodayRisksView(), alerts: () => NS.AlertsView(), hazards: () => NS.HazardsView(), models: () => NS.ModelsView() });
   views.new = sub => section('new', sub, { blank: () => blankView(), map: () => mapView() });
   views.projects = sub => section('projects', sub, { local: () => projectsView(), shared: () => NS.CloudProjects.view() });
   views.obs = arg => NS.Broadcast.guideView(arg);

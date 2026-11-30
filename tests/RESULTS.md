@@ -41,3 +41,8 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - `tabs` 22 checks: new section, sub-tab, alias and find-box checks pass; the only failure is the known CAL FIRE CORS error on a local server (needs the Netlify proxy).
 - `models` 21/21 (live AWS): adds editor checks (values at Nashville/Memphis, source line, Honolulu reported outside the HRRR grid, GFS precipitation added as a map layer with color bar).
 - editor 23, editor2 26, map 34 (one earlier run failed with a race while another suite ran in parallel; passed on re-run alone), alerts 13, hazards 16, app 14, outlooks 7, regional 12, export 15: all pass.
+
+## 2026-11-30: animated GIF export + Today's Risks
+- `gif` 10/10 (live AWS): encoder round-trip decoded by Pillow (frames, sizes, durations, pixel colors incl. changed-rectangle frames), single-frame GIF from the dialog, HRRR F01–F03 loop (3 frames, 960×540, 750/750/1500 ms, frames differ).
+- `todayrisks` 10/10: 14 products each show risk / none / failed (live: WPC WSSI with a real winter storm, 4"+ snow; SPC and ERO stubbed), general thunder ignored, two-panel and combined graphics.
+- `tabs` updated for the new first Weather data sub-tab (only failure: the known local CAL FIRE CORS error); alerts 13, hazards 16 pass.
