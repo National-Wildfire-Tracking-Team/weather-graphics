@@ -27,7 +27,7 @@
   const SCALES = {
     gust: { stops: [[20, '#BFEDEB'], [25, '#7FD8D2'], [30, '#3FBFB4'], [35, '#4CB86A'], [40, '#A6CF3A'], [45, '#F2D03D'], [50, '#F5A13A'], [55, '#EC6A35'], [60, '#E0353A'], [70, '#C2185B'], [80, '#8E24AA']], min: 20, fade: 4, ticks: [20, 30, 40, 50, 60, 70, 80] },
     temp: { stops: [[-20, '#F0C8F0'], [-10, '#C58FE0'], [0, '#8C5AD0'], [10, '#4B3FBF'], [20, '#2F6FD8'], [32, '#5FC0EC'], [40, '#3FBF9F'], [50, '#62CC4A'], [60, '#D2E64A'], [70, '#F7C63D'], [80, '#F2703A'], [90, '#D6283F'], [100, '#A8179F'], [110, '#F0B0E8']], ticks: [0, 20, 32, 50, 70, 90, 110] },
-    refc: { step: true, stops: [[5, '#04E9E7'], [10, '#019FF4'], [15, '#0300F4'], [20, '#02FD02'], [25, '#01C501'], [30, '#008E00'], [35, '#FDF802'], [40, '#E5BC00'], [45, '#FD9500'], [50, '#FD0000'], [55, '#D40000'], [60, '#BC0000'], [65, '#F800FD'], [70, '#9854C6']], min: 5, ticks: [10, 20, 30, 40, 50, 60, 70] },
+    refc: { step: true, fade: 5, stops: [[5, '#04E9E7'], [10, '#019FF4'], [15, '#0300F4'], [20, '#02FD02'], [25, '#01C501'], [30, '#008E00'], [35, '#FDF802'], [40, '#E5BC00'], [45, '#FD9500'], [50, '#FD0000'], [55, '#D40000'], [60, '#BC0000'], [65, '#F800FD'], [70, '#9854C6']], min: 10, ticks: [10, 20, 30, 40, 50, 60, 70] },
     qpf: { stops: [[0.01, '#9ADBF2'], [0.1, '#4FC3E8'], [0.25, '#3FBF7F'], [0.5, '#6FD04A'], [0.75, '#B5E04A'], [1, '#F2E84A'], [1.5, '#F59A3A'], [2, '#E8453D'], [3, '#C2185B'], [4, '#A8179F'], [6, '#6A3FD0']], min: 0.01, ticks: [0.1, 0.5, 1, 2, 3, 4, 6], log: true },
     snow: { stops: [[0.1, '#C6DBEF'], [1, '#9ECAE1'], [2, '#6BAED6'], [4, '#3182BD'], [6, '#08519C'], [8, '#7B4FB3'], [12, '#B04CE0'], [18, '#E04CA8'], [24, '#F2453D'], [36, '#F7C63D']], min: 0.1, ticks: [1, 2, 4, 8, 12, 18, 24, 36], log: true }
   };
@@ -121,22 +121,49 @@
   }
   const value = (fld, lon, lat) => { const v = NS.Grib2.sample(fld, lon, lat, fld._loc || (fld._loc = NS.Grib2.locator(fld.grid))); return isNaN(v) ? NaN : FIELDS[fld.meta.field].conv(v); };
 
+  /* Display smoothing: a light [1 2 1] blur of the grid before coloring (NaN-aware), so the image has no single-cell speckle.
+     HRRR (3 km) gets one pass; GFS (0.25°, already smooth) only for simulated radar. Value labels and city values
+     always read the unsmoothed grid (NS.Models.value). */
+  function smoothed(fld) {
+    const passes = fld.meta.model === 'hrrr' ? 1 : fld.meta.field === 'refc' ? 1 : 0;
+    if (!passes) return fld; if (fld._smooth) return fld._smooth;
+    const { ni, nj } = fld.grid, wrap = fld.grid.type === 'latlon' && Math.abs(ni * Math.abs(fld.grid.di || 0) - 360) < 1;
+    let a = Float32Array.from(fld.values), t = new Float32Array(a.length);
+    const pass = (src, dst, horiz) => {
+      for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+        const o = j * ni + i, c = src[o]; if (c !== c) { dst[o] = NaN; continue; }
+        let s = 2 * c, w = 2;
+        const nb = horiz ? [wrap ? (i + ni - 1) % ni : i - 1, wrap ? (i + 1) % ni : i + 1].map(x => x >= 0 && x < ni ? j * ni + x : -1) : [j - 1, j + 1].map(y => y >= 0 && y < nj ? y * ni + i : -1);
+        for (const q of nb) { if (q < 0) continue; const v = src[q]; if (v === v) { s += v; w++; } }
+        dst[o] = s / w;
+      }
+    };
+    for (let k = 0; k < passes; k++) { pass(a, t, true); pass(t, a, false); }
+    fld._smooth = Object.assign({}, fld, { values: a, _loc: fld._loc }); return fld._smooth;
+  }
+
   /* Image aligned to Web Mercator over the model's display box: rows are equally spaced in Mercator y, so Mapbox's image source places it exactly. */
-  function render(fld) {
-    const M = MODELS[fld.meta.model], F = FIELDS[fld.meta.field], S = SCALES[F.scale], L = lut(F.scale);
+  function render(fld0) {
+    const fld = smoothed(fld0), M = MODELS[fld.meta.model], F = FIELDS[fld.meta.field], S = SCALES[F.scale], L = lut(F.scale);
     const [w, s, e, n] = M.bbox, [W, H] = M.px, my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), px = img.data;
-    const loc = fld._loc || (fld._loc = NS.Grib2.locator(fld.grid));
+    const loc = fld._loc || (fld._loc = fld0._loc || (fld0._loc = NS.Grib2.locator(fld.grid))), outside = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) {
       const lat = (2 * Math.atan(Math.exp(y0 + (y1 - y0) * (y + 0.5) / H)) - Math.PI / 2) * 180 / Math.PI;
       for (let x = 0; x < W; x++) {
         const lon = w + (e - w) * (x + 0.5) / W, raw = NS.Grib2.sample(fld, lon, lat, loc), o = (y * W + x) * 4;
-        if (isNaN(raw)) { px[o + 3] = 0; continue; }
+        if (isNaN(raw)) { px[o + 3] = 0; outside[y * W + x] = 1; continue; }
         const v = F.conv(raw);
         if (S.min != null && v < S.min) { const fa = S.fade ? Math.max(0, 1 - (S.min - v) / S.fade) : 0; if (!fa) { px[o + 3] = 0; continue; } const k = L.pos(S.min) * 4; px[o] = L.t[k]; px[o + 1] = L.t[k + 1]; px[o + 2] = L.t[k + 2]; px[o + 3] = 255 * fa; continue; }
         const k = L.pos(v) * 4; px[o] = L.t[k]; px[o + 1] = L.t[k + 1]; px[o + 2] = L.t[k + 2]; px[o + 3] = 255;
       }
     }
+    /* Feather the edge of the model domain over ~6 px instead of a hard cut (two-pass chamfer distance to the nearest outside pixel). */
+    const FE = 6, dist = new Float32Array(W * H);
+    for (let i = 0; i < dist.length; i++) dist[i] = outside[i] ? 0 : FE;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (x) dist[i] = Math.min(dist[i], dist[i - 1] + 1); if (y) dist[i] = Math.min(dist[i], dist[i - W] + 1); }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (x < W - 1) dist[i] = Math.min(dist[i], dist[i + 1] + 1); if (y < H - 1) dist[i] = Math.min(dist[i], dist[i + W] + 1); }
+    for (let i = 0; i < dist.length; i++) if (dist[i] < FE && px[i * 4 + 3]) px[i * 4 + 3] = px[i * 4 + 3] * dist[i] / FE;
     ctx.putImageData(img, 0, 0);
     /* Cut into patches (~8° x 4°). One image is exact in Web Mercator, but Mapbox draws an image source as a flat quad in the
        map's projection, so in Albers or globe one big image bends away from the true parallels; small patches follow them.
@@ -144,11 +171,12 @@
     const iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / W;
     const nx = Math.max(1, Math.round((e - w) / 8)), ny = Math.max(1, Math.round((n - s) / 4)), tiles = [];
     for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
-      const px0 = Math.round(W * b / nx), px1 = Math.round(W * (b + 1) / nx), py0 = Math.round(H * a / ny), py1 = Math.round(H * (a + 1) / ny);
+      // 1 px overlap with the neighbouring patches, so linear resampling has no seam line between them
+      const px0 = Math.max(0, Math.round(W * b / nx) - 1), px1 = Math.min(W, Math.round(W * (b + 1) / nx) + 1), py0 = Math.max(0, Math.round(H * a / ny) - 1), py1 = Math.min(H, Math.round(H * (a + 1) / ny) + 1);
       const pd = ctx.getImageData(px0, py0, px1 - px0, py1 - py0); let any = false; for (let q = 3; q < pd.data.length; q += 4) if (pd.data[q]) { any = true; break; }
       if (!any) continue;   // nothing drawn in this patch (outside the model grid or below the color scale)
       const pc = document.createElement('canvas'); pc.width = px1 - px0; pc.height = py1 - py0; pc.getContext('2d').putImageData(pd, 0, 0);
-      let url = pc.toDataURL('image/webp', 0.9); if (!/^data:image\/webp/.test(url)) url = pc.toDataURL('image/png');
+      let url = pc.toDataURL('image/webp', 0.98); if (!/^data:image\/webp/.test(url)) url = pc.toDataURL('image/png');
       tiles.push({ image: url, coordinates: [[ix(px0), iy(py0)], [ix(px1), iy(py0)], [ix(px1), iy(py1)], [ix(px0), iy(py1)]] });
     }
     return { tiles, coordinates: [[w, n], [e, n], [e, s], [w, s]] };

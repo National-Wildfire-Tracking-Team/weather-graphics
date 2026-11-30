@@ -234,7 +234,7 @@
          then the map cycles through it, starting at the hour shown. Pausing leaves the map on the hour shown, as if it had been picked. */
       const loops = {};
       function stopLoop(id, keep) {
-        const L = loops[id]; if (!L) return; clearTimeout(L.timer); L.stopped = true; delete loops[id];
+        const L = loops[id]; if (!L) return; clearTimeout(L.timer); L.stopped = true; delete loops[id]; if (scene) scene.fadeMs = 220;
         if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p && feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === id)) labelCities(p, true); }
       }
       const loopEvery = p => +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : 1));
@@ -249,6 +249,7 @@
         renderLeft();
         const show = () => {
           if (L.stopped || !scene) return;
+          scene.fadeMs = Math.min(900, Math.max(220, L.speed * 0.75));   // each hour flows into the next over most of the frame time
           if (scene.imagesReady && !scene.imagesReady(p.id)) { L.timer = setTimeout(show, 40); return; }   // previous hour still fading in: wait, never skip it
           const ready = L.list.filter(k => L.frames.has(k));
           if (ready.length > 1) {

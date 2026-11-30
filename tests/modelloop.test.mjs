@@ -12,7 +12,8 @@ await page.waitForSelector('#loopPlay-model-hrrr-temp:not([disabled])', { timeou
 // Smooth loading: watch every animation frame while stepping to the next hour; the field must never vanish.
 await page.waitForFunction(() => { const sc = NS.MapStudio.current.scene; return sc._imgShown && sc._imgShown['model-hrrr-temp'] != null && sc._imgShown['model-hrrr-temp'] === sc._imgGen['model-hrrr-temp']; }, null, { timeout: 60000 });
 await ev(() => { const m = NS.MapStudio.current.map, rec = window.__vis = []; let on = true; window.__stopVis = () => { on = false; };
-  const tick = () => { if (!on) return; const ls = (m.getStyle().layers || []).filter(l => /^ns-ov-model-hrrr-temp-img-/.test(l.id)); rec.push({ n: ls.length, shown: ls.filter(l => m.getPaintProperty(l.id, 'raster-opacity') > 0).length, gens: [...new Set(ls.map(l => /-g(\d+)-/.exec(l.id)[1]))].join('|') }); requestAnimationFrame(tick); }; tick(); });
+  const tick = () => { if (!on) return; const ls = (m.getStyle().layers || []).filter(l => /^ns-ov-model-hrrr-temp-img-/.test(l.id)); const gs = [...new Set(ls.map(l => +/-g(\d+)-/.exec(l.id)[1]))].sort((a, b) => a - b), oldL = gs.length > 1 ? ls.find(l => l.id.includes('-g' + gs[0] + '-')) : null; let oldOp = null; if (oldL) { const tr = m.getPaintProperty(oldL.id, 'raster-opacity-transition'); oldOp = { to: m.getPaintProperty(oldL.id, 'raster-opacity'), dur: tr && tr.duration }; }
+  rec.push({ oldOp, n: ls.length, shown: ls.filter(l => m.getPaintProperty(l.id, 'raster-opacity') > 0).length, gens: [...new Set(ls.map(l => /-g(\d+)-/.exec(l.id)[1]))].join('|') }); requestAnimationFrame(tick); }; tick(); });
 const f0 = await ev(() => NS.MapStudio.current.state.layerData['model-hrrr-temp'].data.meta.fhr);
 await page.click('button[aria-label="Next forecast hour"]');
 await page.waitForFunction(f => { const d = NS.MapStudio.current.state.layerData['model-hrrr-temp']; return d && d.data.meta.fhr === f + 1; }, f0, { timeout: 90000 });
@@ -22,6 +23,8 @@ const vis = await ev(() => { window.__stopVis(); return window.__vis; });
 const gens = [...new Set(vis.map(v => v.gens))];
 console.log('    frames watched:', vis.length, '· generations seen:', gens.join(' → '), '· min patches visible:', Math.min(...vis.map(v => v.shown)));
 check('stepping an hour: the field stays on screen the whole time (no blank frame)', vis.length > 20 && vis.every(v => v.shown > 0), vis.filter(v => !v.shown).length + ' blank frames');
+const fadeTrail = vis.filter(v => v.gens.includes('|') && v.oldOp).map(v => v.oldOp);
+check('old hour fades out over time (opacity → 0 with a transition) instead of being cut', fadeTrail.some(o => o.to === 0 && o.dur > 0), fadeTrail.slice(-3));
 check('new hour fades in as one image (old and new overlap, then only the new one remains)', gens.some(g => g.includes('|')) && !vis[vis.length - 1].gens.includes('|'), gens);
 check('Play button next to the hour picker', /Play/.test(await page.locator('#loopPlay-model-hrrr-temp').innerText()));
 await page.selectOption('[data-loop-speed=model-hrrr-temp]', '350');
@@ -37,6 +40,7 @@ while (Date.now() - t0 < 60000 && seen.size < 5) { seen.add(await ev(() => NS.Ma
 console.log('    hours shown while playing:', [...seen].join(','));
 check('map steps through several hours on its own while playing', seen.size >= 5, [...seen]);
 const lab = await page.locator('[data-loop-label=model-hrrr-temp]').innerText();
+check('during Play the crossfade lasts most of each frame (75% of the speed)', await ev(() => NS.MapStudio.current.scene.fadeMs) === 262.5, await ev(() => NS.MapStudio.current.scene.fadeMs));
 check('label shows the hour and valid time being played', /^F\d\d · [A-Z]{3} /.test(lab), lab);
 await page.click('#loopPlay-model-hrrr-temp'); await page.waitForTimeout(800);
 const after = await ev(() => { const s = NS.MapStudio.current.state; return { fhr: s.layers['model-hrrr-temp'].fhr, meta: s.layerData['model-hrrr-temp'].data.meta.fhr }; });
