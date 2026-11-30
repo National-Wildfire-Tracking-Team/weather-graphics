@@ -113,6 +113,26 @@
       }
       return null;
     },
+    /* A copy of the project showing another forecast hour of its model layer (same run): every map frame with that layer gets the
+       hour's data, the graphic's valid-time/run fields follow (NS.syncModelFields), and city value labels ("Label cities with
+       values") are re-read from that hour's grid, so numbers never stay frozen at the first hour. */
+    async modelHour(project, src, fhr) {
+      const data = await src.provider.fetch({ run: src.meta.run, fhr });
+      const fld = await NS.Models.loadField(src.meta.model, src.meta.field, src.meta.run, fhr), F = NS.Models.FIELDS[src.meta.field];
+      const p = JSON.parse(JSON.stringify(project));
+      p.objects.forEach(m => {
+        if (m.type !== 'MapFrame' || !m.mapState || !m.mapState.layerData[src.id]) return; const st = m.mapState;
+        st.layers[src.id] = Object.assign({}, st.layers[src.id], { run: src.meta.run, fhr }); st.layerData[src.id] = { fetchedAt: Date.now(), data };
+        ((st.features && st.features.features) || []).forEach(f => {
+          const q = f.properties || {}; if (q.kind !== 'value' || q.valueOf !== src.id || !f.geometry) return;
+          const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat);
+          q.label = isNaN(v) ? '' : F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
+          q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + src.provider.describe(data);
+        });
+        NS.syncModelFields && NS.syncModelFields(p, st);
+      });
+      return p;
+    },
     /* Animated GIF. With an HRRR/GFS layer: one frame per forecast hour in o.hours (same run; every map frame showing that layer
        is updated, and the graphic's valid-time/run fields follow when it tracks the model). Without one: a single frame.
        o = {scale, hours, delay (ms), hold (ms on the last frame), transparent, onProgress(text)}. Every frame is real model data;
@@ -135,9 +155,7 @@
         let p = project;
         if (hours) {
           say('Reading ' + src.provider.name + ' F' + String(steps[i]).padStart(2, '0') + ' (' + (i + 1) + '/' + steps.length + ')…');
-          const data = await src.provider.fetch({ run: src.meta.run, fhr: steps[i] });
-          p = JSON.parse(JSON.stringify(project));
-          p.objects.forEach(m => { if (m.type === 'MapFrame' && m.mapState && m.mapState.layerData[src.id]) { const st = m.mapState; st.layers[src.id] = Object.assign({}, st.layers[src.id], { run: src.meta.run, fhr: steps[i] }); st.layerData[src.id] = { fetchedAt: Date.now(), data }; NS.syncModelFields && NS.syncModelFields(p, st); } });
+          p = await E.modelHour(project, src, steps[i]);
         }
         say('Rendering frame ' + (i + 1) + ' of ' + steps.length + '…');
         const r = await E.render(p, { raw: true, format: 'png', scale: o.scale, transparent });
