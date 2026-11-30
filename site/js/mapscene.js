@@ -9,6 +9,8 @@
       if (r.ok) { const c = await r.json(); ['token', 'style'].forEach(k => { if (typeof c[k] === 'string' && !/REPLACE_ME/.test(c[k])) NS.config[k] = c[k]; }); NS.config.projection = c.projection || null;
         if (c.supabase && typeof c.supabase === 'object') NS.config.supabase = { url: c.supabase.url, anonKey: c.supabase.anonKey };   // validated in cloud.js
         // Sentinel (embedded live map panel in Live Broadcast Control): https origin, local http for development, or "off".
+        if (c.modelCache === false) NS.config.modelCache = false;   // Supabase model-render cache off
+        if (typeof c.modelFrames === 'string' && /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(c.modelFrames)) NS.config.modelFrames = c.modelFrames;   // AWS model frames (Sentinel's weather-models CDN)
         if (typeof c.sentinelUrl === 'string' && (c.sentinelUrl === 'off' || /^https:\/\/[\w.-]+(:\d+)?\/?$|^http:\/\/([\w-]+\.)?(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(c.sentinelUrl))) NS.config.sentinelUrl = c.sentinelUrl;
         // Optional shared brand defaults (orgName, tagline, attribution, colors, fonts) so every broadcaster's browser starts with the same branding.
         if (c.brand && typeof c.brand === 'object') { const b = {}; ['orgName', 'tagline', 'attribution'].forEach(k => { if (typeof c.brand[k] === 'string') b[k] = c.brand[k]; }); if (Array.isArray(c.brand.colors)) b.colors = c.brand.colors.filter(x => x && typeof x.name === 'string' && /^#[0-9a-f]{6}$/i.test(x.hex)); if (c.brand.fonts && typeof c.brand.fonts === 'object') b.fonts = c.brand.fonts; NS.config.brand = b; } }
@@ -241,7 +243,8 @@
           this._imgGen[p.id] = g;
           this.dropImages(sid, x => x !== prev);   // a newer hour replaces any hour still loading
           const ids = tiles.map((t, k) => { const id = sid + '-g' + g + '-' + k; m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
-            m.addLayer({ id: sid + '-img-g' + g + '-' + k, type: 'raster', source: id, paint: { 'raster-opacity': smooth ? 0 : Math.min(1, op / 0.85), 'raster-opacity-transition': { duration: smooth ? 220 : 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before); return id; });
+            m.addLayer({ id: sid + '-img-g' + g + '-' + k, type: 'raster', source: id, paint: Object.assign({ 'raster-opacity': smooth ? 0 : Math.min(1, op / 0.85), 'raster-opacity-transition': { duration: smooth ? 220 : 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
+              d.raster ? { 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } : {}) }, before); return id; });   // AWS frames: 8-bit values coloured here with our scale
           if (!smooth) { this.dropImages(sid, x => x !== g); this._imgShown[p.id] = g; return; }
           const show = () => {
             if (this._imgGen[p.id] !== g || !this.map) return;   // superseded while loading

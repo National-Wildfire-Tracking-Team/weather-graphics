@@ -56,7 +56,7 @@
         for (let j = 0; j < steps.length; j++) {
           const s0 = steps[j];
           say('Scene ' + (i + 1) + ' · ' + src.provider.name + ' ' + NS.Models.stepLabel(s0.fhr, s0.min) + ' (' + (j + 1) + '/' + steps.length + ')…');
-          const f = await frameOf(await NS.Export.modelHour(p, src, s0.fhr, s0.min), W, H); if (!j && !i) warnings.push(...f.warnings);
+          const f = await frameOf(await NS.Export.modelHour(p, src, s0.fhr, s0.min, { quarter }), W, H); if (!j && !i) warnings.push(...f.warnings);
           const T = sc.frame * 1000 / (quarter ? 4 : 1), fade = j ? (sc.blend ? Math.round(T * 0.6) : 0) : sceneFade;   // same time per hour either way
           if (prev && fade) await sink.fade(prev, f.canvas, fade);
           await sink.hold(f.canvas, j === steps.length - 1 ? sc.holdLast * 1000 : Math.max(40, T - (j && sc.blend ? fade : 0)));
