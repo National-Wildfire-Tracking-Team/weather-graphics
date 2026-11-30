@@ -56,3 +56,4 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - Map Studio Play loop (whole run): `modelloop` 7/7 (13Z HRRR F00–F18, 19 frames, steps on its own, Pause keeps the hour, Apply keeps it), `models` and `modelruns` re-run.
 - Alert text panel: `alerttext` 14/14 (long-fused and short-fused NWS wording, both looks, fields, Text from, off), alerts 13, regional 12, todayrisks 10.
 - Smooth model loading: `modelloop` 9/9 (every animation frame watched during an hour step: all 68 patches visible throughout, old → old+new → new), `models` 21, `gif` 10.
+- Model display quality (smoothing, 10 dBZ radar start, patch overlap, edge feather, WebP 0.98, full color, white labels): before/after renders checked; `models` 21, `modelloop` 9, `gif` 10, `regional` 12.
