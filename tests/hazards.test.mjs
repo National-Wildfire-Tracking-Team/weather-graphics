@@ -30,7 +30,7 @@ await page.route('https://mapservices.weather.noaa.gov/**', r => {
   r.fulfill({ json: out, headers: { 'access-control-allow-origin': '*' } });
 });
 console.log('Week-Ahead Hazards');
-await page.click('#nav a[data-r=hazards]'); await page.waitForSelector('#hzDays [data-day]', { timeout: 30000 });
+await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=hazards]'); await page.waitForSelector('#hzDays [data-day]', { timeout: 30000 });
 check('defaults to upcoming Saturday through Friday (7 days)', await page.evaluate(() => { const d = [...document.querySelectorAll('#hzDays [data-day]')].map(e => e.dataset.day); return d.length === 7 && new Date(d[0] + 'T12:00:00Z').getUTCDay() === 6; }));
 await page.click('#hzNext7'); await page.waitForTimeout(200);
 const card = k => page.locator(`#hzDays [data-day="${iso(k)}"]`).innerText();

@@ -10,7 +10,7 @@ const { b, ctx, page, errs } = await launch();
 await page.route('https://api.weather.gov/alerts/active**', r => r.fulfill({ json: FEED, headers: { 'access-control-allow-origin': '*' } }));
 await page.route('https://api.weather.gov/zones/**', r => { const id = r.request().url().split('/').pop(); r.fulfill({ json: { type: 'Feature', geometry: id === 'MNZ002' ? null : sq(-94, 45), properties: { id } }, headers: { 'access-control-allow-origin': '*' } }); });
 console.log('NWS Alert Graphics');
-await page.click('#nav a[data-r=alerts]'); await page.waitForSelector('#nwsEvents input');
+await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=alerts]'); await page.waitForSelector('#nwsEvents input');
 const evs = () => page.$$eval('#nwsEvents input', is => is.map(i => i.dataset.event));
 check('lists distinct event types, warnings first', JSON.stringify(await evs()) === JSON.stringify(['Tornado Warning', 'Winter Storm Warning', 'Small Craft Advisory']), await evs());
 check('create is disabled until an alert type is chosen', await page.locator('#nwsCreate').isDisabled());

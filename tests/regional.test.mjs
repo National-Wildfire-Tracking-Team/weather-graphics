@@ -24,7 +24,7 @@ const ts = live.find(r => r.id === 'spc-tstm'); console.log('    SPC thunderstor
 check('outlook features carry their own legend title and color', live.every(r => r.ok !== false), live.filter(r => r.ok === false));
 
 console.log('Regional alert look');
-await page.click('#nav a[data-r=alerts]'); await page.waitForSelector('#nwsEvents input');
+await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=alerts]'); await page.waitForSelector('#nwsEvents input');
 await page.check('#nwsEvents input[data-event="Wind Advisory"]'); await page.check('#nwsEvents input[data-event="High Wind Warning"]');
 await page.selectOption('#nwsLook', 'regional');
 check('regional look switches to NWS official colors and the regional basemap', (await page.inputValue('#nwsScheme')) === 'official' && (await page.inputValue('#nwsStyle')) === 'regional');

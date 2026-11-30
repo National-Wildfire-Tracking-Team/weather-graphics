@@ -3,7 +3,7 @@ const { b, page, errs } = await launch();
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const ed = () => 'NS.App.editor.ed';
 console.log('Graphics editor');
-await page.click('#nav a[data-r=studio]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas', { timeout: 10000 }); await page.waitForTimeout(800);
+await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas', { timeout: 10000 }); await page.waitForTimeout(800);
 check('blank 1920x1080 canvas created', await ev(() => NS.App.editor.ed.p.canvas.w === 1920 && NS.App.editor.ed.p.canvas.h === 1080));
 // add text
 await page.click('#addText'); await page.waitForTimeout(150);

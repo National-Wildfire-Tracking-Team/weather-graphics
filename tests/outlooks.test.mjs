@@ -13,7 +13,7 @@ check('all five ERO days fetch without error', days.every(d => !d.err), days);
 check('ERO features carry WPC risk class and colors', days.every(d => d.ok !== false));
 const withData = days.find(d => d.n);
 if (withData) {
-  await page.click('#nav a[data-r=map]'); await page.waitForSelector('#createMap');
+  await page.click('#nav a[data-r=new]'); await page.click('.subtabs a[data-sub=map]'); await page.waitForSelector('#createMap');
   await page.selectOption('#mapRegion', 'Lower 48'); await page.click('#createMap');
   await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(3000);
   await page.fill('#lyrFilter', 'Excessive Rainfall'); await page.waitForTimeout(300);

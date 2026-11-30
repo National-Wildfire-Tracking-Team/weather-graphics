@@ -320,7 +320,7 @@
           if (v[0] === 'c') { const r = await C.client.from('projects').select('*').eq('id', v.slice(2)).single(); if (r.error) throw r.error; await CP().pullAssets(r.data.data.assetRefs); p = Object.assign(NS.blankProject(1920, 1080, r.data.name, r.data.category), r.data.data, { name: r.data.name, category: r.data.category }); cp = { id: r.data.id, version: r.data.version }; }
           else { p = await NS.Store.get('projects', v.slice(2)); if (p.cloud) cp = { id: p.cloud.id, version: p.cloud.version }; }
           const rv = await L.previewDialog(p, S, cp); if (rv) { await load(); await draw(); }
-        } catch (e) { toast(C.msg(e), 'err', 9000); } } }, 'Preview'), h('a', { class: 'btn', href: '#/shared' }, 'Shared projects')));
+        } catch (e) { toast(C.msg(e), 'err', 9000); } } }, 'Preview'), h('a', { class: 'btn', href: '#/projects/shared' }, 'Shared projects')));
       if (!C.can('admin', 'producer')) box.append(h('p', { class: 'hint' }, 'As a Graphics Editor you can preview approved shared graphics; a producer takes them live.'));
       return box;
     }
