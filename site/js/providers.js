@@ -66,6 +66,7 @@
       const list = (d.features || []).map(f => {
         const p = f.properties || {}, ugc = (p.geocode && p.geocode.UGC) || [];
         return { id: f.id || p.id, event: p.event, severity: p.severity || 'Unknown', headline: p.headline, areaDesc: p.areaDesc, sent: p.sent, expires: p.expires, sender: p.senderName,
+          description: p.description || '', instruction: p.instruction || '', onset: p.onset, ends: p.ends,
           geometry: f.geometry || null, zones: p.affectedZones || [], states: Array.from(new Set(ugc.map(ugcState))) };
       }).filter(a => a.event);
       return (NWS.loaded = { fetchedAt: Date.now(), alerts: list });

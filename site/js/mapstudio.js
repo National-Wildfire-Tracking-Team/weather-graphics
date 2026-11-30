@@ -230,11 +230,46 @@
         if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
       }
-      /* Model layers (HRRR/GFS on AWS): run + forecast hour, step buttons, and value labels at the cities shown on the map. */
+      /* Play loop for a model layer: the WHOLE run, first published hour to last (every 1/3/6 h), read once and kept in memory,
+         then the map cycles through it, starting at the hour shown. Pausing leaves the map on the hour shown, as if it had been picked. */
+      const loops = {};
+      function stopLoop(id, keep) {
+        const L = loops[id]; if (!L) return; clearTimeout(L.timer); L.stopped = true; delete loops[id];
+        if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p && feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === id)) labelCities(p, true); }
+      }
+      const loopEvery = p => +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : 1));
+      async function playLoop(p, cfg, meta, hours) {
+        if (loops[p.id]) { stopLoop(p.id, true); return; }
+        try { const F = NS.Models.FIELDS[p.field]; hours = (await NS.Models.availableHours(p.model, meta.run)).filter(k => !(F.noF0 && k === 0)); } catch (e) {}   // published hours only
+        if (hours.length < 2) { toast('Only one hour of this run is published so far.', 'err'); return; }
+        const every = loopEvery(p), list = hours.filter((k, i) => i === hours.length - 1 || (k - hours[0]) % every === 0);   // whole run, F00 (or F01) to the last published hour
+        const start = Math.max(0, list.indexOf(+cfg.fhr));
+        const L = loops[p.id] = { frames: new Map(), list, i: start, speed: +(sessionStorage.getItem('nsgs.loopSpeed') || 700), stopped: false };
+        L.frames.set(+cfg.fhr, state.layerData[p.id].data);
+        renderLeft();
+        const show = () => {
+          if (L.stopped || !scene) return;
+          const ready = L.list.filter(k => L.frames.has(k));
+          if (ready.length > 1) {
+            L.i = (L.i + 1) % L.list.length; while (!L.frames.has(L.list[L.i])) L.i = (L.i + 1) % L.list.length;
+            const k = L.list[L.i]; cfg.fhr = k; state.layerData[p.id] = { fetchedAt: Date.now(), data: L.frames.get(k) }; scene.installOverlays();
+            const lab = document.querySelector('[data-loop-label="' + p.id + '"]'); if (lab) lab.textContent = 'F' + String(k).padStart(2, '0') + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (ready.length < L.list.length ? ' · loading ' + ready.length + '/' + L.list.length : '');
+            const hs = document.querySelector('[data-model-fhr="' + p.id + '"]'); if (hs) hs.value = String(k);
+          }
+          L.timer = setTimeout(show, L.i === L.list.length - 1 ? L.speed * 2.5 : L.speed);   // hold on the last hour
+        };
+        L.timer = setTimeout(show, L.speed);
+        for (const k of list.slice(start).concat(list.slice(0, start))) {   // load from the hour shown onward while already playing what is loaded
+          if (L.stopped) return; if (L.frames.has(k)) continue;
+          try { L.frames.set(k, await p.fetch({ run: meta.run, fhr: k })); }
+          catch (e) { L.list = L.list.filter(x => x !== k); if (!L.stopped) toast('Skipped F' + String(k).padStart(2, '0') + ': ' + e.message, 'err', 5000); }
+        }
+      }
+      /* Model layers (HRRR/GFS on AWS): run + forecast hour, step buttons, play loop, and value labels at the cities shown on the map. */
       function modelControls(p, cfg) {
         const M = NS.Models.MODELS[p.model], meta = state.layerData[p.id] && state.layerData[p.id].data && state.layerData[p.id].data.meta;
         const reload = async () => {
-          delete state.layerData[p.id]; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
+          stopLoop(p.id); delete state.layerData[p.id]; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
           // value labels from this layer must match the hour shown: redo them, or remove them if the new hour failed to load
           if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
             if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
@@ -248,8 +283,16 @@
         const hrSel = h('select', { 'aria-label': p.name + ' forecast hour', 'data-model-fhr': p.id, onchange: e => { cfg.fhr = +e.target.value; reload(); } },
           run ? NS.Models.hourOptions(h, p.model, run, fhr, F) : [h('option', { value: fhr, selected: true }, 'F' + String(fhr).padStart(2, '0'))]);
         const step = d => { const i = hours.indexOf(fhr) + d; if (i >= 0 && i < hours.length) { cfg.fhr = hours[i]; reload(); } };
+        const L = loops[p.id];
         return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
-          h('button', { class: 'btn sm', title: 'Previous hour', 'aria-label': 'Previous forecast hour', onclick: () => step(-1) }, '◀'), hrSel, h('button', { class: 'btn sm', title: 'Next hour', 'aria-label': 'Next forecast hour', onclick: () => step(1) }, '▶'),
+          h('button', { class: 'btn sm', title: 'Previous hour', 'aria-label': 'Previous forecast hour', disabled: !!L, onclick: () => step(-1) }, '◀'), hrSel, h('button', { class: 'btn sm', title: 'Next hour', 'aria-label': 'Next forecast hour', disabled: !!L, onclick: () => step(1) }, '▶'),
+          h('button', { class: 'btn sm' + (L ? ' on' : ' primary'), id: 'loopPlay-' + p.id, disabled: !meta || hours.length < 2, title: L ? 'Pause on the hour shown' : 'Play the whole model run as a loop', onclick: () => playLoop(p, cfg, meta, hours) }, L ? '⏸ Pause' : '⏵ Play'),
+          h('select', { 'aria-label': 'Loop hours', 'data-loop-every': p.id, disabled: !!L, title: 'Which hours of the run the loop plays', onchange: e => { sessionStorage.setItem('nsgs.loopEvery.' + p.model, e.target.value); } },
+            [[1, 'every hour'], [3, 'every 3 h'], [6, 'every 6 h']].map(([v, l]) => h('option', { value: v, selected: v === loopEvery(p) }, l))),
+          h('select', { 'aria-label': 'Loop speed', 'data-loop-speed': p.id, onchange: e => { sessionStorage.setItem('nsgs.loopSpeed', e.target.value); if (loops[p.id]) loops[p.id].speed = +e.target.value; } },
+            [[1200, 'Slow'], [700, 'Normal'], [350, 'Fast']].map(([v, l]) => h('option', { value: v, selected: v === +(sessionStorage.getItem('nsgs.loopSpeed') || 700) }, l))),
+          L ? h('span', { class: 'tag ok', 'data-loop-label': p.id }, 'Loading…') : null,
+          L ? h('div', { class: 'hint', style: 'flex-basis:100%' }, 'Playing the whole ' + NS.Models.fmtRun(p.model, meta.run) + ' run: F' + String(L.list[0]).padStart(2, '0') + '–F' + String(L.list[L.list.length - 1]).padStart(2, '0') + ', ' + L.list.length + ' frames (each hour loads once, then it loops). Pause stops on the hour shown; that is the hour the graphic uses. For an animated file, use Export → GIF.') : null,
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
       async function labelCities(p, quiet) {
@@ -336,7 +379,7 @@
           for (const p of NS.Providers) { const c = state.layers[p.id]; if (c && c.on && p.mode === 'geojson' && !state.layerData[p.id]) { toast('Layer "' + p.name + '" has no data, so it will be omitted until it loads.', 'err'); } }
           opts.onApply && opts.onApply(state);
         } else if (changed && !(await NS.ui.confirm('Discard map changes?', 'Close Map Studio without applying your changes?', 'Discard', true))) return;
-        window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
+        Object.keys(loops).forEach(id => stopLoop(id)); window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
       }
       async function boot() {
       try { scene = new NS.MapScene(mapEl, { interactive: true, onError: m => { hud.title = m; } }); await scene.init(state); } catch (e) { toast(e.message, 'err'); root.remove(); window.removeEventListener('resize', fit); return false; }

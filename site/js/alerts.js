@@ -17,7 +17,7 @@
   }
 
   NS.AlertsView = async function () {
-    const sel = { events: new Set(), states: new Set(), sevs: new Set(), q: '' }, opt = { region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: '', subtitle: '', color: '', look: 'broadcast', scheme: 'simple' };
+    const sel = { events: new Set(), states: new Set(), sevs: new Set(), q: '' }, opt = { region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: '', subtitle: '', color: '', look: 'broadcast', scheme: 'simple', text: true, textFrom: '', textSecs: new Set(['what', 'where', 'when', 'impacts', 'todo']) };
     let titleEdited = false, subEdited = false, busy = false, data = null, err = '';
     const root = h('div', {}, h('h1', {}, 'NWS Alert Graphics'), h('p', { class: 'sub' }, 'Choose a specific NWS alert type from the alerts active right now, optionally narrow it by state or severity, and create a map graphic from it. Shapes come straight from api.weather.gov and are frozen when the graphic is created.'));
     const status = h('div', { class: 'row', style: 'margin-bottom:10px' }), body = h('div', {});
@@ -82,13 +82,34 @@
         [['official', 'NWS official hazard colors'], ['simple', 'Simple: warning red, watch amber, advisory blue']].map(([v, t]) => h('option', { value: v, selected: opt.scheme === v }, t)));
       const summary = !sel.events.size ? h('span', { class: 'hint' }, 'Select an alert type to continue.')
         : h('span', { class: m.length ? 'tag ok' : 'tag warn', id: 'nwsSummary' }, m.length + ' alert' + (m.length === 1 ? '' : 's') + ' match · ' + polys + ' with polygons' + (zones ? ' · ' + zones + ' zone shapes to load' : ''));
+      // Alert text: which alert's wording (alerts of one type are often issued by several offices with different text)
+      const textAlerts = m.slice().sort((a, b) => rank(a.event) - rank(b.event) || (b.description || '').length - (a.description || '').length).slice(0, 60);
+      if (!textAlerts.some(a => a.id === opt.textFrom)) opt.textFrom = textAlerts[0] ? textAlerts[0].id : '';
+      const src = textAlerts.find(a => a.id === opt.textFrom), secs = src ? NS.AlertText.sections(src) : {};
+      const until = a => { const t = new Date(a.ends || a.expires); return isNaN(t) ? '' : ' · until ' + t.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+      const textBox = h('div', { id: 'nwsTextOpts', style: 'max-width:820px' },
+        h('label', { class: 'row', style: 'gap:6px' }, h('input', { type: 'checkbox', id: 'nwsText', checked: opt.text, onchange: e => { opt.text = e.target.checked; draw(); } }), 'Show the alert text on the graphic (What / Where / When / Impacts / What to do, in the NWS wording)'),
+        opt.text && src ? h('div', { style: 'margin:6px 0 0 22px' },
+          textAlerts.length > 1 ? h('div', { class: 'row', style: 'margin-bottom:6px' }, h('span', { class: 'hint' }, 'Text from'), h('select', { id: 'nwsTextFrom', 'aria-label': 'Alert text from', style: 'max-width:640px', onchange: e => { opt.textFrom = e.target.value; draw(); } },
+            textAlerts.map(a => h('option', { value: a.id, selected: a.id === opt.textFrom }, a.event + ' · ' + String(a.sender || '').replace(/^NWS\s*/, 'NWS ') + ' · ' + String(a.areaDesc || '').slice(0, 60) + (String(a.areaDesc || '').length > 60 ? '…' : '') + until(a))))) : null,
+          h('div', { class: 'row', style: 'gap:4px;margin-bottom:6px' }, NS.AlertText.SECTIONS.map(([k, l]) => h('button', { class: 'chip' + (opt.textSecs.has(k) ? ' on' : ''), 'data-text-sec': k, disabled: !secs[k], title: secs[k] ? '' : 'Not in this alert', onclick: () => { opt.textSecs.has(k) ? opt.textSecs.delete(k) : opt.textSecs.add(k); draw(); } }, l))),
+          h('div', { id: 'nwsTextPreview', style: 'border:1px solid var(--border);border-left:4px solid ' + NS.NWS.colorFor(src.event, opt.scheme) + ';border-radius:var(--radius-sm);padding:8px 12px;max-height:260px;overflow:auto;font-size:13px;line-height:18px' },
+            NS.AlertText.SECTIONS.filter(([k]) => secs[k] && opt.textSecs.has(k)).map(([k, l]) => h('div', { style: 'margin-bottom:6px' }, h('b', { style: 'font-size:11px;letter-spacing:.08em;color:var(--ink-muted)' }, l), h('div', {}, secs[k]))),
+            h('div', { class: 'hint' }, NS.AlertText.source(src))),
+          h('div', { class: 'hint', style: 'margin-top:4px' }, 'Shown in a panel on the left; the map is framed beside it. Very long sections are shortened at a sentence or comma ("…"). Every section can be edited, or hidden, in the project\'s Fields tab.')) : null);
       body.append(h('h2', {}, '3. Graphic'), f('Look', look), f('Title', title), f('Subtitle', sub), f('Map region', reg), f('Basemap', sty), f('Colors', scheme),
+        f('Alert text', textBox),
         f('Single color', h('span', { class: 'row' }, col, h('span', { class: 'hint' }, opt.color ? 'Every alert is drawn in this color.' : 'Not used: colors follow the alert type.', ' ', h('button', { class: 'btn sm', onclick: () => { opt.color = ''; draw(); } }, 'By alert type')))),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary', id: 'nwsCreate', disabled: busy || !sel.events.size || !m.length || over || !NS.config.token, onclick: create }, busy ? 'Building…' : 'Create graphic'), summary,
           over ? h('span', { class: 'tag err' }, 'Too many zones (max ' + NS.NWS.MAX_ZONES + ') — pick a state') : null, !NS.config.token ? h('span', { class: 'tag err' }, 'No Mapbox token configured') : null),
         h('p', { class: 'hint' }, 'Alerts are public NWS products with no SLA. Always confirm with the issuing office before publishing. The map shows the snapshot taken now; use Refresh data in Map Studio to update it.'));
     }
 
+    function alertTextFor(m) {
+      if (!opt.text) return null; const src = m.find(a => a.id === opt.textFrom) || m[0]; if (!src) return null;
+      const all = NS.AlertText.sections(src), sections = {}; NS.AlertText.SECTIONS.forEach(([k]) => { if (all[k] && opt.textSecs.has(k)) sections[k] = all[k]; });
+      return Object.keys(sections).length ? { sections, source: NS.AlertText.source(src) } : null;
+    }
     async function create() {
       if (busy) return; busy = true; const f = filter(), m = matches(), btn = () => document.getElementById('nwsCreate'); draw();
       try {
@@ -99,7 +120,9 @@
         let extent = opt.region === 'fit' ? padExtent(bounds(fc)) : NS.VIEWS[opt.region];
         const brand = await NS.getBrand(), accent = color || (f.events.length === 1 ? NS.NWS.colorFor(f.events[0], opt.scheme) : null);
         const p = await NS.Templates.alertGraphic(brand, { look: opt.look, title: opt.title || 'NWS ALERTS', subtitle: opt.subtitle, accent: accent || undefined, style: opt.style === 'broadcast' && !NS.config.style ? 'dark' : opt.style,
-          extent, projection: (opt.style === 'broadcast' || (opt.look === 'regional' && opt.region === 'Lower 48')) && inLower48(extent) ? 'albers' : 'mercator', filter: f, color, data: fc });
+          extent, projection: (opt.style === 'broadcast' || (opt.look === 'regional' && opt.region === 'Lower 48')) && inLower48(extent) ? 'albers' : 'mercator', filter: f, color, data: fc,
+          alertText: alertTextFor(m) });
+        if (p.alertTextShortened && p.alertTextShortened.length) toast('Alert text shortened to fit: ' + p.alertTextShortened.map(k => NS.AlertText.SECTIONS.find(s => s[0] === k)[1]).join(', ') + '. Edit it in the Fields tab.', 'ok', 7000);
         await NS.App.createProject(p);
       } catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); }
       busy = false; if (document.getElementById('nwsRefresh')) draw();
