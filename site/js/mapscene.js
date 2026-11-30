@@ -241,7 +241,7 @@
           this._imgKey[p.id] = key;
           const g = (this._imgGen[p.id] || 0) + 1, prev = this._imgShown[p.id], smooth = this.opts.interactive !== false;
           this._imgGen[p.id] = g;
-          this.dropImages(sid, x => x !== prev);   // a newer hour replaces any hour still loading
+          this.dropImages(sid, x => prev == null ? x != null && x < g : x > prev);   // a newer hour replaces hours still loading; the one on screen (and any still fading out under it) stays until the new one has faded in
           const ids = tiles.map((t, k) => { const id = sid + '-g' + g + '-' + k; m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
             m.addLayer({ id: sid + '-img-g' + g + '-' + k, type: 'raster', source: id, paint: Object.assign({ 'raster-opacity': smooth ? 0 : Math.min(1, op / 0.85), 'raster-opacity-transition': { duration: smooth ? 220 : 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
               d.raster ? { 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } : {}) }, before); return id; });   // AWS frames: 8-bit values coloured here with our scale
@@ -255,12 +255,13 @@
             tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) { m.setPaintProperty(l, 'raster-opacity-transition', { duration: D, delay: 0 }); m.setPaintProperty(l, 'raster-opacity', Math.min(1, o / 0.85)); } });
             old.forEach(l => { m.setPaintProperty(l.id, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(l.id, 'raster-opacity', 0); });
             this._imgShown[p.id] = g;
-            setTimeout(() => { if (this.map && this._imgShown[p.id] === g) this.dropImages(sid, x => x !== g); }, D + 60);
+            setTimeout(() => { if (this.map) this.dropImages(sid, x => x != null && x < g); }, D + 60);   // only older hours: never the next one still loading
           };
           // Image sources give no reliable "loaded" event, so check every 60 ms (at most 10 s, then show whatever has loaded).
           const t0 = Date.now(), iv = setInterval(() => {
             if (this._imgGen[p.id] !== g || !this.map) { clearInterval(iv); return; }
-            if (ids.every(id => !m.getSource(id) || m.isSourceLoaded(id)) || Date.now() - t0 > 10000) { clearInterval(iv); show(); }
+            if (ids.some(id => !m.getSource(id))) { clearInterval(iv); return; }   // removed meanwhile: never show an empty hour
+            if (ids.every(id => m.isSourceLoaded(id)) || Date.now() - t0 > 10000) { clearInterval(iv); show(); }
           }, 60);
           return;
         }
