@@ -118,7 +118,25 @@ dialog h3{margin:0 0 10px;font:600 15px var(--font-sans)}
 #msLeft,#msRight{background:var(--surface-panel);flex:none;overflow:auto;padding:10px 12px}
 #msLeft{width:290px;border-right:1px solid var(--border)}
 #msRight{width:270px;border-left:1px solid var(--border)}
-#msStage{flex:1;min-width:0;position:relative;overflow:hidden;background:#0a0e14;display:flex;align-items:center;justify-content:center}
+#msMid{flex:1;min-width:0;display:flex;flex-direction:column}
+#msTimeline{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 12px 6px;background:var(--surface-panel);border-top:1px solid var(--border)}
+#msTimeline[hidden]{display:none}
+#msTimeline .tl-name{font-size:12px;font-weight:600;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#msTimeline .tl-run{font:12px var(--font-mono);color:var(--ink-muted);white-space:nowrap}
+#msTimeline .tl-btns{display:flex;gap:2px}
+#msTimeline .tl-btns .btn{min-width:30px;justify-content:center}
+#msTimeline .tl-wrap{flex:1 1 360px;min-width:220px;display:flex;flex-direction:column;gap:2px}
+.tl-strip{display:flex;gap:1px;height:20px;cursor:pointer;touch-action:none;user-select:none;border-radius:var(--radius-sm);overflow:hidden;background:var(--border)}
+.tl-strip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.tl-cell{flex:1 1 0;min-width:0;background:#222b38;transition:background .12s}
+.tl-cell.ld{background:#3b5576}
+.tl-cell.np{background:repeating-linear-gradient(45deg,#171d27 0 3px,#222b38 3px 6px);cursor:not-allowed}
+.tl-strip:hover .tl-cell:not(.np):hover{background:#5d7ea8}
+.tl-cell.cur,.tl-strip:hover .tl-cell.cur{background:var(--accent)}
+.tl-ticks{position:relative;height:13px;font:10px/13px var(--font-mono);color:var(--ink-muted)}
+.tl-ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+#msTimeline .tl-label{font:12px var(--font-mono);white-space:nowrap;min-width:170px}
+#msStage{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden;background:#0a0e14;display:flex;align-items:center;justify-content:center}
 #msScaler{position:relative;flex:none}
 #msFrame{position:absolute;left:0;top:0;transform-origin:0 0}
 #msMap{position:absolute;inset:0}
@@ -229,3 +247,4 @@ details.lprod > .lyr { margin-left: 4px; }
 .where{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface-panel);color:var(--ink);text-decoration:none}
 .where:hover{border-color:var(--accent);background:var(--surface-hover)}
 .where span{color:var(--ink-muted);font-size:12px}
+#msTimeline .tl-play{min-width:40px;font-size:14px}
