@@ -9,13 +9,26 @@
   const SNOW = { 1: ['SLIGHT SNOW', '10-39% chance of 4+ in'], 2: ['MODERATE SNOW', '40-69% chance of 4+ in'], 3: ['HIGH SNOW', '70-100% chance of 4+ in'] };
   const ERO = { 1: ['1/4 MARGINAL', '5%+ chance of flash flooding rain'], 2: ['2/4 SLIGHT', '15%+ chance of flash flooding rain'],
     3: ['3/4 MODERATE', '40%+ chance of flash flooding rain'], 4: ['4/4 HIGH', '70%+ chance of flash flooding rain'] };
-  const outlookLayers = state => NS.Providers.filter(p => /^(spc|rain-fcst|snow-fcst|ero|hazards-outlook)/.test(p.id) && state.layers[p.id] && state.layers[p.id].on);
+  const outlookLayers = state => NS.Providers.filter(p => (p.legend || p.id === 'nws-custom' || /^(spc|rain-fcst|snow-fcst|ero|hazards-outlook)/.test(p.id)) && state.layers[p.id] && state.layers[p.id].on);
+  // NWS alert types: lowest first (statement, advisory, watch, warning), like a broadcast alert legend.
+  const alertRank = ev => /Emergency$/.test(ev) ? 5 : /Warning$/.test(ev) ? 4 : /Watch$/.test(ev) ? 3 : /Advisory$/.test(ev) ? 2 : /Statement$|Outlook$/.test(ev) ? 1 : 0;
 
   /* -> [{title, sub, fill, stroke, order}] for the SPC layers that are on and have data (deduplicated, lowest risk first). */
   NS.legendEntries = function (state) {
     const out = new Map();
     outlookLayers(state).forEach(p => {
-      const snap = state.layerData[p.id], feats = snap && snap.data && snap.data.features || [], kind = p.id === 'hazards-outlook' ? 6 : /^ero/.test(p.id) ? 5 : /^rain/.test(p.id) ? 3 : /^snow/.test(p.id) ? 4 : /overview$/.test(p.id) ? 0 : /-int$/.test(p.id) ? 2 : 1;
+      const snap = state.layerData[p.id], feats = snap && snap.data && snap.data.features || [];
+      if (p.id === 'nws-custom' || p.legend) {   // features carry their own legend text (providers.js) or an NWS event name
+        const gi = 7 + NS.Providers.indexOf(p);
+        feats.forEach(f => {
+          const q = f.properties || {}, alert = p.id === 'nws-custom', title = alert ? String(q.event || '').toUpperCase() : q.lgTitle, fill = q.fill || q.color;
+          if (!title || !fill) return;
+          const key = (alert ? 'nws' : gi) + '|' + title + '|' + fill;
+          if (!out.has(key)) out.set(key, { title, sub: alert ? '' : (q.lgSub || ''), fill, stroke: q.stroke || fill, order: (alert ? 99000 : gi * 1000) + (alert ? alertRank(q.event) * 10 : +q.lgOrder || 0) });
+        });
+        return;
+      }
+      const kind = p.id === 'hazards-outlook' ? 6 : /^ero/.test(p.id) ? 5 : /^rain/.test(p.id) ? 3 : /^snow/.test(p.id) ? 4 : /overview$/.test(p.id) ? 0 : /-int$/.test(p.id) ? 2 : 1;
       feats.forEach(f => {
         const q = f.properties || {};
         let title, sub, fill = q.fill, stroke = q.stroke, ord = q.dn;
@@ -36,16 +49,44 @@
   };
 
   /* Draws the legend box inside the rect (x, y, w, h) of ctx. pos: 'br' | 'bl' | 'tr' | 'tl'. */
-  NS.drawLegend = function (ctx, entries, x, y, w, h, pos) {
+  /* Color bars for the model layers that are on and have data: {title, sub (run · hour · valid), scaleId}. */
+  NS.colorbars = function (state) {
+    return NS.Providers.filter(p => p.mode === 'image' && p.colorbar && state.layers[p.id] && state.layers[p.id].on && state.layerData[p.id] && state.layerData[p.id].data)
+      .map(p => Object.assign(p.colorbar(), { sub: p.describe(state.layerData[p.id].data).toUpperCase() }));
+  };
+  /* Draws one color bar box (bottom or top corner, `lift` px above earlier boxes); returns the height it used. */
+  NS.drawColorbar = function (ctx, cb, x, y, w, h, pos, lift, accent) {
+    const k = Math.max(0.35, h / 1080), pad = 18 * k, bw = 470 * k, barH = 18 * k, margin = 30 * k, S = cb.scale, L = NS.Models.lut(cb.scaleId);
+    const bh = pad * 2 + 24 * k + 10 * k + barH + 26 * k + (cb.sub ? 24 * k : 0);
+    const bx = /l$/.test(pos) ? x + margin : x + w - margin - bw, by = /^t/.test(pos) ? y + margin + lift : y + h - margin - bh - 26 * k - lift;
+    ctx.save();
+    ctx.fillStyle = 'rgba(12,17,25,.88)'; ctx.fillRect(bx, by, bw, bh); ctx.fillStyle = accent || '#F2453D'; ctx.fillRect(bx, by, bw, 5 * k);
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.fillStyle = '#FFFFFF'; ctx.font = '800 ' + 22 * k + 'px "Barlow Condensed", Oswald, sans-serif';
+    ctx.fillText(cb.title, bx + pad, by + pad + 20 * k);
+    const x0 = bx + pad, x1 = bx + bw - pad, yb = by + pad + 34 * k, lo = S.stops[0][0], hi = S.stops[S.stops.length - 1][0];
+    const tf = v => S.log ? Math.log(Math.max(v, 1e-3)) : v, xf = v => x0 + (x1 - x0) * (tf(v) - tf(lo)) / (tf(hi) - tf(lo));
+    for (let px = 0; px < x1 - x0; px++) {
+      const f = px / (x1 - x0), v = S.log ? Math.exp(tf(lo) + (tf(hi) - tf(lo)) * f) : lo + (hi - lo) * f, o = L.pos(v) * 4;
+      ctx.fillStyle = 'rgb(' + L.t[o] + ',' + L.t[o + 1] + ',' + L.t[o + 2] + ')'; ctx.fillRect(x0 + px, yb, 1.5, barH);
+    }
+    ctx.fillStyle = '#C9D2DE'; ctx.font = '600 ' + 15 * k + 'px Barlow, sans-serif'; ctx.textAlign = 'center';
+    (S.ticks || []).forEach(t => { if (t < lo || t > hi) return; const tx = xf(t); ctx.fillRect(tx - 0.5 * k, yb + barH, 1 * k, 4 * k); ctx.fillText(String(t), Math.min(x1 - 8 * k, Math.max(x0 + 8 * k, tx)), yb + barH + 20 * k); });
+    if (cb.sub) { ctx.textAlign = 'left'; ctx.fillStyle = '#9AA7B8'; ctx.font = '600 ' + 15 * k + 'px Barlow, sans-serif'; ctx.fillText(cb.sub, bx + pad, by + bh - pad + 2 * k); }
+    ctx.restore();
+    return bh + 12 * k;
+  };
+
+  NS.drawLegend = function (ctx, entries, x, y, w, h, pos, lift, accent) {
+    lift = lift || 0;
     if (!entries.length) return;
-    const compact = entries.length > 8, k = Math.max(0.35, h / 1080), pad = 22 * k, sw = (compact ? 26 : 40) * k, gap = 16 * k, rowH = (compact ? 36 : 58) * k, margin = 30 * k;
+    const compact = entries.length > 8 || entries.every(e => !e.sub), k = Math.max(0.35, h / 1080), pad = 22 * k, sw = (compact ? 26 : 40) * k, gap = 16 * k, rowH = (compact ? 36 : 58) * k, margin = 30 * k;
     const tf = '800 ' + 28 * k + 'px "Barlow Condensed", Oswald, sans-serif', sf = '600 ' + 19 * k + 'px Barlow, sans-serif';
     ctx.save();
     let tw = 0; entries.forEach(e => { ctx.font = tf; const a = ctx.measureText(e.title).width; ctx.font = sf; tw = Math.max(tw, a, compact ? 0 : ctx.measureText(e.sub).width); });
     const bw = pad * 2 + sw + gap + tw, bh = pad * 2 + rowH * entries.length - (rowH - sw);
-    const bx = /l$/.test(pos) ? x + margin : x + w - margin - bw, by = /^t/.test(pos) ? y + margin : y + h - margin - bh - 26 * k;
-    ctx.fillStyle = 'rgba(12,17,25,.82)'; ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = '#3A4558'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(bx, by, bw, bh);
+    const bx = /l$/.test(pos) ? x + margin : x + w - margin - bw, by = /^t/.test(pos) ? y + margin + lift : y + h - margin - bh - 26 * k - lift;
+    ctx.fillStyle = 'rgba(12,17,25,.86)'; ctx.fillRect(bx, by, bw, bh);
+    if (accent) { ctx.fillStyle = accent; ctx.fillRect(bx, by, bw, 5 * k); } else { ctx.strokeStyle = '#3A4558'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(bx, by, bw, bh); }
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     entries.forEach((e, i) => {
       const ry = by + pad + i * rowH;

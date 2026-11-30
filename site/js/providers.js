@@ -37,10 +37,30 @@
   const ugcState = u => (STATES.has(u.slice(0, 2)) && (u[2] === 'Z' || u[2] === 'C')) ? u.slice(0, 2) : 'Marine/other';
   const eventColor = ev => /Tornado (Warning|Emergency)|Extreme Wind|Hurricane Warning|Flash Flood Emergency/.test(ev) ? '#F2453D'
     : /Warning$/.test(ev) ? '#F2453D' : /Watch$/.test(ev) ? '#F2B53D' : /Advisory$/.test(ev) ? '#4C9BFF' : /Statement$|Outlook$/.test(ev) ? '#3FB6C9' : '#9AA7B8';
+  /* Official NWS hazard-map colors (weather.gov "Hazard Map" color table), used by the "NWS official" color scheme. */
+  const NWS_COLORS = {
+    'Tornado Warning': '#FF0000', 'Tornado Watch': '#FFFF00', 'Extreme Wind Warning': '#FF8C00', 'Severe Thunderstorm Warning': '#FFA500', 'Severe Thunderstorm Watch': '#DB7093', 'Special Weather Statement': '#FFE4B5',
+    'Flash Flood Warning': '#8B0000', 'Flash Flood Emergency': '#8B0000', 'Flash Flood Watch': '#2E8B57', 'Flood Warning': '#00FF00', 'Flood Watch': '#2E8B57', 'Flood Advisory': '#00FF7F', 'Flood Statement': '#00FF00', 'Hydrologic Outlook': '#90EE90',
+    'Coastal Flood Warning': '#228B22', 'Coastal Flood Watch': '#66CDAA', 'Coastal Flood Advisory': '#7CFC00', 'Coastal Flood Statement': '#6B8E23', 'Lakeshore Flood Warning': '#228B22', 'Lakeshore Flood Advisory': '#7CFC00',
+    'Winter Storm Warning': '#FF69B4', 'Winter Storm Watch': '#4682B4', 'Winter Weather Advisory': '#7B68EE', 'Blizzard Warning': '#FF4500', 'Ice Storm Warning': '#8B008B', 'Snow Squall Warning': '#C71585',
+    'Lake Effect Snow Warning': '#008B8B', 'Lake Effect Snow Watch': '#87CEFA', 'Lake Effect Snow Advisory': '#48D1CC', 'Freezing Fog Advisory': '#008080', 'Freezing Spray Advisory': '#00BFFF', 'Heavy Freezing Spray Warning': '#00BFFF',
+    'Extreme Cold Warning': '#0000FF', 'Extreme Cold Watch': '#5F9EA0', 'Cold Weather Advisory': '#AFEEEE', 'Wind Chill Warning': '#B0C4DE', 'Wind Chill Watch': '#5F9EA0', 'Wind Chill Advisory': '#AFEEEE',
+    'Freeze Warning': '#483D8B', 'Freeze Watch': '#00FFFF', 'Frost Advisory': '#6495ED', 'Hard Freeze Warning': '#9400D3', 'Hard Freeze Watch': '#4169E1',
+    'Extreme Heat Warning': '#C71585', 'Extreme Heat Watch': '#800000', 'Excessive Heat Warning': '#C71585', 'Excessive Heat Watch': '#800000', 'Heat Advisory': '#FF7F50',
+    'High Wind Warning': '#DAA520', 'High Wind Watch': '#B8860B', 'Wind Advisory': '#D2B48C', 'Lake Wind Advisory': '#D2B48C', 'Brisk Wind Advisory': '#D8BFD8',
+    'Red Flag Warning': '#FF1493', 'Fire Weather Watch': '#FFDEAD', 'Fire Warning': '#A0522D', 'Dense Fog Advisory': '#708090', 'Dense Smoke Advisory': '#F0E68C', 'Air Quality Alert': '#808080', 'Air Stagnation Advisory': '#808080',
+    'Dust Storm Warning': '#FFE4C4', 'Blowing Dust Advisory': '#BDB76B', 'Blowing Dust Warning': '#FFE4C4', 'Ashfall Advisory': '#696969', 'Avalanche Warning': '#1E90FF', 'Avalanche Watch': '#F4A460',
+    'Hurricane Warning': '#DC143C', 'Hurricane Watch': '#FF00FF', 'Tropical Storm Warning': '#B22222', 'Tropical Storm Watch': '#F08080', 'Storm Surge Warning': '#B524F7', 'Storm Surge Watch': '#DB7FF7',
+    'Hurricane Force Wind Warning': '#CD5C5C', 'Storm Warning': '#9400D3', 'Gale Warning': '#DDA0DD', 'Small Craft Advisory': '#D8BFD8', 'Special Marine Warning': '#FFA500', 'Hazardous Seas Warning': '#D8BFD8',
+    'High Surf Warning': '#228B22', 'High Surf Advisory': '#BA55D3', 'Rip Current Statement': '#40E0D0', 'Beach Hazards Statement': '#40E0D0', 'Tsunami Warning': '#FD6347', 'Tsunami Advisory': '#D2691E', 'Tsunami Watch': '#FF00FF',
+    'Low Water Advisory': '#A52A2A', 'Civil Emergency Message': '#FFB6C1', 'Evacuation Immediate': '#7FFF00', 'Shelter In Place Warning': '#FA8072', 'Hazardous Weather Outlook': '#EEE8AA'
+  };
+  const officialColor = ev => NWS_COLORS[ev] || eventColor(ev);
+  const alertRank = ev => /Emergency$/.test(ev) ? 5 : /Warning$/.test(ev) ? 4 : /Watch$/.test(ev) ? 3 : /Advisory$/.test(ev) ? 2 : /Statement$|Outlook$/.test(ev) ? 1 : 0;
   const roundGeom = g => { const r = c => typeof c[0] === 'number' ? [+c[0].toFixed(4), +c[1].toFixed(4)] : c.map(r); return g && g.coordinates ? { type: g.type, coordinates: r(g.coordinates) } : g; };
   const zoneCache = new Map();
   const NWS = NS.NWS = {
-    MAX_ZONES, eventColor, loaded: null,
+    MAX_ZONES, eventColor, officialColor, NWS_COLORS, colorFor: (ev, scheme) => scheme === 'official' ? officialColor(ev) : eventColor(ev), loaded: null,
     async loadActive() {
       const d = await fetchJSON('https://api.weather.gov/alerts/active?status=actual&message_type=alert,update', 60000);
       const list = (d.features || []).map(f => {
@@ -63,7 +83,7 @@
     },
     async build(alerts, f, color, onProgress) {
       f = f || {}; const feats = [], notes = [], byZone = new Map();
-      const props = (a, extra) => Object.assign({ event: a.event, headline: a.headline, areaDesc: a.areaDesc, severity: a.severity, expires: a.expires, sent: a.sent, sender: a.sender, color: color || eventColor(a.event) }, extra);
+      const props = (a, extra) => Object.assign({ event: a.event, headline: a.headline, areaDesc: a.areaDesc, severity: a.severity, expires: a.expires, sent: a.sent, sender: a.sender, color: color || NWS.colorFor(a.event, f.scheme) }, extra);
       alerts.forEach(a => {
         if (a.geometry) { feats.push({ type: 'Feature', geometry: roundGeom(a.geometry), properties: props(a) }); return; }
         a.zones.forEach(u => {
@@ -87,6 +107,7 @@
       await Promise.all(Array.from({ length: 8 }, worker));
       if (failed) notes.push(failed + ' of ' + urls.length + ' alert zone shapes could not be loaded and are missing from the map.');
       if (urls.length && failed === urls.length && !feats.length) throw new Error('Could not load alert zone shapes from api.weather.gov.');
+      feats.sort((a, b) => alertRank(a.properties.event) - alertRank(b.properties.event));   // warnings drawn on top of watches and advisories
       const fc = FC(feats); fc.notes = notes; return fc;
     }
   };
@@ -303,6 +324,139 @@
     }
   };
 
+  /* ---------- More outlook products (WeatherWise-style families; see OUTLOOK_GROUPS below) ----------
+     Every polygon is drawn as issued by the agency. Each feature carries its own legend text (lgTitle / lgSub / lgOrder)
+     so the on-graphic legend lists exactly what was fetched. */
+  const hex = v => /^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : null;
+  const rgb = a => '#' + a.slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('');
+  const lg = (f, title, sub, order, fill, stroke) => { f.properties = Object.assign({}, f.properties, { lgTitle: title, lgSub: sub || '', lgOrder: order, color: fill, fill, stroke: stroke || fill }); return f; };
+  const outlookLayer = (o) => Object.assign({ mode: 'geojson', style: { color: '#F2B53D', kind: 'poly', perFeatureColor: true, solid: true }, legend: true,
+    updateFreq: 'Issued several times daily; refresh manually', staleAfter: 12 * 3600000 }, o);
+  async function msQuery(base, layer, fields) {
+    const d = await fetchJSON(base + '/' + layer + '/query?where=1%3D1&outFields=' + fields + '&outSR=4326&maxAllowableOffset=0.01&geometryPrecision=3&f=geojson', 45000);
+    return (d.features || []).filter(f => f.geometry);
+  }
+
+  // SPC fire weather outlooks. Days 1-2: categorical (Elevated / Critical / Extreme) and dry thunderstorm areas; Days 3-8: probabilities.
+  const FIRE = WPC + '/fire_weather/SPC_firewx/MapServer';
+  const FIRE_CAT = { 5: ['ELEVATED', 'elevated fire weather', '#E69800'], 8: ['CRITICAL', 'critical fire weather', '#FF0000'], 10: ['EXTREME', 'extremely critical fire weather', '#E600A9'] };
+  const DRYT_CAT = { 5: ['ISOLATED DRY T-STORMS', 'isolated dry thunderstorms', '#B35A1F'], 8: ['SCATTERED DRY T-STORMS', 'scattered dry thunderstorms', '#FF0000'] };
+  const spcFire = (id, name, layer, kind, day) => outlookLayer({
+    id, name, attribution: 'NOAA / NWS Storm Prediction Center (Fire Weather)',
+    supplies: 'SPC ' + day + ' fire weather outlook: ' + (kind === 'dryt' ? 'dry thunderstorm areas.' : 'areas of strong wind with low relative humidity.'),
+    limitations: 'Official SPC polygons drawn as issued. Often empty, especially outside fire season. Check the valid and issue times on the SPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
+    async fetch() {
+      const list = await msQuery(FIRE, layer, '*');
+      return FC(list.map(f => {
+        const p = f.properties || {}, dn = +p.dn;
+        const cat = (kind === 'dryt' ? DRYT_CAT : FIRE_CAT)[dn];
+        if (cat) return lg(f, cat[0], cat[1], dn, cat[2]);
+        const lab = String(p.label || '').trim(), fill = hex(p.fill);   // Days 3-8 probability polygons carry SPC's own label and colors
+        if (!lab || /too low/i.test(lab) || !dn) return null;
+        const col = fill || (dn >= 70 ? '#FF0000' : '#E69800');
+        return lg(f, lab.toUpperCase(), kind === 'dryt' ? 'chance of dry thunderstorms' : 'chance of critical wind and low humidity', dn, col, hex(p.stroke) || col);
+      }).filter(Boolean).sort((a, b) => a.properties.lgOrder - b.properties.lgOrder));
+    }
+  });
+
+  // SPC Thunderstorm Outlook (the "enhanced thunderstorm" product): probability of lightning in 4-8 h periods, read from SPC's KML (CORS-enabled).
+  // SPC serves these files with CORS headers to normal browsers; it refuses headless/automated browsers (403), which then shows as an error.
+  const TSTM = 'https://www.spc.noaa.gov/products/exper/enhtstm/imgs/enh_';
+  async function tstmFetch(which) {
+    const now = Date.now(), periods = await Promise.all(['1200', '1600', '2000', '0000', '0400'].map(async n => {
+      try {
+        const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+        const r = await fetch(TSTM + n + '.kml', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t); if (!r.ok) return null;
+        const doc = new DOMParser().parseFromString(await r.text(), 'application/xml'), pm = [...doc.getElementsByTagName('Placemark')];
+        const span = pm.length ? pm[0].getElementsByTagName('TimeSpan')[0] : null; if (!span) return { n, empty: true };
+        const begin = Date.parse(span.getElementsByTagName('begin')[0].textContent), end = Date.parse(span.getElementsByTagName('end')[0].textContent);
+        const feats = pm.map(p => {
+          const name = (p.getElementsByTagName('name')[0] || {}).textContent || '', pct = parseInt(name, 10), c = ((p.getElementsByTagName('PolyStyle')[0] || p).getElementsByTagName('color')[0] || {}).textContent || '';
+          const col = /^[0-9a-f]{8}$/i.test(c) ? '#' + c.slice(6, 8) + c.slice(4, 6) + c.slice(2, 4) : '#C5A392';
+          const rings = [...p.getElementsByTagName('Polygon')].map(pg => [...pg.getElementsByTagName('coordinates')].map(cs => cs.textContent.trim().split(/\s+/).map(x => x.split(',').slice(0, 2).map(Number))));
+          if (!rings.length || isNaN(pct)) return null;
+          return lg({ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: rings }, properties: { valid: span.getElementsByTagName('begin')[0].textContent, expire: span.getElementsByTagName('end')[0].textContent } },
+            pct + '% THUNDER', 'chance of lightning', pct, col);
+        }).filter(Boolean);
+        return { n, begin, end, feats };
+      } catch (e) { return null; }
+    }));
+    const ok = periods.filter(p => p && !p.empty && p.end > now).sort((a, b) => a.begin - b.begin);
+    if (!periods.some(Boolean)) throw new Error('Could not load the SPC Thunderstorm Outlook (www.spc.noaa.gov).');
+    const p = ok[which]; return FC(p ? p.feats.sort((a, b) => a.properties.lgOrder - b.properties.lgOrder) : []);
+  }
+  const spcTstm = (id, name, which) => outlookLayer({
+    id, name, attribution: 'NOAA / NWS Storm Prediction Center (Thunderstorm Outlook)', updateFreq: 'Several periods per day; refresh manually', staleAfter: 4 * 3600000,
+    supplies: 'SPC Thunderstorm Outlook, ' + (which ? 'the following' : 'the current or next') + ' 4-8 hour period: probability of cloud-to-ground lightning within 12 miles of a point (10%, 40%, 70%).',
+    limitations: 'Read from SPC\'s KML for each period. Periods that have already ended are skipped. Not a severe-weather outlook. Snapshot is frozen when fetched; press Refresh to update.',
+    fetch: () => tstmFetch(which)
+  });
+
+  // WPC Winter Storm Severity Index (impact levels), WPC's own colors.
+  const WSSI = WPC + '/outlooks/wpc_wssi/MapServer';
+  const WSSI_LVL = { 'WINTER WEATHER AREA': [0, 'WINTER WEATHER AREA', 'winter weather expected', '#D2DFE7'], MINOR: [1, 'MINOR IMPACTS', 'use caution', '#FAF5A3'], MODERATE: [2, 'MODERATE IMPACTS', 'disruptions to daily life', '#F7962F'],
+    MAJOR: [3, 'MAJOR IMPACTS', 'extensive disruptions', '#E61F26'], EXTREME: [4, 'EXTREME IMPACTS', 'widespread, severe disruptions', '#7853A1'] };
+  const wssi = (id, name, layer, comp, span) => outlookLayer({
+    id, name, attribution: 'NOAA / NWS Weather Prediction Center (WSSI)', updateFreq: 'Updated several times daily in the cool season; refresh manually',
+    supplies: 'WPC Winter Storm Severity Index, ' + comp + ', ' + span + ': forecast level of winter-weather impacts.',
+    limitations: 'Impact index, not an amount forecast. Empty outside winter weather events. Check valid and issue times on the WPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
+    async fetch() {
+      return FC((await msQuery(WSSI, layer, 'impact,component,valid_time,issue_time')).map(f => { const l = WSSI_LVL[String(f.properties.impact || '').toUpperCase()]; return l ? lg(f, l[1], l[2], l[0], l[3]) : null; })
+        .filter(Boolean).sort((a, b) => a.properties.lgOrder - b.properties.lgOrder));
+    }
+  });
+
+  // WPC winter probabilities beyond 4": 8"+, 12"+ snow and 0.25"+ ice (same Slight/Moderate/High classes as the 4" layers).
+  const wpcWinter = (id, name, layer, day, what, short) => outlookLayer({
+    id, name, style: { color: '#4C9BFF', kind: 'poly', perFeatureColor: true }, attribution: 'NOAA / NWS Weather Prediction Center (Winter Weather)',
+    supplies: 'WPC probability of ' + what + ', ' + day + ' (Slight 10-39%, Moderate 40-69%, High 70-100%).', updateFreq: 'Issued about every 6 to 12 hours; refresh manually',
+    limitations: 'A probability outlook, not an amount forecast; often empty outside winter. Check the valid and issue times on the WPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
+    async fetch() {
+      const T = { 1: ['10-39%', 'Slight'], 2: ['40-69%', 'Moderate'], 3: ['70%+', 'High'] };
+      return FC((await msQuery(WPC + '/precip/wpc_prob_winter_precip/MapServer', layer, 'outlook,dn,valid_time,issue_time')).map(f => {
+        const k = Math.round(f.properties.dn), t = T[k]; return t ? lg(f, short + ' ' + t[0], t[1].toLowerCase() + ' chance of ' + what, k, SNOW_COLORS[k]) : null;
+      }).filter(Boolean).sort((a, b) => a.properties.lgOrder - b.properties.lgOrder));
+    }
+  });
+
+  // WPC 6-hour QPF (forecast hours from the issuance), same colors as the daily QPF.
+  const qpf6 = (id, name, layer, hrs) => Object.assign(wpcQpf(id, name, layer, '6 h, forecast hours ' + hrs), {});
+
+  // CPC 6-10 / 8-14 day temperature and precipitation outlooks (probability of above / near / below normal), CPC's colors.
+  const CPC_T = { Above: [[33, '#E7B168'], [40, '#E38B4B'], [50, '#DA5731'], [60, '#C93B1A'], [70, '#B32E05'], [80, '#912600'], [90, '#702100']],
+    Below: [[33, '#BFCBE4'], [40, '#A0C0DF'], [50, '#77B5E2'], [60, '#389FDC'], [70, '#005DA1'], [80, '#2E216F'], [90, '#221852']] };
+  const CPC_P = { Above: [[33, '#B3D9AB'], [40, '#95CE7F'], [50, '#48B430'], [60, '#009620'], [70, '#007814'], [80, '#28600A'], [90, '#285300']],
+    Below: [[33, '#F0D493'], [40, '#D8A74F'], [50, '#BB6D33'], [60, '#9B5031'], [70, '#934639'], [80, '#804000'], [90, '#4F2F2F']] };
+  const cpcOutlook = (id, name, svc, layer, what) => outlookLayer({
+    id, name, attribution: 'NOAA / NWS Climate Prediction Center', updateFreq: 'Daily (~3 PM Eastern); refresh manually', staleAfter: 30 * 3600000,
+    supplies: 'CPC ' + name.replace(/^CPC /, '') + ': probability that ' + what + ' will be above, near or below normal.',
+    limitations: 'Probabilities relative to normal, not amounts. Drawn as issued, lowest probabilities first. Check the issue date on the CPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
+    async fetch() {
+      const S = /temp/i.test(what) ? CPC_T : CPC_P, word = /temp/i.test(what) ? ['WARMER', 'COLDER'] : ['WETTER', 'DRIER'];
+      return FC((await msQuery(WPC + '/outlooks/' + svc + '/MapServer', layer, 'cat,prob,start_date,end_date,fcst_date')).map(f => {
+        const p = f.properties, pr = Math.round(+p.prob || 0);
+        if (p.cat === 'Normal') return lg(f, 'NEAR NORMAL', 'leaning near normal', 0, '#A0A0A0');
+        const sc = S[p.cat]; if (!sc) return null; let col = sc[0][1], lvl = sc[0][0]; sc.forEach(([t, c]) => { if (pr >= t) { col = c; lvl = t; } });
+        const dir = p.cat === 'Above' ? 0 : 1; return lg(f, lvl + '%+ ' + word[dir], 'chance of ' + (p.cat === 'Above' ? 'above' : 'below') + ' normal', (dir ? 200 : 100) + lvl, col);
+      }).filter(Boolean).sort((a, b) => (a.properties.lgOrder % 100) - (b.properties.lgOrder % 100)));
+    }
+  });
+
+  // NHC 7-day Graphical Tropical Weather Outlook: areas where a tropical cyclone could form, NHC's risk colors.
+  const nhcTwo = () => outlookLayer({
+    id: 'nhc-two7', name: 'NHC 7-Day Tropical Weather Outlook', attribution: 'NOAA / National Hurricane Center', updateFreq: 'Every 6 hours during hurricane season', staleAfter: 7 * 3600000,
+    style: { color: '#FFFF00', kind: 'poly', perFeatureColor: true },
+    supplies: 'Areas where NHC expects possible tropical cyclone formation within 7 days, colored by chance (low <40%, medium 40-60%, high >60%).',
+    limitations: 'Empty when NHC outlines no areas (common outside hurricane season). Check the outlook time on the NHC site before publishing.',
+    async fetch() {
+      const d = await fetchJSON(NHC + '/3/query?where=1%3D1&outFields=basin,prob2day,prob7day,risk7day&outSR=4326&geometryPrecision=3&f=geojson', 45000);
+      return FC((d.features || []).filter(f => f.geometry).map(f => {
+        const p = parseInt(f.properties.prob7day, 10) || 0, k = p >= 70 ? 2 : p >= 40 ? 1 : 0;
+        return lg(f, ['LOW', 'MEDIUM', 'HIGH'][k] + ' (' + f.properties.prob7day + ')', 'chance of formation in 7 days', p, ['#FFFF00', '#E69800', '#E60000'][k]);
+      }).sort((a, b) => a.properties.lgOrder - b.properties.lgOrder));
+    }
+  });
+
   window.NS.Providers = [
     nwsAlert('nws-tornado', 'Tornado warnings', 'Tornado Warning', '#F2453D'),
     nwsAlert('nws-svr', 'Severe thunderstorm warnings', 'Severe Thunderstorm Warning', '#F2B53D'),
@@ -404,6 +558,24 @@
     spcOutlook('spc-d6-severe-lik', 'SPC Day 6 Severe Likelihood (all hazards)', 23, 'likelihood', 'Day 6'),
     spcOutlook('spc-d7-severe-lik', 'SPC Day 7 Severe Likelihood (all hazards)', 24, 'likelihood', 'Day 7'),
     spcOutlook('spc-d8-severe-lik', 'SPC Day 8 Severe Likelihood (all hazards)', 25, 'likelihood', 'Day 8'),
+    spcTstm('spc-tstm', 'SPC Thunderstorm Outlook (current period)', 0),
+    spcTstm('spc-tstm-next', 'SPC Thunderstorm Outlook (next period)', 1),
+    ...[1, 2].map((d, i) => spcFire('fire-d' + d + '-dryt', 'SPC Day ' + d + ' Dry Thunderstorms', [2, 5][i], 'dryt', 'Day ' + d)),
+    ...[3, 4, 5, 6, 7, 8].map((d, i) => spcFire('fire-d' + d + '-dryt', 'SPC Day ' + d + ' Dry Thunderstorms', [7, 10, 13, 16, 19, 22][i], 'dryt', 'Day ' + d)),
+    ...[1, 2].map((d, i) => spcFire('fire-d' + d + '-wind', 'SPC Day ' + d + ' Wind/Relative Humidity', [1, 4][i], 'wind', 'Day ' + d)),
+    ...[3, 4, 5, 6, 7, 8].map((d, i) => spcFire('fire-d' + d + '-wind', 'SPC Day ' + d + ' Wind/Relative Humidity', [8, 11, 14, 17, 20, 23][i], 'wind', 'Day ' + d)),
+    ...[1, 2, 3].map(d => [0, 1, 2, 3].map(k => qpf6('rain-6h-d' + d + '-' + (k + 1), 'Rainfall forecast (WPC 6 h, Day ' + d + ', hours ' + ((d - 1) * 24 + k * 6) + '-' + ((d - 1) * 24 + k * 6 + 6) + ')', 13 + (d - 1) * 4 + k, ((d - 1) * 24 + k * 6) + '-' + ((d - 1) * 24 + k * 6 + 6)))).flat(),
+    ...[['overall', 'Overall Impact', 1], ['snow', 'Snow Amount', 6], ['load', 'Snow Load', 11], ['ice', 'Ice Accumulation', 16], ['blow', 'Blowing Snow', 24]].map(([k, nm, base]) =>
+      ['Day 1', 'Day 2', 'Day 3', 'Days 1-3'].map((sp, i) => wssi('wssi-' + k + '-' + ['d1', 'd2', 'd3', 'd13'][i], 'WSSI ' + nm + ' (' + sp + ')', base + i, nm.toLowerCase(), sp))).flat(),
+    ...[1, 2, 3].map((d, i) => wpcWinter('snow8-d' + d, 'Snowfall outlook (WPC, 8+ in, Day ' + d + ')', [2, 7, 12][i], 'Day ' + d, 'at least 8 inches of snow', 'SNOW 8"+')),
+    ...[1, 2, 3].map((d, i) => wpcWinter('snow12-d' + d, 'Snowfall outlook (WPC, 12+ in, Day ' + d + ')', [3, 8, 13][i], 'Day ' + d, 'at least 12 inches of snow', 'SNOW 12"+')),
+    ...[1, 2, 3].map((d, i) => wpcWinter('ice-d' + d, 'Ice outlook (WPC, 0.25+ in, Day ' + d + ')', [4, 9, 14][i], 'Day ' + d, 'at least 0.25 inch of ice', 'ICE 0.25"+')),
+    cpcOutlook('cpc-610-temp', 'CPC 6-10 Day Temperature Outlook', 'cpc_6_10_day_outlk', 0, 'temperature'),
+    cpcOutlook('cpc-610-precip', 'CPC 6-10 Day Precipitation Outlook', 'cpc_6_10_day_outlk', 1, 'precipitation'),
+    cpcOutlook('cpc-814-temp', 'CPC 8-14 Day Temperature Outlook', 'cpc_8_14_day_outlk', 0, 'temperature'),
+    cpcOutlook('cpc-814-precip', 'CPC 8-14 Day Precipitation Outlook', 'cpc_8_14_day_outlk', 1, 'precipitation'),
+    nhcTwo(),
+    ...(NS.ModelProviders || []),   // HRRR / GFS fields from NOAA Open Data on AWS (js/models.js)
     // Declared but intentionally unconfigured: shown as "Not configured" until a verified source is added.
     // Checked 2026-10-12: NOAA NDFD temperature MapServer is stale (time extent ends 2025-08-28); FEMA NFHL flood zones export rendered
     // blank in testing and is zoom-limited; no national authoritative wind-grid, evacuation-zone or historical-track service was found.
@@ -413,6 +585,33 @@
       limitations: 'No verified data source is configured yet. Import GeoJSON from an authoritative source as a custom layer in the meantime.'
     }))
   ];
+
+  /* Outlook families and products, in the order WeatherWise lists them: product family (SPC Convective/Severe Weather, SPC Thunderstorms,
+     SPC Fire Weather, WPC Excessive Rainfall, WPC Precipitation Forecast, WPC WSSI, WPC Winter Weather, then CPC and NHC), each with its
+     products (Categorical, Tornado, Wind, Hail…), each product holding its days. Map Studio's data-layer list is built from this. */
+  const OUTLOOK_GROUPS = NS.OUTLOOK_GROUPS = [
+    ['SPC Convective/Severe Weather', [['Categorical', /^spc-d[123]-overview$/], ['Tornado', /^spc-d[12]-tornado/], ['Wind', /^spc-d[12]-wind/], ['Hail', /^spc-d[12]-hail/], ['Probabilistic', /^spc-d[3-8]-severe/]]],
+    ['SPC Thunderstorms', [['Thunderstorms', /^spc-tstm/]]],
+    ['SPC Fire Weather', [['Dry Thunderstorms', /^fire-d\d-dryt$/], ['Wind/Relative Humidity', /^fire-d\d-wind$/]]],
+    ['WPC Excessive Rainfall', [['Excessive Rainfall', /^ero-d/]]],
+    ['WPC Precipitation Forecast', [['Daily', /^rain-fcst(-d\d+)?$/], ['Multi-Day', /^rain-fcst-(t\d|7d)$/], ['Day 1 (6 hours)', /^rain-6h-d1-/], ['Day 2 (6 hours)', /^rain-6h-d2-/], ['Day 3 (6 hours)', /^rain-6h-d3-/]]],
+    ['WPC WSSI', [['Overall Impact', /^wssi-overall/], ['Snow Amount', /^wssi-snow/], ['Snow Load', /^wssi-load/], ['Ice Accumulation', /^wssi-ice/], ['Blowing Snow', /^wssi-blow/]]],
+    ['WPC Winter Weather', [['Snowfall > 4"', /^snow-fcst/], ['Snowfall > 8"', /^snow8-/], ['Snowfall > 12"', /^snow12-/], ['Ice > 0.25"', /^ice-d/]]],
+    ['WPC/CPC Hazards Outlooks', [['Week-ahead hazards', /^hazards-outlook$/]]],
+    ['CPC Extended Outlooks', [['6-10 Day', /^cpc-610-/], ['8-14 Day', /^cpc-814-/]]],
+    ['NHC Tropical', [['Active storms', /^nhc-tropical$/], ['7-Day Outlook', /^nhc-two7$/]]],
+    ['NOAA Models (AWS)', [['HRRR', /^model-hrrr-/], ['GFS', /^model-gfs-/]]],
+    ['NWS Alerts', [['Warnings', /^nws-(tornado|svr|ffw|flood)$/], ['Any alert type', /^nws-custom$/]]],
+    ['Radar', [['Radar', /^radar-/]]],
+    ['Fire incidents', [['Perimeters', /^nifc-/]]],
+    ['Boundaries', [['Counties', /^us-counties$/]]]
+  ];
+  {
+    const order = new Map(); let k = 0;
+    OUTLOOK_GROUPS.forEach(([g, prods]) => prods.forEach(([prod, re]) => NS.Providers.forEach(p => { if (!p.product && re.test(p.id)) { p.group = g; p.product = prod; order.set(p, k++); } })));
+    NS.Providers.forEach(p => { if (!p.product) { p.product = ''; order.set(p, 1e6 + order.size); } });
+    NS.Providers.sort((a, b) => order.get(a) - order.get(b));   // family / product / day order; Array.sort is stable
+  }
 
   // Minimal TopoJSON -> GeoJSON converter for the county file (arcs + transform), avoids another dependency.
   function topoToFC(t) {

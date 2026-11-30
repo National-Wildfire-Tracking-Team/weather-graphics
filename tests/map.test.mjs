@@ -72,7 +72,13 @@ const fv = await lyrVisible(); check('layer filter shows only matching layers (a
 await page.fill('#lyrFilter', 'zzzz-no-such-layer'); await page.waitForTimeout(100);
 check('layer filter with no matches shows nothing', (await lyrVisible()).length === 0);
 await page.fill('#lyrFilter', ''); await page.waitForTimeout(100);
-await ev(() => document.querySelectorAll('details.lgrp').forEach(d => { d.open = true; }));
+// WeatherWise-style menu: product families in order, each holding products (Categorical, Tornado, …) that hold the day layers
+const fam = await ev(() => [...document.querySelectorAll('details.lgrp')].map(d => d.dataset.group));
+check('outlook families listed in WeatherWise order', ['SPC Convective/Severe Weather', 'SPC Thunderstorms', 'SPC Fire Weather', 'WPC Excessive Rainfall', 'WPC Precipitation Forecast', 'WPC WSSI', 'WPC Winter Weather'].every((g, i) => fam[i] === g), fam);
+const prods = await ev(() => [...document.querySelectorAll('details.lgrp[data-group="SPC Convective/Severe Weather"] details.lprod')].map(d => d.dataset.product));
+check('SPC severe products: Categorical, Tornado, Wind, Hail, Probabilistic', prods.join('|') === 'Categorical|Tornado|Wind|Hail|Probabilistic', prods);
+check('Tornado product holds Day 1 and Day 2 layers', await ev(() => [...document.querySelectorAll('details.lprod[data-product="Tornado"] input[id^="lyr-"]')].map(i => i.id).join(',') === 'lyr-spc-d1-tornado-lik,lyr-spc-d1-tornado-int,lyr-spc-d2-tornado-lik,lyr-spc-d2-tornado-int'));
+await ev(() => document.querySelectorAll('details.lgrp, details.lprod').forEach(d => { d.open = true; }));
 // layers
 await page.check('#lyr-radar-nexrad'); await page.waitForTimeout(3000);
 check('radar raster layer added', await ev(() => !!NS.MapStudio.current.map.getLayer('ns-ov-radar-nexrad-raster')));

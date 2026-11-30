@@ -30,7 +30,31 @@
     'satellite-labels': { name: 'Satellite with labels', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
     outdoors: { name: 'Terrain (Outdoors)', url: 'mapbox://styles/mapbox/outdoors-v12', note: 'Hillshade and contour lines; 3D terrain optional.' },
     minimal: { name: 'Minimal / muted', url: 'mapbox://styles/mapbox/light-v11', hide: /(road|bridge|tunnel|poi|transit|label)/, note: 'Light basemap with roads and labels hidden by default.' },
+    regional: { name: 'Regional slate (county detail)', get url() { return REGIONAL; }, note: 'Slate-blue land, navy state lines, white spaced-caps city labels: built for zoomed-in alert and model maps with the county-boundary layer drawn on top of the fills.' },
     custom: { name: 'Custom style URL', get url() { return ''; } }
+  };
+  /* Regional basemap (slate-blue land, navy state borders, white spaced-caps city labels), from Mapbox Streets v8 with the same token.
+     Layer IDs follow the repo contract (water, admin-1-boundary, state-label, city-label, city-dot) so toggles and overlay placement work. */
+  const REGIONAL = {
+    version: 8, name: 'Regional slate', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
+    sources: { composite: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } },
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#4B5668' } },
+      { id: 'water', type: 'fill', source: 'composite', 'source-layer': 'water', paint: { 'fill-color': '#1F2836' } },
+      { id: 'waterway-river', type: 'line', source: 'composite', 'source-layer': 'waterway', minzoom: 7, filter: ['==', ['get', 'class'], 'river'],
+        paint: { 'line-color': '#1F2836', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 2.5] } },
+      { id: 'admin-1-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 1], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#0C1119', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 7, 3, 10, 4] } },
+      { id: 'admin-0-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 0], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#0C1119', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 7, 3.4] } },
+      { id: 'state-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label', maxzoom: 6, filter: ['==', ['get', 'class'], 'state'],
+        layout: { 'text-field': ['upcase', ['get', 'name_en']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': 15, 'text-letter-spacing': 0.15 },
+        paint: { 'text-color': '#AEB8C6', 'text-halo-color': 'rgba(12,17,25,0.85)', 'text-halo-width': 1.5 } },
+      { id: 'city-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label',
+        filter: ['all', ['==', ['get', 'class'], 'settlement'], ['==', ['get', 'iso_3166_1'], 'US'], ['<=', ['get', 'symbolrank'], ['step', ['zoom'], 6, 5, 7, 6, 8, 7, 10, 8, 12]]],
+        layout: { 'text-field': ['upcase', ['get', 'name_en']], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 12, 6, 16, 9, 19], 'text-letter-spacing': 0.08, 'text-padding': 28, 'symbol-sort-key': ['get', 'symbolrank'] },
+        paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(12,17,25,0.95)', 'text-halo-width': 1.8 } }
+    ]
   };
 
   // Basemap layer groups: toggles match style layer IDs by pattern, so they work with any Mapbox-style basemap.
@@ -191,26 +215,47 @@
         if (p.mode === 'none') return;
         const cfg = s.layers[p.id], on = !!(cfg && cfg.on), op = cfg && cfg.opacity != null ? cfg.opacity : 0.85, sid = 'ns-ov-' + p.id;
         const ids = [sid + '-fill', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
-        if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid); return; }
+        if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
+          if (p.mode === 'image') { ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-')).forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); if (this._imgKey) delete this._imgKey[p.id]; }
+          return; }
         if (p.mode === 'raster') {
           if (!m.getSource(sid)) m.addSource(sid, { type: 'raster', tiles: p.tiles, tileSize: p.tileSize || 256, maxzoom: p.maxzoom || 18, attribution: '' });
           if (!m.getLayer(sid + '-raster')) m.addLayer({ id: sid + '-raster', type: 'raster', source: sid, paint: { 'raster-opacity': op, 'raster-fade-duration': 0 } }, before);
           else m.setPaintProperty(sid + '-raster', 'raster-opacity', op);
           return;
         }
+        if (p.mode === 'image') {   // model fields: georeferenced image patches per snapshot (js/models.js)
+          const d = s.layerData[p.id] && s.layerData[p.id].data, tiles = d && d.tiles || [], key = tiles.length + '|' + (tiles[0] ? tiles[0].image.length + tiles[0].image.slice(-40) : '');
+          const mine = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-'));
+          if (this._imgKey && this._imgKey[p.id] !== key) { mine.forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); }   // new snapshot: replace every patch
+          (this._imgKey = this._imgKey || {})[p.id] = key;
+          tiles.forEach((t, k) => {
+            const id = sid + '-' + k;
+            if (!m.getSource(id)) m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
+            if (!m.getLayer(sid + '-img-' + k)) m.addLayer({ id: sid + '-img-' + k, type: 'raster', source: id, paint: { 'raster-opacity': op, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
+            else m.setPaintProperty(sid + '-img-' + k, 'raster-opacity', op);
+          });
+          return;
+        }
         const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? snap.data : emptyFC());
         if (!m.getSource(sid)) m.addSource(sid, { type: 'geojson', data }); else m.getSource(sid).setData(data);
         const col0 = (cfg && cfg.color) || (p.style && p.style.color) || '#F2453D', col = p.style && p.style.perFeatureColor ? ['coalesce', ['get', 'color'], col0] : col0;
-        const fillOp = p.style && p.style.solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity
+        const solid = (p.style && p.style.solid) || (cfg && cfg.solid);
+        const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
         else {
           if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
-          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': p.style.kind === 'line' ? 0.5 : p.style.solid ? 0.6 : 2, 'line-opacity': p.style.opacity != null ? p.style.opacity : op } }, before);
+          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
           if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', fillOp);
+          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
         }
       });
       // layer order: later in layerOrder = higher
-      order.forEach(id => ['-fill', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); }));
+      const all = ((m.getStyle() || {}).layers || []).map(l => l.id);
+      order.forEach(id => {
+        ['-fill', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
+        all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, before));
+      });
     }
     installTropical(sid, op, before) {
       const m = this.map; if (m.getLayer(sid + '-fill')) return;
@@ -233,11 +278,19 @@
       add({ id: 'ns-line-solid', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'solid'], notHead], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: lineBase });
       add({ id: 'ns-line-dashed', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dashed']], layout: { 'line-join': 'round' }, paint: Object.assign({ 'line-dasharray': [2.2, 1.6] }, lineBase) });
       add({ id: 'ns-line-dotted', type: 'line', filter: ['all', ['any', P, L], ['==', ls, 'dotted']], layout: { 'line-cap': 'round' }, paint: Object.assign({ 'line-dasharray': [0.01, 2] }, lineBase) });
-      add({ id: 'ns-pts', type: 'circle', filter: Pt, paint: { 'circle-radius': ['coalesce', ['get', 'size'], 9], 'circle-color': ['coalesce', ['get', 'fill'], '#F2453D'],
+      const isVal = ['==', ['get', 'kind'], 'value'];
+      if (!m.hasImage('ns-chip')) {   // stretchable rounded pill behind model value labels
+        const N = 32, cv = document.createElement('canvas'); cv.width = cv.height = N; const x = cv.getContext('2d');
+        x.fillStyle = 'rgba(12,17,25,0.88)'; x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 2; x.beginPath(); x.roundRect(1, 1, N - 2, N - 2, 8); x.fill(); x.stroke();
+        m.addImage('ns-chip', x.getImageData(0, 0, N, N), { pixelRatio: 2, stretchX: [[10, 22]], stretchY: [[10, 22]], content: [7, 5, 25, 27] });
+      }
+      add({ id: 'ns-pts', type: 'circle', filter: ['all', Pt, ['!', isVal]], paint: { 'circle-radius': ['coalesce', ['get', 'size'], 9], 'circle-color': ['coalesce', ['get', 'fill'], '#F2453D'],
         'circle-stroke-color': ['coalesce', ['get', 'stroke'], '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'trackdot'], 1.5, 2.5] } });
       add({ id: 'ns-labels', type: 'symbol', filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']], layout: {
-        'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': ['coalesce', ['get', 'labelSize'], 16], 'text-anchor': ['coalesce', ['get', 'labelAnchor'], 'top'],
-        'text-offset': ['case', Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12 },
+        'text-field': ['get', 'label'], 'text-font': ['case', isVal, ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']], ['literal', FONT]], 'text-size': ['coalesce', ['get', 'labelSize'], 16],
+        'text-anchor': ['case', isVal, 'bottom', ['coalesce', ['get', 'labelAnchor'], 'top']],
+        'text-offset': ['case', isVal, ['literal', [0, -0.7]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12,
+        'icon-image': ['case', isVal, 'ns-chip', ''], 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 6, 2, 6], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
         paint: { 'text-color': ['coalesce', ['get', 'labelColor'], '#FFFFFF'], 'text-halo-color': 'rgba(8,12,18,0.9)', 'text-halo-width': 1.6 } });
       // top of the stack
       ['ns-fill', 'ns-line-solid', 'ns-line-dashed', 'ns-line-dotted', 'ns-pts', 'ns-labels'].forEach(id => m.moveLayer(id));
@@ -274,6 +327,12 @@
     const cfg = state.layers[p.id]; if (p.mode === 'none') return { state: 'unavailable', text: 'Not configured' };
     if (!cfg || !cfg.on) return { state: 'off', text: 'Off' };
     if (p.mode === 'raster') return { state: 'ok', text: 'Live tiles · current at render time' };
+    if (p.mode === 'image') {
+      const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: 'Loading model data…' };
+      if (live.state === 'error') return { state: 'error', text: 'Error: ' + live.error };
+      const snap = state.layerData[p.id]; if (!snap || !snap.data) return { state: 'idle', text: 'No data fetched yet' };
+      return { state: p.staleAfter && Date.now() - snap.fetchedAt > p.staleAfter ? 'stale' : 'ok', text: p.describe(snap.data) + ' · fetched ' + new Date(snap.fetchedAt).toLocaleTimeString() };
+    }
     const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: 'Loading…' };
     if (live.state === 'error') return { state: 'error', text: 'Error: ' + live.error };
     const snap = state.layerData[p.id]; if (!snap) return { state: 'idle', text: 'No data fetched yet' };

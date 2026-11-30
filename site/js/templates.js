@@ -11,6 +11,7 @@
     const add = o => { o.id = NS.uid('o'); objs.push(o); return o; };
     c.add = add;
     c.text = (t, x, y, w, o) => { o = o || {}; return add(new fabric.Textbox(t, { left: x, top: y, width: w, fontFamily: o.family || brand.fonts.display, fontSize: o.size || 40, fontWeight: o.weight || 700, fill: o.fill || c.ink, textAlign: o.align || 'left', lineHeight: o.lh || 1.05, charSpacing: o.cs || 0, opacity: o.opacity == null ? 1 : o.opacity, name: o.name || 'Text', fieldKey: o.key, fieldFmt: o.fmt, fieldTpl: o.tpl, showIf: o.showIf, colorRole: o.role, sample: o.sample, textBackgroundColor: o.bg || '' })); };
+    c.shadowText = (t, x, y, w, o) => { const tb = c.text(t, x, y, w, o); tb.set('shadow', new fabric.Shadow({ color: 'rgba(0,0,0,0.85)', blur: 8 * c.s, offsetX: 0, offsetY: 2 * c.s })); return tb; };
     c.rect = (x, y, w, h, o) => { o = o || {}; return add(new fabric.Rect({ left: x, top: y, width: w, height: h, fill: o.fill || c.navy, opacity: o.opacity == null ? 1 : o.opacity, rx: o.r || 0, ry: o.r || 0, stroke: o.stroke || null, strokeWidth: o.sw || 0, name: o.name || 'Shape', colorRole: o.role, showIf: o.showIf })); };
     c.grad = (x, y, w, h, c1, c2, o) => { const r = new fabric.Rect({ left: x, top: y, width: w, height: h, name: (o && o.name) || 'Gradient' }); r.set('fill', new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: 0, y1: 0, x2: (o && o.horizontal) ? w : 0, y2: (o && o.horizontal) ? 0 : h }, colorStops: [{ offset: 0, color: c1 }, { offset: 1, color: c2 }] })); return add(r); };
     c.sample = (x, y) => { const k = Math.max(c.s, 0.85); const g = c.text('SAMPLE CONTENT — REPLACE BEFORE USE', x == null ? 24 * c.s : x, y == null ? H - 54 * c.s : y, 640 * k, { size: 22 * k, weight: 700, fill: c.navy, bg: c.warn, family: brand.fonts.body, name: 'Sample warning', sample: true, cs: 20 }); return g; };
@@ -69,6 +70,47 @@
       const defs = [F.title, F.subtitle, F.forecastTime, F.validTime, F.source, F.attribution]; if (cfg.legend) defs.push(F.legend);
       defs.push(F.accent, F.tempUnit, F.windUnit); if (cfg.defs) defs.push(...cfg.defs); if (cfg.fields) Object.assign(fields, cfg.fields);
       return finish(c, { canvas: { w: 1920, h: 1080, bg: { transparent: false, color: c.land }, titleBar: 140 }, fields, fieldDefs: defs });
+    };
+  }
+  /* Regional map (zoomed-in, county detail), NWTT look: full-bleed map on the slate "regional" basemap with navy county lines over the fills;
+     top-left title slab (accent stripe, small kicker line, title) with the subtitle in a strip attached below it; the alert/outlook legend
+     and model color bar bottom-right (drawn by the map frame, accent header bar); bottom-left an "as of" / credit strip, and for model
+     frames a valid-time chip above it. */
+  function regionalGraphic(cfg) {
+    return (brand) => {
+      const c = ctx(brand, 1920, 1080), S = c.s, H = 1080 * S, title = String(cfg.title || 'ALERT').toUpperCase(), kicker = String(cfg.kicker || 'NWS ALERT').toUpperCase();
+      const m = c.map(0, 0, 1920, 1080, { view: cfg.view, style: cfg.style || 'regional', projection: cfg.projection || 'mercator', layers: ['us-counties'].concat(cfg.layers || []), padTop: 260, padBottom: 40 });
+      Object.assign(m.mapState.layers['us-counties'], { color: '#0C1119', lineOpacity: 0.75, lineWidth: 1 });
+      m.mapState.legendAccent = c.acc;
+      // county lines above every data layer
+      const lo = m.mapState.layerOrder; lo.splice(lo.indexOf('us-counties'), 1); lo.push('us-counties');
+      // title slab sized to the longer of kicker / title; subtitle strip sized to the subtitle (both editable afterwards)
+      const mc = document.createElement('canvas').getContext('2d'), meas = (f, t) => { mc.font = f; return mc.measureText(t).width; };
+      const logoId = brand.logos && brand.logos.primary, tx = (logoId ? 176 : 62) * S;
+      const bw = Math.min(1400 * S, tx + Math.max(meas('800 ' + 74 * S + 'px "' + brand.fonts.display + '"', title) * 1.08, meas('700 ' + 24 * S + 'px "' + brand.fonts.body + '"', kicker) * 1.3) + 40 * S);
+      c.rect(32 * S, 28 * S, bw, 132 * S, { fill: c.navy, opacity: 0.92, name: 'Title slab' });
+      c.rect(32 * S, 28 * S, 10 * S, 132 * S, { fill: c.acc, role: 'accent', name: 'Title accent stripe' });
+      if (logoId) c.logo(58 * S, 44 * S, 100 * S);
+      c.text(kicker, tx, 40 * S, bw - tx, { size: 24 * S, weight: 700, fill: c.acc, role: 'accent', key: 'kicker', fmt: 'upper', name: 'Kicker', cs: 160, family: brand.fonts.body });
+      c.text(title, tx, 70 * S, bw - tx, { size: 74 * S, weight: 800, fill: '#FFFFFF', key: 'title', fmt: 'upper', name: 'Title', cs: 10 });
+      const sub = cfg.subtitle || '', sw = Math.min(1500 * S, Math.max(bw, meas('600 ' + 30 * S + 'px "' + brand.fonts.body + '"', sub) + 70 * S));
+      c.rect(32 * S, 160 * S, sw, 56 * S, { fill: c.navy, opacity: 0.72, name: 'Subtitle strip' });
+      c.text('', 62 * S, 172 * S, sw - 50 * S, { size: 30 * S, weight: 600, fill: c.ink, key: 'subtitle', name: 'Subtitle', family: brand.fonts.body });
+      // bottom-left: as-of / credit strip
+      c.rect(32 * S, H - 96 * S, 760 * S, 66 * S, { fill: c.navy, opacity: 0.8, name: 'Source strip' });
+      c.text('', 48 * S, H - 88 * S, 730 * S, { size: 20 * S, weight: 700, fill: '#FFFFFF', key: 'validTime', fmt: 'datetime', tpl: cfg.asOfTpl || 'DATA AS OF {v}', name: 'As-of time', family: brand.fonts.body, cs: 40 });
+      c.text('', 48 * S, H - 62 * S, 730 * S, { size: 18 * S, weight: 600, fill: c.muted, key: 'source', fmt: 'upper', name: 'Credit / source', family: brand.fonts.body, showIf: 'attribution', cs: 40 });
+      if (cfg.modelTime) {   // model frames: valid-time chip; the as-of line becomes the run line (both kept in sync with the model layer, see NS.syncModelFields)
+        c.objs.filter(o => o.fieldKey === 'validTime').forEach(o => { o.set({ fieldKey: 'runLine', fieldFmt: 'upper', fieldTpl: '{v}', name: 'Model run' }); });
+        c.rect(32 * S, H - 196 * S, 470 * S, 88 * S, { fill: c.navy, opacity: 0.92, name: 'Valid time chip' });
+        c.rect(32 * S, H - 196 * S, 10 * S, 88 * S, { fill: c.acc, role: 'accent', name: 'Valid time accent' });
+        c.text('', 62 * S, H - 186 * S, 430 * S, { size: 62 * S, weight: 800, fill: '#FFFFFF', key: 'validTime', fmt: 'daytime', name: 'Valid time (model)' });
+      }
+      if (cfg.sample !== false) c.sample(32 * S, 236 * S);
+      const fields = { kicker, title, subtitle: sub, validTime: isoNow(), forecastTime: isoNow(), source: cfg.source || [brand.orgName, brand.attribution].filter(Boolean).join(' · '), attribution: true, accent: c.acc, org: brand.orgName, alertType: cfg.alertType || title };
+      if (cfg.fields) Object.assign(fields, cfg.fields);
+      const defs = [{ key: 'kicker', label: 'Kicker (small line above the title)', type: 'text' }, F.title, F.subtitle, Object.assign({}, F.validTime, { label: cfg.modelTime ? 'Valid time (from the model layer)' : 'Data as of' }), ...(cfg.modelTime ? [{ key: 'runLine', label: 'Model run line', type: 'text' }] : []), Object.assign({}, F.source, { label: 'Credit / source line' }), F.attribution, F.accent, F.windUnit, F.tempUnit];
+      return finish(c, { canvas: { w: 1920, h: 1080, bg: { transparent: false, color: '#4B5668' }, titleBar: 230 }, fields, fieldDefs: defs });
     };
   }
   const stormPanel = c => {
@@ -345,23 +387,55 @@
   def('nwtt-wildfire-facts', 'NWTT Wildfire Fact Panel', 'safety', 1920, 1080, 'Transparent side panel for wildfire coverage over a map: size, containment, location, evacuations, as-of time, source. Export: OBS overlay.', fireFacts(), ['transparent', 'nwtt', 'obs', 'wildfire']);
   def('nwtt-source', 'NWTT Source Attribution', 'broadcast', 1920, 1080, 'Transparent source line (and optional "as of" time) for the bottom-right corner. Export: OBS overlay.', sourceLine(), ['transparent', 'nwtt', 'obs', 'attribution']);
   def('nwtt-evac-list', 'NWTT Evacuation Orders and Warnings', 'safety', 1920, 1080, 'Full-screen list of evacuation zones and their status, with official as-of time and source. Export: OBS full-screen.', listGraphic({ title: 'EVACUATION ORDERS AND WARNINGS', sub: '[County, State] — from official sources', rows: 7, validTpl: 'AS OF {v}', blankTime: true, source: '[ISSUING AGENCY]', sample: false, firstRow: ['[ZONE / AREA NAME]', '[Boundaries as written in the official order]', '[ORDER / WARNING]'] }), ['list', 'nwtt', 'obs', 'evacuation']);
+  // Regional (zoomed-in, county detail) alert maps with the NWTT title slab. Live alert versions: NWS Alert Graphics → Look: Regional.
+  def('wx-regional-alert', 'Regional alert map', 'severe', 1920, 1080, 'Zoomed-in county map on the slate regional basemap with the title slab, subtitle strip, legend and as-of line. For live alerts use NWS Alert Graphics with Look: Regional.', regionalGraphic({ title: 'WIND ADVISORY', kicker: 'NWS ALERT', subtitle: 'Sunday 9 AM - 6 PM · gusts up to 40-45 mph', view: 'Southeast', asOfTpl: 'NWS ALERTS AS OF {v}' }), ['map', 'severe', 'regional', 'county']);
+  def('wx-regional-outlook', 'Regional outlook map', 'weather', 1920, 1080, 'Regional map (title slab) with the SPC Day 1 categorical outlook under black county lines; switch to any outlook family in Map Studio.', regionalGraphic({ title: 'SEVERE WEATHER OUTLOOK', kicker: 'SPC OUTLOOK', subtitle: 'SPC Day 1 categorical outlook', view: 'Southeast', layers: ['spc-d1-overview'], asOfTpl: 'SPC OUTLOOK AS OF {v}', source: 'NOAA / NWS Storm Prediction Center' }), ['map', 'severe', 'regional', 'outlook']);
   def('gn-blank-map', 'Blank map graphic', 'general', 1920, 1080, 'A full-frame map with header bar; start here for custom map graphics.', mapGraphic({ title: 'MAP TITLE', subtitle: 'Subtitle', view: 'Lower 48', layers: [], sample: false }), ['map']);
 
   // Map graphic for a user-selected NWS alert filter (see alerts.js). `o` = {title, subtitle, accent, style, extent, projection, filter, color, data}.
   // Other live-selection views (hazards.js) reuse it with {layerId, layerCfg, category, templateId, source}.
   async function alertGraphic(brand, o) {
     await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);
-    const r = mapGraphic({ title: o.title, subtitle: o.subtitle, view: 'Lower 48', layers: [], style: o.style, accent: o.accent, sample: false, alertType: o.title, source: o.source || 'NOAA / National Weather Service', projection: o.projection, validTpl: o.asOf ? 'DATA AS OF {v}' : undefined, fields: o.asOf ? { validTime: localIso(o.asOf) } : undefined })(brand);
+    const regional = o.look === 'regional', asOf = o.asOf || (regional ? Date.now() : null);
+    const r = regional
+      ? regionalGraphic({ title: o.title, kicker: o.kicker || 'NWS ALERT', subtitle: o.subtitle, style: o.style, projection: o.projection, sample: false, alertType: o.title, asOfTpl: o.asOfTpl || 'NWS ALERTS AS OF {v}', source: o.source || ((brand.orgName ? brand.orgName + ' · ' : '') + 'NOAA / National Weather Service'), fields: { validTime: localIso(asOf) } })(brand)
+      : mapGraphic({ title: o.title, subtitle: o.subtitle, view: 'Lower 48', layers: [], style: o.style, accent: o.accent, sample: false, alertType: o.title, source: o.source || 'NOAA / National Weather Service', projection: o.projection, validTpl: o.asOf ? 'DATA AS OF {v}' : undefined, fields: o.asOf ? { validTime: localIso(o.asOf) } : undefined })(brand);
     const m = r.objects.find(x => x.type === 'MapFrame'), st = m.mapState, id = o.layerId || 'nws-custom'; st.projection = o.projection;
-    st.fit = { extent: o.extent, padding: { top: 150, bottom: 60, left: 40, right: 40 } }; st.extent = o.extent;
-    st.layers[id] = Object.assign({ on: true, opacity: 0.85 }, o.layerCfg || { filter: o.filter, color: o.color || null }); st.layerOrder.push(id); st.layerData[id] = { fetchedAt: Date.now(), data: o.data };
+    st.fit = { extent: o.extent, padding: regional ? { top: 230, bottom: 40, left: 30, right: 30 } : { top: 150, bottom: 60, left: 40, right: 40 } }; st.extent = o.extent;
+    st.layers[id] = Object.assign({ on: true, opacity: 0.85 }, o.layerCfg || { filter: o.filter, color: o.color || null }, regional ? { solid: true } : {});
+    st.layerOrder.splice(regional ? st.layerOrder.length - 1 : st.layerOrder.length, 0, id);   // regional: under the county lines
+    st.layerData[id] = { fetchedAt: Date.now(), data: o.data };
     const p = NS.blankProject(r.canvas.w, r.canvas.h, o.title, o.category || 'severe');
     Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: r.fields || {}, fieldDefs: r.fieldDefs || [], templateId: o.templateId || 'nws-alert' });
     return p;
   }
 
+  /* Regional model graphic (HRRR/GFS field from AWS), NWTT regional look: title slab (model as kicker), subtitle strip, color bar, valid-time chip, run + credit strip.
+     `o` = {title, subtitle, layerId, layerCfg, data (snapshot from the provider), extent, style, projection}. */
+  async function modelGraphic(brand, o) {
+    await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);
+    const meta = o.data.meta, M = NS.Models.MODELS[meta.model];
+    const r = regionalGraphic({ title: o.title, kicker: M.name + ' forecast', subtitle: o.subtitle, style: o.style, projection: o.projection, sample: false, alertType: o.title, modelTime: true,
+      source: [brand.orgName, M.name + ' via NOAA Open Data on AWS'].filter(Boolean).join(' · '),
+      fields: { validTime: localIso(meta.valid), runLine: NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0'), modelSync: true } })(brand);
+    const m = r.objects.find(x => x.type === 'MapFrame'), st = m.mapState;
+    st.projection = o.projection || 'mercator'; st.fit = { extent: o.extent, padding: { top: 230, bottom: 40, left: 30, right: 30 } }; st.extent = o.extent;
+    st.layers[o.layerId] = Object.assign({ on: true, opacity: 0.85 }, o.layerCfg); st.layerOrder.unshift(o.layerId); st.layerData[o.layerId] = { fetchedAt: Date.now(), data: o.data };
+    const p = NS.blankProject(r.canvas.w, r.canvas.h, o.title, 'weather');
+    Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: r.fields || {}, fieldDefs: r.fieldDefs || [], templateId: 'model-graphic' });
+    return p;
+  }
+  /* After Map Studio: if the graphic tracks a model layer, rewrite its valid-time and run fields from that layer. Returns true if changed. */
+  NS.syncModelFields = function (project, state) {
+    const f = project.fields; if (!f || !f.modelSync) return false;
+    const id = (state.layerOrder || []).find(k => state.layers[k] && state.layers[k].on && state.layerData[k] && state.layerData[k].data && state.layerData[k].data.meta); if (!id) return false;
+    const meta = state.layerData[id].data.meta;
+    f.validTime = localIso(meta.valid); f.runLine = NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0');
+    return true;
+  };
+
   NS.Templates = {
-    alertGraphic,
+    alertGraphic, modelGraphic,
     list: T,
     async instantiate(t, brand) {
       await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);
