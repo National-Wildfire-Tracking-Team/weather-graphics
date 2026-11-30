@@ -9,6 +9,20 @@ await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await
 await page.click('#editMapBtn'); await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(3000);
 await page.evaluate(() => { const i = document.getElementById('lyrFilter'); if (i) { i.value = 'hrrr temp'; i.dispatchEvent(new Event('input')); } });
 await page.waitForSelector('#loopPlay-model-hrrr-temp:not([disabled])', { timeout: 30000 });
+// Smooth loading: watch every animation frame while stepping to the next hour; the field must never vanish.
+await page.waitForFunction(() => { const sc = NS.MapStudio.current.scene; return sc._imgShown && sc._imgShown['model-hrrr-temp'] != null && sc._imgShown['model-hrrr-temp'] === sc._imgGen['model-hrrr-temp']; }, null, { timeout: 60000 });
+await ev(() => { const m = NS.MapStudio.current.map, rec = window.__vis = []; let on = true; window.__stopVis = () => { on = false; };
+  const tick = () => { if (!on) return; const ls = (m.getStyle().layers || []).filter(l => /^ns-ov-model-hrrr-temp-img-/.test(l.id)); rec.push({ n: ls.length, shown: ls.filter(l => m.getPaintProperty(l.id, 'raster-opacity') > 0).length, gens: [...new Set(ls.map(l => /-g(\d+)-/.exec(l.id)[1]))].join('|') }); requestAnimationFrame(tick); }; tick(); });
+const f0 = await ev(() => NS.MapStudio.current.state.layerData['model-hrrr-temp'].data.meta.fhr);
+await page.click('button[aria-label="Next forecast hour"]');
+await page.waitForFunction(f => { const d = NS.MapStudio.current.state.layerData['model-hrrr-temp']; return d && d.data.meta.fhr === f + 1; }, f0, { timeout: 90000 });
+await page.waitForFunction(() => { const sc = NS.MapStudio.current.scene, g = sc._imgGen['model-hrrr-temp']; return sc._imgShown['model-hrrr-temp'] === g && !(sc.map.getStyle().layers || []).some(l => l.id.startsWith('ns-ov-model-hrrr-temp-img-') && !l.id.includes('-g' + g + '-')); }, null, { timeout: 60000 });
+await page.waitForTimeout(300);
+const vis = await ev(() => { window.__stopVis(); return window.__vis; });
+const gens = [...new Set(vis.map(v => v.gens))];
+console.log('    frames watched:', vis.length, '· generations seen:', gens.join(' → '), '· min patches visible:', Math.min(...vis.map(v => v.shown)));
+check('stepping an hour: the field stays on screen the whole time (no blank frame)', vis.length > 20 && vis.every(v => v.shown > 0), vis.filter(v => !v.shown).length + ' blank frames');
+check('new hour fades in as one image (old and new overlap, then only the new one remains)', gens.some(g => g.includes('|')) && !vis[vis.length - 1].gens.includes('|'), gens);
 check('Play button next to the hour picker', /Play/.test(await page.locator('#loopPlay-model-hrrr-temp').innerText()));
 await page.selectOption('[data-loop-speed=model-hrrr-temp]', '350');
 await page.click('#loopPlay-model-hrrr-temp');

@@ -216,7 +216,7 @@
         const cfg = s.layers[p.id], on = !!(cfg && cfg.on), op = cfg && cfg.opacity != null ? cfg.opacity : 0.85, sid = 'ns-ov-' + p.id;
         const ids = [sid + '-fill', sid + '-case', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
         if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
-          if (p.mode === 'image') { ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-')).forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); if (this._imgKey) delete this._imgKey[p.id]; }
+          if (p.mode === 'image') { this.dropImages(sid); if (this._imgKey) delete this._imgKey[p.id]; }
           return; }
         if (p.mode === 'raster') {
           if (!m.getSource(sid)) m.addSource(sid, { type: 'raster', tiles: p.tiles, tileSize: p.tileSize || 256, maxzoom: p.maxzoom || 18, attribution: '' });
@@ -226,15 +226,35 @@
         }
         if (p.mode === 'image') {   // model fields: georeferenced image patches per snapshot (js/models.js)
           const d = s.layerData[p.id] && s.layerData[p.id].data, tiles = d && d.tiles || [], key = tiles.length + '|' + (tiles[0] ? tiles[0].image.length + tiles[0].image.slice(-40) : '');
-          const mine = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-'));
-          if (this._imgKey && this._imgKey[p.id] !== key) { mine.forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); }   // new snapshot: replace every patch
-          (this._imgKey = this._imgKey || {})[p.id] = key;
-          tiles.forEach((t, k) => {
-            const id = sid + '-' + k;
-            if (!m.getSource(id)) m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
-            if (!m.getLayer(sid + '-img-' + k)) m.addLayer({ id: sid + '-img-' + k, type: 'raster', source: id, paint: { 'raster-opacity': op, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
-            else m.setPaintProperty(sid + '-img-' + k, 'raster-opacity', op);
-          });
+          this._imgKey = this._imgKey || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {};
+          if (!tiles.length) { this.dropImages(sid); this._imgKey[p.id] = key; this._imgShown[p.id] = null; return; }
+          if (this._imgKey[p.id] === key && m.getLayer(sid + '-img-g' + this._imgGen[p.id] + '-0')) {   // same snapshot already on the map (or loading): opacity only
+            const g = this._imgShown[p.id]; if (g === this._imgGen[p.id]) tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) m.setPaintProperty(l, 'raster-opacity', op); });
+            return;
+          }
+          if (this._imgShown[p.id] != null && !m.getLayer(sid + '-img-g' + this._imgShown[p.id] + '-0')) this._imgShown[p.id] = null;   // style was replaced: nothing on screen
+          /* New snapshot (another hour, run or a refresh). Smooth swap: the hour on screen stays while the new patches load
+             hidden; when every patch has loaded they fade in together and the old ones are removed. Off-screen export renders
+             (non-interactive) add them directly, since the export waits for the map to finish loading anyway. */
+          this._imgKey[p.id] = key;
+          const g = (this._imgGen[p.id] || 0) + 1, prev = this._imgShown[p.id], smooth = this.opts.interactive !== false;
+          this._imgGen[p.id] = g;
+          this.dropImages(sid, x => x !== prev);   // a newer hour replaces any hour still loading
+          const ids = tiles.map((t, k) => { const id = sid + '-g' + g + '-' + k; m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
+            m.addLayer({ id: sid + '-img-g' + g + '-' + k, type: 'raster', source: id, paint: { 'raster-opacity': smooth ? 0 : op, 'raster-opacity-transition': { duration: smooth ? 220 : 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before); return id; });
+          if (!smooth) { this.dropImages(sid, x => x !== g); this._imgShown[p.id] = g; return; }
+          const show = () => {
+            if (this._imgGen[p.id] !== g || !this.map) return;   // superseded while loading
+            const o = this.state.layers[p.id] && this.state.layers[p.id].opacity != null ? this.state.layers[p.id].opacity : 0.85;
+            tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) m.setPaintProperty(l, 'raster-opacity', o); });
+            this._imgShown[p.id] = g;
+            setTimeout(() => { if (this.map && this._imgShown[p.id] === g) this.dropImages(sid, x => x !== g); }, 260);
+          };
+          // Image sources give no reliable "loaded" event, so check every 60 ms (at most 10 s, then show whatever has loaded).
+          const t0 = Date.now(), iv = setInterval(() => {
+            if (this._imgGen[p.id] !== g || !this.map) { clearInterval(iv); return; }
+            if (ids.every(id => !m.getSource(id) || m.isSourceLoaded(id)) || Date.now() - t0 > 10000) { clearInterval(iv); show(); }
+          }, 60);
           return;
         }
         const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? NS.visibleData(s, p) : emptyFC());
@@ -257,6 +277,14 @@
         ['-fill', '-case', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
         all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, before));
       });
+    }
+    /* True once the newest snapshot of an image layer is on screen (Play waits for it before the next hour). */
+    imagesReady(id) { return !this._imgGen || this._imgGen[id] == null || this._imgShown[id] === this._imgGen[id]; }
+    /* Remove model image patches of a layer; with keepGen, only the generations it returns true for. */
+    dropImages(sid, keep) {
+      const m = this.map, st = m.getStyle() || {}, gen = id => { const x = /-g(\d+)-\d+$/.exec(id); return x ? +x[1] : null; };
+      (st.layers || []).filter(l => l.id.startsWith(sid + '-img-') && (!keep || keep(gen(l.id)))).forEach(l => m.removeLayer(l.id));
+      Object.keys(st.sources || {}).filter(id => id.startsWith(sid + '-') && /-(g\d+-)?\d+$/.test(id.slice(sid.length)) && (!keep || keep(gen(id)))).forEach(id => { if (m.getSource(id)) m.removeSource(id); });
     }
     installTropical(sid, op, before) {
       const m = this.map; if (m.getLayer(sid + '-fill')) return;
