@@ -227,7 +227,10 @@
           return;
         }
         if (p.mode === 'image') {   // model fields: georeferenced image patches per snapshot (js/models.js)
-          const d = s.layerData[p.id] && s.layerData[p.id].data, tiles = d && d.tiles || [], key = tiles.length + '|' + (tiles[0] ? tiles[0].image.length + tiles[0].image.slice(-40) : '');
+          const d0 = s.layerData[p.id] && s.layerData[p.id].data;
+          if (d0 && d0.frame && d0.raster && this.opts.interactive !== false) { this.showFrame(p, sid, d0, op, before); return; }   // AWS frame in an interactive map: instant swap
+          if (this._cv && this._cv[sid]) this.dropCanvas(sid);
+          const d = d0, tiles = d && d.tiles || [], key = tiles.length + '|' + (tiles[0] ? tiles[0].image.length + tiles[0].image.slice(-40) : '');
           this._imgKey = this._imgKey || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {};
           if (!tiles.length) { this.dropImages(sid); this._imgKey[p.id] = key; this._imgShown[p.id] = null; return; }
           if (this._imgKey[p.id] === key && m.getLayer(sid + '-img-g' + this._imgGen[p.id] + '-0')) {   // same snapshot already on the map (or loading): opacity only
@@ -251,18 +254,18 @@
             const o = this.state.layers[p.id] && this.state.layers[p.id].opacity != null ? this.state.layers[p.id].opacity : 0.85;
             /* Crossfade over D ms: the new hour fades in on top; the old one fades out over the second half, so opaque fields
                never dip and echoes in transparent fields (radar) dissolve instead of vanishing. Play sets fadeMs from its speed. */
-            const D = Math.max(150, this.fadeMs || 220), old = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-') && !l.id.includes('-img-g' + g + '-'));
+            const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220), old = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-') && !l.id.includes('-img-g' + g + '-'));
             tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) { m.setPaintProperty(l, 'raster-opacity-transition', { duration: D, delay: 0 }); m.setPaintProperty(l, 'raster-opacity', Math.min(1, o / 0.85)); } });
             old.forEach(l => { m.setPaintProperty(l.id, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(l.id, 'raster-opacity', 0); });
             this._imgShown[p.id] = g;
-            setTimeout(() => { if (this.map) this.dropImages(sid, x => x != null && x < g); }, D + 60);   // only older hours: never the next one still loading
+            if (!D) this.dropImages(sid, x => x != null && x < g); else setTimeout(() => { if (this.map) this.dropImages(sid, x => x != null && x < g); }, D + 60);   // only older hours: never the next one still loading; instant swap (fadeMs 0, scrubbing): at once
           };
-          // Image sources give no reliable "loaded" event, so check every 60 ms (at most 10 s, then show whatever has loaded).
+          // Image sources give no reliable "loaded" event, so check every 60 ms (16 ms when swapping instantly; at most 10 s, then show whatever has loaded).
           const t0 = Date.now(), iv = setInterval(() => {
             if (this._imgGen[p.id] !== g || !this.map) { clearInterval(iv); return; }
             if (ids.some(id => !m.getSource(id))) { clearInterval(iv); return; }   // removed meanwhile: never show an empty hour
             if (ids.every(id => m.isSourceLoaded(id)) || Date.now() - t0 > 10000) { clearInterval(iv); show(); }
-          }, 60);
+          }, this.fadeMs === 0 ? 16 : 60);
           return;
         }
         const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? NS.visibleData(s, p) : emptyFC());
@@ -302,7 +305,37 @@
     /* True once the newest snapshot of an image layer is on screen (Play waits for it before the next hour). */
     imagesReady(id) { return !this._imgGen || this._imgGen[id] == null || this._imgShown[id] === this._imgGen[id]; }
     /* Remove model image patches of a layer; with keepGen, only the generations it returns true for. */
+    /* Interactive maps show AWS frames on two canvas sources that take turns: a new frame's 8-bit values are written into the hidden
+       canvas (no image decoding, ~ms) and coloured on the GPU by raster-color, then it crossfades in (fadeMs; 0 = instant swap while
+       scrubbing). Saved projects and exports still use the image patches (data.tiles). */
+    showFrame(p, sid, d, op, before) {
+      const m = this.map, fr = d.frame, key = fr.W + 'x' + fr.H + '|' + d.coordinates.join(','), tgt = Math.min(1, op / 0.85);
+      this._cv = this._cv || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {}; this._imgKey = this._imgKey || {};
+      this.dropImages(sid, x => x != null);   // image patches of earlier hours
+      let c = this._cv[sid];
+      if (!c || c.key !== key || !m.getSource(sid + '-cv0')) {
+        this.dropCanvas(sid);
+        c = this._cv[sid] = { key, k: 0, frame: null, s: [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = fr.W; cv.height = fr.H; const x = cv.getContext('2d'), img = x.createImageData(fr.W, fr.H); for (let j = 3; j < img.data.length; j += 4) img.data[j] = 255; return { cv, x, img }; }) };
+        [0, 1].forEach(i => { m.addSource(sid + '-cv' + i, { type: 'canvas', canvas: c.s[i].cv, coordinates: d.coordinates, animate: false });
+          m.addLayer({ id: sid + '-img-cv' + i, type: 'raster', source: sid + '-cv' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } }, before); });
+      }
+      if (c.frame === fr) { m.setPaintProperty(sid + '-img-cv' + c.k, 'raster-opacity', tgt); return; }   // same frame: opacity only
+      const n = c.frame ? 1 - c.k : c.k, o = 1 - n, t = c.s[n], a = t.img.data, by = fr.bytes;
+      for (let i = 0, j = 0; i < by.length; i++, j += 4) a[j] = by[i];
+      t.x.putImageData(t.img, 0, 0);
+      const src = m.getSource(sid + '-cv' + n); src.play(); m.once('render', () => { try { if (this._cv[sid] === c) src.pause(); } catch (e) {} });
+      const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220), nl = sid + '-img-cv' + n, ol = sid + '-img-cv' + o;
+      if (c.frame) m.moveLayer(nl, m.getStyle().layers[m.getStyle().layers.findIndex(l => l.id === ol) + 1].id);   // new frame just above the old one
+      m.setPaintProperty(nl, 'raster-opacity-transition', { duration: c.frame ? D : 0, delay: 0 }); m.setPaintProperty(nl, 'raster-opacity', tgt);
+      if (c.frame) { m.setPaintProperty(ol, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(ol, 'raster-opacity', 0); }
+      c.k = n; c.frame = fr; const g = (this._imgGen[p.id] || 0) + 1; this._imgGen[p.id] = g; this._imgShown[p.id] = g; this._imgKey[p.id] = null;
+    }
+    dropCanvas(sid) {
+      const m = this.map; [0, 1].forEach(i => { if (m.getLayer(sid + '-img-cv' + i)) m.removeLayer(sid + '-img-cv' + i); if (m.getSource(sid + '-cv' + i)) m.removeSource(sid + '-cv' + i); });
+      if (this._cv) delete this._cv[sid];
+    }
     dropImages(sid, keep) {
+      if (!keep && this._cv && this._cv[sid]) this.dropCanvas(sid);
       const m = this.map, st = m.getStyle() || {}, gen = id => { const x = /-g(\d+)-\d+$/.exec(id); return x ? +x[1] : null; };
       (st.layers || []).filter(l => l.id.startsWith(sid + '-img-') && (!keep || keep(gen(l.id)))).forEach(l => m.removeLayer(l.id));
       Object.keys(st.sources || {}).filter(id => id.startsWith(sid + '-') && /-(g\d+-)?\d+$/.test(id.slice(sid.length)) && (!keep || keep(gen(id)))).forEach(id => { if (m.getSource(id)) m.removeSource(id); });
