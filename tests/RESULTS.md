@@ -50,3 +50,6 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 ## 2026-11-30: 2024/2025 burn scars
 - `burnscars` 11/11 (live NIFC): 1,002 (2025) and 1,133 (2024) perimeters of 100+ acres, 1,000-acre minimum re-fetches, legend per year, rendered West map checked visually.
 - Burn scars inside rainfall areas + brighter style: `burnscars` 19/19 (a SoCal rainfall box keeps exactly Palisades, Eaton, Hughes, Canyon, Kenneth, Hurst for 2025; Map Studio option; Today's Risks flash-flooding map), `todayrisks` 10/10, map 34, regional 12, mapexport 12.
+
+## 2026-11-30: model runs still being published
+- Fixes "HRRR 14Z forecast hour 2 is not on AWS yet": `modelruns` 8/8 (in-progress run simulated by intercepting F02+), `models` 21/21, `gif` 10/10 (live AWS).

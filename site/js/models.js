@@ -64,15 +64,37 @@
     finally { clearTimeout(t); }
   }
 
+  /* A run is published one forecast hour at a time (HRRR: about an hour from F00 to F18/F48; GFS: about 1.5 h to F384).
+     availableHours = the hours whose .idx exists, found by binary search (files appear in order). Cached for 3 minutes,
+     or for good once the run is complete. */
+  const availCache = {};
+  const hasHour = (M, run, k) => get(M.bucket + M.file(run, k) + '.idx', 'bytes=0-0', 20000).then(r => !!r);
+  async function availableHours(mid, run) {
+    const M = MODELS[mid], hrs = M.hours(run), key = mid + '|' + run, c = availCache[key];
+    if (c && (c.max === hrs[hrs.length - 1] || Date.now() - c.at < 3 * 60000)) return hrs.filter(k => k <= c.max);
+    let lo = -1, hi = hrs.length - 1;
+    if (await hasHour(M, run, hrs[hi])) lo = hi;
+    else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (await hasHour(M, run, hrs[m])) lo = m; else hi = m; }
+    const max = lo >= 0 ? hrs[lo] : -1; availCache[key] = { at: Date.now(), max };
+    return hrs.filter(k => k <= max);
+  }
+  const availableCached = (mid, run) => { const c = availCache[mid + '|' + run]; return c ? MODELS[mid].hours(run).filter(k => k <= c.max) : null; };
+
   const runCache = {};
-  /* Newest run (UTC ms) whose forecast-hour-1 inventory exists, checked newest first. */
+  /* "Latest" = the newest COMPLETE run (every forecast hour published), so any hour picked from it exists.
+     Newer runs still being published are kept in runCache[mid].partial and offered separately ("in progress"). */
   async function latestRun(mid) {
-    const M = MODELS[mid], c = runCache[mid]; if (c && Date.now() - c.at < 10 * 60000) return c.run;
-    const step = M.cycle * HOUR, start = Math.floor((Date.now() - M.lag) / step) * step;
-    for (let k = 0; k < M.back; k++) {
-      const run = start - k * step;
-      if (await get(M.bucket + M.file(run, 1) + '.idx', 'bytes=0-0', 20000)) { runCache[mid] = { run, at: Date.now() }; return run; }
+    const M = MODELS[mid], c = runCache[mid]; if (c && Date.now() - c.at < 5 * 60000) return c.run;
+    const step = M.cycle * HOUR, start = Math.floor((Date.now() - M.lag * 0.5) / step) * step, partial = [];
+    let firstAny = null;
+    for (let k = 0; k < M.back + 2; k++) {
+      const run = start - k * step, hrs = M.hours(run), av = await availableHours(mid, run);
+      if (!av.length) continue;
+      if (firstAny == null) firstAny = run;
+      if (av[av.length - 1] === hrs[hrs.length - 1]) { runCache[mid] = { run, at: Date.now(), partial }; return run; }
+      partial.push(run);
     }
+    if (firstAny != null) { runCache[mid] = { run: firstAny, at: Date.now(), partial: partial.filter(r => r !== firstAny) }; return firstAny; }   // nothing complete: newest with any hour
     throw new Error('No recent ' + M.name + ' run found on AWS Open Data.');
   }
 
@@ -83,7 +105,11 @@
     if (F.noF0 && fhr === 0) throw new Error(F.name + ' starts at forecast hour 1.');
     const key = [mid, fid, run, fhr].join('|'); if (fieldCache.has(key)) return fieldCache.get(key);
     const url = M.bucket + M.file(run, fhr), idxR = await get(url + '.idx');
-    if (!idxR) throw new Error(M.name + ' ' + hh(run) + 'Z forecast hour ' + fhr + ' is not on AWS yet (or no longer kept).');
+    if (!idxR) {
+      delete availCache[mid + '|' + run]; const av = await availableHours(mid, run).catch(() => []);
+      if (!av.length) throw new Error(M.name + ' ' + hh(run) + 'Z is not on AWS yet (or no longer kept). Pick another run.');
+      throw new Error(M.name + ' ' + hh(run) + 'Z is still being published: F' + pad(av[0], 2) + '–F' + pad(av[av.length - 1], 2) + ' are out so far, F' + pad(fhr, 2) + ' is not yet. Pick F' + pad(av[av.length - 1], 2) + ' or earlier, or the "Latest" run (all hours out).');
+    }
     const lines = (await idxR.text()).trim().split('\n'), k = lines.findIndex(l => F.idx.test(l));
     if (k < 0) throw new Error(F.name + ' is not in the ' + M.name + ' F' + pad(fhr, 2) + ' file.');
     const a = +lines[k].split(':')[1], b = k + 1 < lines.length ? +lines[k + 1].split(':')[1] - 1 : '';
@@ -143,13 +169,31 @@
       colorbar: () => ({ title: F.title, scale: SCALES[F.scale], scaleId: F.scale }),
       describe: d => d && d.meta ? fmtRun(M.id, d.meta.run) + ' · F' + pad(d.meta.fhr, 2) + ' · valid ' + fmtValid(d.meta.valid) : '',
       async fetch(cfg) {
-        cfg = cfg || {}; const run = cfg.run && cfg.run !== 'latest' ? +cfg.run : await latestRun(M.id), fhr = cfg.fhr == null ? 1 : +cfg.fhr;
+        cfg = cfg || {}; const fhr = cfg.fhr == null ? 1 : +cfg.fhr;
+        let run = cfg.run && cfg.run !== 'latest' ? +cfg.run : await latestRun(M.id);
+        if (!cfg.run || cfg.run === 'latest') {   // "Latest": if that hour is not out (e.g. a 48-hour hour on an 18-hour run), use the newest run that has it
+          for (const r of NS.Models.runs(M.id, run)) { if ((await availableHours(M.id, r)).includes(fhr)) { run = r; break; } }
+        }
         const fld = await loadField(M.id, fid, run, fhr), img = render(fld);
         return Object.assign(img, { meta: fld.meta });
       }
     });
   }));
 
-  NS.Models = { latestRunCached: mid => runCache[mid] && runCache[mid].run, MODELS, FIELDS, SCALES, latestRun, loadField, value, render, lut, fmtRun, fmtValid,
+  NS.Models = { latestRunCached: mid => runCache[mid] && runCache[mid].run, partialRuns: mid => (runCache[mid] && runCache[mid].partial) || [], availableHours, availableCached,
+    /* Hour <option>s for a run: hours not published yet are disabled and marked. */
+    hourOptions(h, mid, run, selected, F) {
+      const av = availableCached(mid, run);
+      return MODELS[mid].hours(run).filter(k => !(F && F.noF0 && k === 0)).map(k => { const out = av && !av.includes(k); return h('option', { value: k, selected: k === selected, disabled: out }, 'F' + pad(k, 2) + ' · ' + fmtValid(run + k * HOUR) + (out ? ' · not out yet' : '')); });
+    },
+    /* Run <option>s: newer in-progress runs first, then "Latest" (newest complete run), then older runs. */
+    runOptions(h, mid, selected) {
+      const lr = runCache[mid] && runCache[mid].run; if (lr == null) return [h('option', { value: 'latest' }, 'Latest (looking it up…)')];
+      const lab = r => fmtRun(mid, r) + ', ' + new Date(r).toISOString().slice(0, 10);
+      const part = (runCache[mid].partial || []).map(r => { const av = availableCached(mid, r) || []; return h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r) + ' · in progress' + (av.length ? ' (F00–F' + pad(av[av.length - 1], 2) + ' out)' : '')); });
+      return part.concat(h('option', { value: 'latest', selected: !selected || selected === 'latest' }, 'Latest complete (' + lab(lr) + ')'),
+        NS.Models.runs(mid, lr).slice(1).map(r => h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r))));
+    },
+    MODELS, FIELDS, SCALES, latestRun, loadField, value, render, lut, fmtRun, fmtValid,
     runs(mid, latest) { const M = MODELS[mid]; return Array.from({ length: M.back }, (_, k) => latest - k * M.cycle * HOUR); } };
 })();
