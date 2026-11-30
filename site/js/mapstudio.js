@@ -22,10 +22,11 @@
       const root = h('div', { id: 'mapStudio', role: 'dialog', 'aria-label': 'Map Studio' });
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
       const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud);
+      const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
-      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, stage, right));
+      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline), right));
       document.body.append(root);
 
       function fit() { const s = Math.min((stage.clientWidth - 24) / FW, (stage.clientHeight - 24) / FH); scaler.style.width = FW * s + 'px'; scaler.style.height = FH * s + 'px'; frame.style.transform = 'scale(' + s + ')'; frame.dataset.s = s; if (scene && scene.map) scene.map.resize(); }
@@ -208,6 +209,7 @@
         dl.append(none); apply();
         left.append(dl);
         left.append(importExportSec(), savedViewsSec());
+        renderTimeline();
       }
       function layerRow(p) {
         const cfg = state.layers[p.id] || {}, st = NS.statusFor(state, p), tagCls = { ok: 'ok', error: 'err', stale: 'warn', loading: '', unavailable: '', idle: '', empty: 'warn', off: '' }[st.state];
@@ -230,74 +232,162 @@
         if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
       }
-      /* Play loop for a model layer: the WHOLE run, first published hour to last (every 1/3/6 h), read once and kept in memory,
-         then the map cycles through it, starting at the hour shown. Pausing leaves the map on the hour shown, as if it had been picked. */
-      const loops = {};
+      /* ---------- model timeline: a Pivotal Weather style bar under the map ----------
+         For the model layer shown (HRRR/GFS): ⏮ ◀ ⏵ ▶ ⏭, then a strip with one cell per forecast step of the run. Click or drag
+         across it to scrub (shaded = loaded, hatched = not published yet), arrow keys step. Play loops the whole run, first published
+         step to last; Pause (or grabbing the strip) leaves the map on the step shown, as if it had been picked. Frames read once are
+         kept for the run, so going back over them is instant. The bar is outside the frame, so it is never in an export. */
+      const loops = {}, frameCache = {}, tlTarget = {}, tlShown = {};
+      let tlId = null, scrub = null;
       function stopLoop(id, keep) {
         const L = loops[id]; if (!L) return; clearTimeout(L.timer); L.stopped = true; delete loops[id]; if (scene) scene.fadeMs = 220;
-        if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p && feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === id)) labelCities(p, true); }
+        if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p) settle(p); } else renderTimeline();
       }
-      /* Loop step in hours; 0.25 = every 15 minutes (HRRR sub-hourly output for gusts, radar, temperature: real model frames). */
+      /* Step in hours; 0.25 = every 15 minutes (HRRR sub-hourly output for gusts, radar, temperature: real model frames). */
       const loopEvery = p => { const q = NS.Models.subhOk(p.model, p.field), v = +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : q ? 0.25 : 1)); return v < 1 && !q ? 1 : v; };
       const stepOf = k => ({ fhr: Math.floor(k + 1e-6), min: Math.round((k - Math.floor(k + 1e-6)) * 60) });
-      async function playLoop(p, cfg, meta, hours) {
+      const curStep = cfg => (cfg.fhr == null ? 1 : +cfg.fhr) + (+cfg.min || 0) / 60;
+      const modelLayers = () => NS.Providers.filter(p => p.mode === 'image' && p.model && state.layers[p.id] && state.layers[p.id].on);
+      const metaOf = p => { const d = state.layerData[p.id]; return d && d.data && d.data.meta; };
+      /* The run's steps at the chosen step size; pub = published on NOAA's bucket (unknown = assumed published). */
+      function tlSteps(p, run) {
+        const M = NS.Models.MODELS[p.model], F = NS.Models.FIELDS[p.field], every = loopEvery(p), av = NS.Models.availableCached(p.model, run);
+        const all = M.hours(run).filter(k => !(F.noF0 && k === 0));
+        let ks = all.filter((k, i) => i === all.length - 1 || (k - all[0]) % Math.max(1, every) === 0);
+        if (every < 1) ks = all.flatMap((k, i) => i < all.length - 1 && all[i + 1] === k + 1 ? [k, k + 0.25, k + 0.5, k + 0.75] : [k]);   // + the 15, 30, 45 minute steps
+        return ks.map(k => ({ k, pub: !av || av.includes(Math.ceil(k - 1e-6)) }));
+      }
+      function cacheFor(p, run) { const mode = loopEvery(p) < 1 ? 'q' : 'h', c = frameCache[p.id]; return c && c.run === run && c.mode === mode ? c : (frameCache[p.id] = { run, mode, frames: new Map(), pending: new Map() }); }
+      function fetchStep(p, C, k) {
+        if (C.frames.has(k)) return Promise.resolve(C.frames.get(k));
+        if (!C.pending.has(k)) C.pending.set(k, p.fetch(Object.assign({ run: C.run, noAws: C.mode === 'q' }, stepOf(k))).then(d => { C.frames.set(k, d); return d; }).finally(() => C.pending.delete(k)));
+        return C.pending.get(k);
+      }
+      function showFrame(p, k, data) {
+        const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
+        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); updateTimeline(p);
+      }
+      /* After a step is picked (not while dragging or playing): value labels follow it, the left panel shows it. */
+      function settle(p) {
+        if (scrub || loops[p.id]) return; renderLeft();
+        if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) labelCities(p, true);
+      }
+      async function goTo(p, k) {
+        const meta = metaOf(p); if (!meta || tlTarget[p.id] === k && tlShown[p.id] === k) return;
+        const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; changed = true; tlTarget[p.id] = k;
+        const C = cacheFor(p, meta.run); updateTimeline(p);
+        let data = C.frames.get(k);
+        if (!data) {
+          if (scrub) { await new Promise(r => setTimeout(r, 120)); if (tlTarget[p.id] !== k) return; }   // dragging fast: only load where it stops
+          try { data = await fetchStep(p, C, k); } catch (e) { if (tlTarget[p.id] === k) { toast(NS.Models.stepLabel(st.fhr, st.min) + ': ' + e.message, 'err', 6000); tlTarget[p.id] = tlShown[p.id]; updateTimeline(p); } return; }
+        }
+        if (tlTarget[p.id] !== k || loops[p.id]) return;
+        showFrame(p, k, data); if (!scrub) settle(p);
+      }
+      async function playLoop(p) {
         if (loops[p.id]) { stopLoop(p.id, true); return; }
-        try { const F = NS.Models.FIELDS[p.field]; hours = (await NS.Models.availableHours(p.model, meta.run)).filter(k => !(F.noF0 && k === 0)); } catch (e) {}   // published hours only
-        if (hours.length < 2) { toast('Only one hour of this run is published so far.', 'err'); return; }
-        const every = loopEvery(p); let list = hours.filter((k, i) => i === hours.length - 1 || (k - hours[0]) % Math.max(1, every) === 0);   // whole run, F00 (or F01) to the last published hour
-        if (every < 1) list = hours.flatMap((k, i) => i < hours.length - 1 && hours[i + 1] === k + 1 ? [k, k + 0.25, k + 0.5, k + 0.75] : [k]);   // + the 15, 30, 45 minute steps
-        const cur = +cfg.fhr + (+cfg.min || 0) / 60, start = Math.max(0, list.indexOf(cur));
-        const L = loops[p.id] = { frames: new Map(), list, i: start, speed: +(sessionStorage.getItem('nsgs.loopSpeed') || 700), stopped: false };
-        L.frames.set(cur, state.layerData[p.id].data); const frameMs = () => every < 1 ? L.speed / 3 : L.speed;   // 15-minute frames: same pace per hour, ~4x smoother
-        renderLeft();
+        const meta = metaOf(p), cfg = state.layers[p.id]; if (!meta) return;
+        try { await NS.Models.availableHours(p.model, meta.run); } catch (e) {}   // published steps only
+        const every = loopEvery(p), list = tlSteps(p, meta.run).filter(s => s.pub).map(s => s.k);
+        if (list.length < 2) { toast('Only one step of this run is published so far.', 'err'); return; }
+        const C = cacheFor(p, meta.run), cur = curStep(cfg), start = Math.max(0, list.indexOf(cur));
+        if (!C.frames.has(cur)) C.frames.set(cur, state.layerData[p.id].data);
+        const L = loops[p.id] = { list, i: start, speed: +(sessionStorage.getItem('nsgs.loopSpeed') || 700), stopped: false };
+        const frameMs = () => every < 1 ? L.speed / 3 : L.speed;   // 15-minute frames: same pace per hour, ~4x smoother
+        renderTimeline();
         const show = () => {
           if (L.stopped || !scene) return;
           scene.fadeMs = Math.min(900, Math.max(120, frameMs() * 0.75));   // each frame flows into the next over most of the frame time
-          if (scene.imagesReady && !scene.imagesReady(p.id)) { L.timer = setTimeout(show, 40); return; }   // previous hour still fading in: wait, never skip it
-          const ready = L.list.filter(k => L.frames.has(k));
-          if (ready.length > 1) {
-            L.i = (L.i + 1) % L.list.length; while (!L.frames.has(L.list[L.i])) L.i = (L.i + 1) % L.list.length;
-            const k = L.list[L.i], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; state.layerData[p.id] = { fetchedAt: Date.now(), data: L.frames.get(k) }; scene.installOverlays();
-            const lab = document.querySelector('[data-loop-label="' + p.id + '"]'); if (lab) lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (ready.length < L.list.length ? ' · loading ' + ready.length + '/' + L.list.length : '');
-            const hs = document.querySelector('[data-model-fhr="' + p.id + '"]'); if (hs) hs.value = String(st.fhr);
+          if (scene.imagesReady && !scene.imagesReady(p.id)) { L.timer = setTimeout(show, 40); return; }   // previous step still fading in: wait, never skip it
+          if (L.list.filter(k => C.frames.has(k)).length > 1) {
+            L.i = (L.i + 1) % L.list.length; while (!C.frames.has(L.list[L.i])) L.i = (L.i + 1) % L.list.length;
+            const k = L.list[L.i]; tlTarget[p.id] = k; showFrame(p, k, C.frames.get(k));
           }
-          L.timer = setTimeout(show, L.i === L.list.length - 1 ? L.speed * 2.5 : frameMs());   // hold on the last hour
+          L.timer = setTimeout(show, L.i === L.list.length - 1 ? L.speed * 2.5 : frameMs());   // hold on the last step
         };
         L.timer = setTimeout(show, L.speed);
-        for (const k of list.slice(start).concat(list.slice(0, start))) {   // load from the hour shown onward while already playing what is loaded
-          if (L.stopped) return; if (L.frames.has(k)) continue;
-          try { L.frames.set(k, await p.fetch(Object.assign({ run: meta.run, noAws: every < 1 }, stepOf(k)))); }
+        for (const k of list.slice(start).concat(list.slice(0, start))) {   // load from the step shown onward while already playing what is loaded
+          if (L.stopped) return; if (C.frames.has(k)) continue;
+          try { await fetchStep(p, C, k); updateTimeline(p); }
           catch (e) { L.list = L.list.filter(x => x !== k); if (!L.stopped) toast('Skipped ' + NS.Models.stepLabel(stepOf(k).fhr, stepOf(k).min) + ': ' + e.message, 'err', 5000); }
         }
       }
-      /* Model layers (HRRR/GFS on AWS): run + forecast hour, step buttons, play loop, and value labels at the cities shown on the map. */
+      function renderTimeline() {
+        if (scrub) return;
+        const ps = modelLayers(), was = timeline.hidden; timeline.innerHTML = ''; timeline.hidden = !ps.length;
+        if (was !== timeline.hidden) setTimeout(fit, 0);
+        if (!ps.length) return;
+        const p = ps.find(x => x.id === tlId) || ps[0]; tlId = p.id;
+        const cfg = state.layers[p.id], meta = metaOf(p), run = meta ? meta.run : null, L = loops[p.id];
+        if (run && !NS.Models.availableCached(p.model, run)) NS.Models.availableHours(p.model, run).then(() => renderTimeline()).catch(() => {});   // mark steps not published yet
+        const steps = run ? tlSteps(p, run) : [], n = steps.length;
+        const idxOf = k => { let j = -1; steps.forEach((s, i) => { if (s.k <= k + 1e-6) j = i; }); return Math.max(0, j); };
+        const pubNear = (i, d) => { for (let j = i; j >= 0 && j < n; j += d || -1) if (steps[j].pub) return j; for (let j = i; j >= 0 && j < n; j -= d || -1) if (steps[j].pub) return j; return -1; };
+        const go = (i, d) => { if (!n) return; const j = pubNear(Math.max(0, Math.min(n - 1, i)), d); if (j < 0) return; if (loops[p.id]) stopLoop(p.id, false); goTo(p, steps[j].k); };
+        const cur = () => idxOf(tlTarget[p.id] != null ? tlTarget[p.id] : curStep(cfg));
+        const btn = (txt, label, fn, extra) => h('button', Object.assign({ class: 'btn sm', 'aria-label': label, title: label, disabled: !meta || n < 2, onclick: fn }, extra || {}), txt);
+        const strip = h('div', { class: 'tl-strip', role: 'slider', tabindex: 0, 'aria-label': p.name + ' forecast step', 'aria-valuemin': 0, 'aria-valuemax': Math.max(0, n - 1), 'data-tl-strip': p.id },
+          steps.map(s => h('div', { class: 'tl-cell' + (s.pub ? '' : ' np') + (Math.abs(s.k - Math.round(s.k)) < 1e-6 ? ' hr' : ''), 'data-k': s.k, title: NS.Models.stepLabel(stepOf(s.k).fhr, stepOf(s.k).min) + ' · ' + NS.Models.fmtValid(run + s.k * 3600000) + (s.pub ? '' : ' · not published yet') })));
+        const at = e => { const r = strip.getBoundingClientRect(); return Math.floor((e.clientX - r.left) / r.width * n); };
+        strip.addEventListener('pointerdown', e => { if (!meta || !n) return; e.preventDefault(); strip.focus(); strip.setPointerCapture(e.pointerId); if (loops[p.id]) stopLoop(p.id, false); scrub = p.id; go(at(e)); });
+        strip.addEventListener('pointermove', e => { if (scrub === p.id) go(at(e)); });
+        const up = () => { if (scrub !== p.id) return; scrub = null; if (tlShown[p.id] === tlTarget[p.id]) settle(p); };
+        strip.addEventListener('pointerup', up); strip.addEventListener('pointercancel', up); strip.addEventListener('lostpointercapture', up);
+        strip.addEventListener('keydown', e => {
+          const k = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+          if (k) { e.preventDefault(); go(cur() + k, k); } else if (e.key === 'Home') { e.preventDefault(); go(0, 1); } else if (e.key === 'End') { e.preventDefault(); go(n - 1, -1); } else if (e.key === ' ') { e.preventDefault(); playLoop(p); }
+        });
+        // hour numbers under the strip, spaced so they never crowd
+        const whole = steps.filter(s => Math.abs(s.k - Math.round(s.k)) < 1e-6), span = whole.length ? whole[whole.length - 1].k - whole[0].k : 0;
+        const stride = [1, 2, 3, 6, 12, 24, 48].find(x => span / x <= 16) || 48;
+        const ticks = h('div', { class: 'tl-ticks', 'aria-hidden': 'true' }, steps.map((s, i) => Math.abs(s.k - Math.round(s.k)) < 1e-6 && Math.round(s.k) % stride === 0 ? h('span', { style: 'left:' + ((i + 0.5) / n * 100) + '%' }, String(Math.round(s.k)).padStart(2, '0')) : null));
+        timeline.append(
+          ps.length > 1 ? h('select', { 'aria-label': 'Timeline layer', 'data-tl-layer': '', onchange: e => { tlId = e.target.value; renderTimeline(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === p.id }, x.name)))
+            : h('span', { class: 'tl-name', title: p.name }, p.name),
+          h('span', { class: 'tl-run' }, run ? NS.Models.fmtRun(p.model, run) : 'Loading…'),
+          h('div', { class: 'tl-btns' },
+            btn('⏮', 'First forecast step', () => go(0, 1)),
+            btn('◀', 'Previous forecast hour', () => go(cur() - 1, -1)),
+            btn(L ? '⏸' : '⏵', L ? 'Pause on the step shown' : 'Play the whole model run as a loop', () => playLoop(p), { id: 'loopPlay-' + p.id, class: 'btn sm tl-play' + (L ? ' on' : ' primary') }),
+            btn('▶', 'Next forecast hour', () => go(cur() + 1, 1)),
+            btn('⏭', 'Last forecast step', () => go(n - 1, -1))),
+          h('div', { class: 'tl-wrap' }, strip, ticks),
+          h('span', { class: 'tl-label', 'data-loop-label': p.id, 'aria-live': 'polite' }),
+          h('select', { 'aria-label': 'Step', 'data-loop-every': p.id, title: 'Forecast steps on the timeline (and in the loop)', onchange: e => { sessionStorage.setItem('nsgs.loopEvery.' + p.model, e.target.value); if (loops[p.id]) stopLoop(p.id, false); renderTimeline(); } },
+            (NS.Models.subhOk(p.model, p.field) ? [[0.25, '15 min']] : []).concat([[1, '1 h'], [3, '3 h'], [6, '6 h']]).map(([v, l]) => h('option', { value: v, selected: v === loopEvery(p) }, l))),
+          h('select', { 'aria-label': 'Loop speed', 'data-loop-speed': p.id, title: 'Loop speed', onchange: e => { sessionStorage.setItem('nsgs.loopSpeed', e.target.value); if (loops[p.id]) loops[p.id].speed = +e.target.value; } },
+            [[1200, 'Slow'], [700, 'Normal'], [350, 'Fast']].map(([v, l]) => h('option', { value: v, selected: v === +(sessionStorage.getItem('nsgs.loopSpeed') || 700) }, l))));
+        timeline._steps = steps; updateTimeline(p);
+      }
+      /* Cheap refresh while playing / scrubbing: shading, the step shown, the label. */
+      function updateTimeline(p) {
+        if (tlId !== p.id || timeline.hidden) return;
+        const meta = metaOf(p), cfg = state.layers[p.id], C = meta && frameCache[p.id] && frameCache[p.id].run === meta.run ? frameCache[p.id] : null, L = loops[p.id];
+        const k = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] ? tlTarget[p.id] : curStep(cfg), steps = timeline._steps || [];
+        let ci = -1; steps.forEach((s, i) => { if (s.k <= k + 1e-6) ci = i; });
+        timeline.querySelectorAll('.tl-cell').forEach((c, i) => { c.classList.toggle('ld', !!C && C.frames.has(steps[i].k)); c.classList.toggle('cur', i === ci); });
+        const strip = timeline.querySelector('.tl-strip'); if (strip) { strip.setAttribute('aria-valuenow', Math.max(0, ci)); strip.setAttribute('aria-valuetext', NS.Models.stepLabel(stepOf(k).fhr, stepOf(k).min)); }
+        const lab = timeline.querySelector('.tl-label'); if (!lab || !meta) return;
+        const st = stepOf(k), loading = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] && !L, ready = L && C ? L.list.filter(x => C.frames.has(x)).length : 0;
+        lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (loading ? ' · loading…' : '') + (L && ready < L.list.length ? ' · loading ' + ready + '/' + L.list.length : '');
+      }
+      /* Model layers (HRRR/GFS on AWS): run picker and value labels here; forecast steps and Play are on the timeline under the map. */
       function modelControls(p, cfg) {
-        const M = NS.Models.MODELS[p.model], meta = state.layerData[p.id] && state.layerData[p.id].data && state.layerData[p.id].data.meta;
+        const meta = metaOf(p);
         const reload = async () => {
-          stopLoop(p.id); delete state.layerData[p.id]; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
-          // value labels from this layer must match the hour shown: redo them, or remove them if the new hour failed to load
+          stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
+          // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
           if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
             if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
           }
         };
-        const run = meta ? meta.run : null, fhr = cfg.fhr == null ? 1 : +cfg.fhr, F = NS.Models.FIELDS[p.field];
-        if (run && !NS.Models.availableCached(p.model, run)) NS.Models.availableHours(p.model, run).then(() => renderLeft()).catch(() => {});   // mark hours not published yet
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
-        const hours = run ? (NS.Models.availableCached(p.model, run) || M.hours(run)).filter(k => !(F.noF0 && k === 0)) : [];   // ◀ ▶ step through published hours only
-        const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) cfg.fhr = av[av.length - 1]; reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
-        const hrSel = h('select', { 'aria-label': p.name + ' forecast hour', 'data-model-fhr': p.id, onchange: e => { cfg.fhr = +e.target.value; cfg.min = 0; reload(); } },
-          run ? NS.Models.hourOptions(h, p.model, run, fhr, F) : [h('option', { value: fhr, selected: true }, 'F' + String(fhr).padStart(2, '0'))]);
-        const step = d => { const i = hours.indexOf(fhr) + d; if (i >= 0 && i < hours.length) { cfg.fhr = hours[i]; cfg.min = 0; reload(); } };
-        const L = loops[p.id];
+        const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
+        const onTl = tlId === p.id || !modelLayers().some(x => x.id === tlId);
         return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
-          h('button', { class: 'btn sm', title: 'Previous hour', 'aria-label': 'Previous forecast hour', disabled: !!L, onclick: () => step(-1) }, '◀'), hrSel, h('button', { class: 'btn sm', title: 'Next hour', 'aria-label': 'Next forecast hour', disabled: !!L, onclick: () => step(1) }, '▶'),
-          h('button', { class: 'btn sm' + (L ? ' on' : ' primary'), id: 'loopPlay-' + p.id, disabled: !meta || hours.length < 2, title: L ? 'Pause on the hour shown' : 'Play the whole model run as a loop', onclick: () => playLoop(p, cfg, meta, hours) }, L ? '⏸ Pause' : '⏵ Play'),
-          h('select', { 'aria-label': 'Loop hours', 'data-loop-every': p.id, disabled: !!L, title: 'Which hours of the run the loop plays', onchange: e => { sessionStorage.setItem('nsgs.loopEvery.' + p.model, e.target.value); } },
-            (NS.Models.subhOk(p.model, p.field) ? [[0.25, 'every 15 min (smoothest)']] : []).concat([[1, 'every hour'], [3, 'every 3 h'], [6, 'every 6 h']]).map(([v, l]) => h('option', { value: v, selected: v === loopEvery(p) }, l))),
-          h('select', { 'aria-label': 'Loop speed', 'data-loop-speed': p.id, onchange: e => { sessionStorage.setItem('nsgs.loopSpeed', e.target.value); if (loops[p.id]) loops[p.id].speed = +e.target.value; } },
-            [[1200, 'Slow'], [700, 'Normal'], [350, 'Fast']].map(([v, l]) => h('option', { value: v, selected: v === +(sessionStorage.getItem('nsgs.loopSpeed') || 700) }, l))),
-          L ? h('span', { class: 'tag ok', 'data-loop-label': p.id }, 'Loading…') : null,
-          L ? h('div', { class: 'hint', style: 'flex-basis:100%' }, 'Playing the whole ' + NS.Models.fmtRun(p.model, meta.run) + ' run: F' + String(L.list[0]).padStart(2, '0') + '–F' + String(L.list[L.list.length - 1]).padStart(2, '0') + ', ' + L.list.length + ' frames (each hour loads once, then it loops). Pause stops on the hour shown; that is the hour the graphic uses. For an animated file, use Export → GIF.') : null,
+          meta ? h('span', { class: 'tag' }, NS.Models.stepLabel(+cfg.fhr, +cfg.min || 0)) : null,
+          onTl ? h('span', { class: 'hint', style: 'flex-basis:100%' }, 'Forecast hour and Play: timeline under the map.')
+            : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the timeline'),
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
       async function labelCities(p, quiet) {
