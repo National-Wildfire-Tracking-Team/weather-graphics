@@ -210,3 +210,10 @@ a.btn{color:var(--ink);text-decoration:none;display:inline-block}
 .livepic img{width:100%;height:100%;object-fit:contain;display:block}
 .livepic.small{width:260px}
 @media (prefers-reduced-motion:reduce){.live *{transition:none!important;animation:none!important}}
+
+/* Map Studio data layers: product family > product > day layers (WeatherWise-style outlook menu) */
+details.lgrp > summary { font-weight: 600; cursor: pointer; margin-top: 8px; color: var(--ink-muted); }
+details.lgrp[open] > summary { color: inherit; }
+details.lprod { margin: 2px 0 2px 12px; }
+details.lprod > summary { cursor: pointer; padding: 3px 0; font-weight: 500; }
+details.lprod > .lyr { margin-left: 4px; }

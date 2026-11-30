@@ -30,7 +30,31 @@
     'satellite-labels': { name: 'Satellite with labels', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
     outdoors: { name: 'Terrain (Outdoors)', url: 'mapbox://styles/mapbox/outdoors-v12', note: 'Hillshade and contour lines; 3D terrain optional.' },
     minimal: { name: 'Minimal / muted', url: 'mapbox://styles/mapbox/light-v11', hide: /(road|bridge|tunnel|poi|transit|label)/, note: 'Light basemap with roads and labels hidden by default.' },
+    regional: { name: 'Regional gray (county detail)', get url() { return REGIONAL; }, note: 'Mid-gray land, black state lines, bold white city labels: built for zoomed-in alert maps with the county-boundary layer drawn in black on top of the alert fills.' },
     custom: { name: 'Custom style URL', get url() { return ''; } }
+  };
+  /* Regional alert basemap (gray land, black state borders, white bold city labels), from Mapbox Streets v8 with the same token.
+     Layer IDs follow the repo contract (water, admin-1-boundary, state-label, city-label, city-dot) so toggles and overlay placement work. */
+  const REGIONAL = {
+    version: 8, name: 'Regional gray', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
+    sources: { composite: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } },
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#5C5F66' } },
+      { id: 'water', type: 'fill', source: 'composite', 'source-layer': 'water', paint: { 'fill-color': '#2E3238' } },
+      { id: 'waterway-river', type: 'line', source: 'composite', 'source-layer': 'waterway', minzoom: 7, filter: ['==', ['get', 'class'], 'river'],
+        paint: { 'line-color': '#1B1D21', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 2.5] } },
+      { id: 'admin-1-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 1], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.2, 7, 2.6, 10, 3.5] } },
+      { id: 'admin-0-boundary', type: 'line', source: 'composite', 'source-layer': 'admin', filter: ['all', ['==', ['get', 'admin_level'], 0], ['==', ['get', 'maritime'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]],
+        layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 7, 3] } },
+      { id: 'state-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label', maxzoom: 6, filter: ['==', ['get', 'class'], 'state'],
+        layout: { 'text-field': ['upcase', ['get', 'name_en']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': 15, 'text-letter-spacing': 0.15 },
+        paint: { 'text-color': '#D5D9DF', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.5 } },
+      { id: 'city-label', type: 'symbol', source: 'composite', 'source-layer': 'place_label',
+        filter: ['all', ['==', ['get', 'class'], 'settlement'], ['==', ['get', 'iso_3166_1'], 'US'], ['<=', ['get', 'symbolrank'], ['step', ['zoom'], 6, 5, 7, 6, 8, 7, 10, 8, 12]]],
+        layout: { 'text-field': ['get', 'name_en'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 14, 6, 19, 9, 23], 'text-padding': 28, 'symbol-sort-key': ['get', 'symbolrank'] },
+        paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(0,0,0,0.9)', 'text-halo-width': 1.6, 'text-halo-blur': 0.5 } }
+    ]
   };
 
   // Basemap layer groups: toggles match style layer IDs by pattern, so they work with any Mapbox-style basemap.
@@ -201,12 +225,14 @@
         const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? snap.data : emptyFC());
         if (!m.getSource(sid)) m.addSource(sid, { type: 'geojson', data }); else m.getSource(sid).setData(data);
         const col0 = (cfg && cfg.color) || (p.style && p.style.color) || '#F2453D', col = p.style && p.style.perFeatureColor ? ['coalesce', ['get', 'color'], col0] : col0;
-        const fillOp = p.style && p.style.solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity
+        const solid = (p.style && p.style.solid) || (cfg && cfg.solid);
+        const fillOp = solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
         else {
           if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
-          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': p.style.kind === 'line' ? 0.5 : p.style.solid ? 0.6 : 2, 'line-opacity': p.style.opacity != null ? p.style.opacity : op } }, before);
+          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || (p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
           if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', fillOp);
+          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); if (cfg.lineWidth) m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
         }
       });
       // layer order: later in layerOrder = higher

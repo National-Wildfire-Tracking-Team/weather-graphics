@@ -160,18 +160,28 @@
         const groups = {}; NS.Providers.forEach(p => (groups[p.group] = groups[p.group] || []).push(p));
         const dl = h('div', { class: 'sec' }, h('h4', {}, 'Data layers'), h('div', { class: 'hint' }, 'Live layers are only shown when their source returns data. Snapshots are frozen when fetched.'));
         // Filter + collapsible groups. Filtering toggles row visibility in place (no re-render), so the search box keeps focus.
-        const entries = [], gEls = [];
+        // Families (SPC Convective/Severe Weather, WPC WSSI, …) hold products (Categorical, Tornado, …), which hold the day layers (WeatherWise order).
+        const gEls = [], isOn = p => !!(state.layers[p.id] && state.layers[p.id].on);
         const apply = () => {
           const t = lyrUI.text.trim().toLowerCase(), filtering = !!t || lyrUI.onlyOn;
-          gEls.forEach(({ det, g, rows, count }) => {
-            let vis = 0;
-            rows.forEach(({ p, row }) => {
-              const on = !!(state.layers[p.id] && state.layers[p.id].on), show = (!t || (p.name + ' ' + g + ' ' + (p.attribution || '')).toLowerCase().includes(t)) && (!lyrUI.onlyOn || on);
-              row.style.display = show ? '' : 'none'; if (show) vis++;
+          gEls.forEach(({ det, g, prods, count }) => {
+            let vis = 0, all = 0, on = 0;
+            prods.forEach(({ pdet, prod, rows, pcount }) => {
+              let pv = 0;
+              rows.forEach(({ p, row }) => {
+                const show = (!t || (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase().includes(t)) && (!lyrUI.onlyOn || isOn(p));
+                row.style.display = show ? '' : 'none'; if (show) pv++;
+              });
+              const pon = rows.filter(({ p }) => isOn(p)).length; vis += pv; all += rows.length; on += pon;
+              if (pdet) {
+                pdet.style.display = pv ? '' : 'none';
+                const key = g + '|' + prod; pdet.open = filtering ? pv > 0 : (key in lyrUI.open ? lyrUI.open[key] : pon > 0);
+                pcount.textContent = filtering ? pv + ' of ' + rows.length : pon ? pon + ' on' : '';
+              }
             });
             det.style.display = vis ? '' : 'none';
-            det.open = filtering ? vis > 0 : (g in lyrUI.open ? lyrUI.open[g] : rows.some(({ p }) => state.layers[p.id] && state.layers[p.id].on));
-            count.textContent = filtering ? vis + ' of ' + rows.length : rows.length + (rows.filter(({ p }) => state.layers[p.id] && state.layers[p.id].on).length ? ' · ' + rows.filter(({ p }) => state.layers[p.id] && state.layers[p.id].on).length + ' on' : '');
+            det.open = filtering ? vis > 0 : (g in lyrUI.open ? lyrUI.open[g] : on > 0);
+            count.textContent = filtering ? vis + ' of ' + all : all + (on ? ' · ' + on + ' on' : '');
           });
           none.style.display = gEls.some(({ det }) => det.style.display !== 'none') ? 'none' : '';
         };
@@ -179,11 +189,21 @@
         dl.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' },
           h('input', { type: 'search', id: 'lyrFilter', placeholder: 'Filter layers…', 'aria-label': 'Filter data layers', value: lyrUI.text, style: 'flex:1;min-width:0', oninput: e => { lyrUI.text = e.target.value; apply(); } }),
           h('label', { class: 'hint', style: 'white-space:nowrap' }, h('input', { type: 'checkbox', id: 'lyrOnlyOn', checked: lyrUI.onlyOn, onchange: e => { lyrUI.onlyOn = e.target.checked; apply(); } }), ' On only')));
+        const remember = (det, key) => det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[key] = det.open; });
         Object.entries(groups).forEach(([g, ps]) => {
-          const count = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), det = h('details', { class: 'lgrp' }, h('summary', { style: 'font-weight:600;cursor:pointer;margin-top:8px' }, g, count));
-          det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[g] = det.open; });
-          const rows = ps.map(p => { const row = layerRow(p); det.append(row); return { p, row }; });
-          gEls.push({ det, g, rows, count }); dl.append(det);
+          const count = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), det = h('details', { class: 'lgrp', 'data-group': g }, h('summary', {}, g, count));
+          remember(det, g);
+          const byProd = new Map(); ps.forEach(p => (byProd.get(p.product) || byProd.set(p.product, []).get(p.product)).push(p));
+          // A family with a single product of the same name (e.g. WPC Excessive Rainfall) lists its days directly.
+          const flat = byProd.size === 1 && ([...byProd.keys()][0] === '' || ps.length === 1 || g.endsWith([...byProd.keys()][0]));
+          const prods = [...byProd.entries()].map(([prod, list]) => {
+            const rows = list.map(p => ({ p, row: layerRow(p) }));
+            if (flat) { rows.forEach(r => det.append(r.row)); return { prod, rows }; }
+            const pcount = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), pdet = h('details', { class: 'lprod', 'data-product': prod }, h('summary', {}, prod, pcount));
+            remember(pdet, g + '|' + prod); rows.forEach(r => pdet.append(r.row)); det.append(pdet);
+            return { pdet, prod, rows, pcount };
+          });
+          gEls.push({ det, g, prods, count }); dl.append(det);
         });
         dl.append(none); apply();
         left.append(dl);

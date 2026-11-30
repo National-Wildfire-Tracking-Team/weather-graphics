@@ -17,7 +17,7 @@
   }
 
   NS.AlertsView = async function () {
-    const sel = { events: new Set(), states: new Set(), sevs: new Set(), q: '' }, opt = { region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: '', subtitle: '', color: '' };
+    const sel = { events: new Set(), states: new Set(), sevs: new Set(), q: '' }, opt = { region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: '', subtitle: '', color: '', look: 'broadcast', scheme: 'simple' };
     let titleEdited = false, subEdited = false, busy = false, data = null, err = '';
     const root = h('div', {}, h('h1', {}, 'NWS Alert Graphics'), h('p', { class: 'sub' }, 'Choose a specific NWS alert type from the alerts active right now, optionally narrow it by state or severity, and create a map graphic from it. Shapes come straight from api.weather.gov and are frozen when the graphic is created.'));
     const status = h('div', { class: 'row', style: 'margin-bottom:10px' }), body = h('div', {});
@@ -30,7 +30,7 @@
       const evs = new Set(data ? data.alerts.map(a => a.event) : []); sel.events.forEach(x => { if (!evs.has(x)) sel.events.delete(x); });
       draw();
     }
-    const filter = () => ({ events: [...sel.events], states: [...sel.states], severities: [...sel.sevs] });
+    const filter = () => ({ events: [...sel.events], states: [...sel.states], severities: [...sel.sevs], scheme: opt.scheme });
     // Alerts matching the state/severity filters only (used for per-event counts) and the full filter (used for the preview).
     const scoped = () => NS.NWS.filter(data.alerts, { states: [...sel.states], severities: [...sel.sevs] });
     const matches = () => NS.NWS.filter(data.alerts, filter());
@@ -43,7 +43,7 @@
       return h('div', { id: 'nwsEvents', role: 'group', 'aria-label': 'NWS alert types', style: 'max-height:420px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px' },
         rows.length ? rows.map(([ev, r]) => h('label', { class: 'lyr', style: 'display:flex;gap:8px;align-items:center;padding:4px 6px' },
           h('input', { type: 'checkbox', checked: sel.events.has(ev), 'data-event': ev, onchange: e => { e.target.checked ? sel.events.add(ev) : sel.events.delete(ev); autoText(); draw(); } }),
-          h('span', { style: 'width:10px;height:10px;border-radius:50%;flex:none;background:' + NS.NWS.eventColor(ev) }),
+          h('span', { style: 'width:10px;height:10px;border-radius:50%;flex:none;background:' + NS.NWS.colorFor(ev, opt.scheme) }),
           h('span', { style: 'flex:1' }, ev), h('span', { class: 'tag' }, String(r.n)), r.n && !r.poly ? h('span', { class: 'tag', title: 'No polygons: drawn from NWS zone shapes' }, 'zones') : null))
           : h('div', { class: 'hint', style: 'padding:8px' }, 'No active alerts match.'));
     }
@@ -76,9 +76,14 @@
       const sty = h('select', { id: 'nwsStyle', 'aria-label': 'Basemap', onchange: e => { opt.style = e.target.value; } }, Object.entries(NS.STYLES).filter(([k]) => k !== 'custom' && (k !== 'broadcast' || NS.config.style)).map(([k, v]) => h('option', { value: k, selected: opt.style === k }, v.name)));
       const title = h('input', { type: 'text', id: 'nwsTitle', value: opt.title, oninput: e => { opt.title = e.target.value; titleEdited = true; } }), sub = h('input', { type: 'text', id: 'nwsSub', value: opt.subtitle, oninput: e => { opt.subtitle = e.target.value; subEdited = true; } });
       const col = h('input', { type: 'color', id: 'nwsColor', value: opt.color || '#F2453D', 'aria-label': 'Alert color', oninput: e => { opt.color = e.target.value; } });
+      const look = h('select', { id: 'nwsLook', 'aria-label': 'Look', onchange: e => { opt.look = e.target.value; if (opt.look === 'regional') { opt.style = 'regional'; opt.scheme = 'official'; } else { opt.style = NS.config.style ? 'broadcast' : 'dark'; } draw(); } },
+        [['broadcast', 'Broadcast header bar'], ['regional', 'Regional: boxed title, gray county map, NWS colors']].map(([v, t]) => h('option', { value: v, selected: opt.look === v }, t)));
+      const scheme = h('select', { id: 'nwsScheme', 'aria-label': 'Alert colors', onchange: e => { opt.scheme = e.target.value; opt.color = ''; draw(); } },
+        [['official', 'NWS official hazard colors'], ['simple', 'Simple: warning red, watch amber, advisory blue']].map(([v, t]) => h('option', { value: v, selected: opt.scheme === v }, t)));
       const summary = !sel.events.size ? h('span', { class: 'hint' }, 'Select an alert type to continue.')
         : h('span', { class: m.length ? 'tag ok' : 'tag warn', id: 'nwsSummary' }, m.length + ' alert' + (m.length === 1 ? '' : 's') + ' match · ' + polys + ' with polygons' + (zones ? ' · ' + zones + ' zone shapes to load' : ''));
-      body.append(h('h2', {}, '3. Graphic'), f('Title', title), f('Subtitle', sub), f('Map region', reg), f('Basemap', sty), f('Color', h('span', { class: 'row' }, col, h('span', { class: 'hint' }, 'Leave to use standard colors by alert type (warning red, watch amber, advisory blue).', ' ', h('button', { class: 'btn sm', onclick: () => { opt.color = ''; draw(); } }, 'Auto')))),
+      body.append(h('h2', {}, '3. Graphic'), f('Look', look), f('Title', title), f('Subtitle', sub), f('Map region', reg), f('Basemap', sty), f('Colors', scheme),
+        f('Single color', h('span', { class: 'row' }, col, h('span', { class: 'hint' }, opt.color ? 'Every alert is drawn in this color.' : 'Not used: colors follow the alert type.', ' ', h('button', { class: 'btn sm', onclick: () => { opt.color = ''; draw(); } }, 'By alert type')))),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary', id: 'nwsCreate', disabled: busy || !sel.events.size || !m.length || over || !NS.config.token, onclick: create }, busy ? 'Building…' : 'Create graphic'), summary,
           over ? h('span', { class: 'tag err' }, 'Too many zones (max ' + NS.NWS.MAX_ZONES + ') — pick a state') : null, !NS.config.token ? h('span', { class: 'tag err' }, 'No Mapbox token configured') : null),
         h('p', { class: 'hint' }, 'Alerts are public NWS products with no SLA. Always confirm with the issuing office before publishing. The map shows the snapshot taken now; use Refresh data in Map Studio to update it.'));
@@ -92,9 +97,9 @@
         if (!fc.features.length) throw new Error('No shapes could be drawn for this selection.');
         (fc.notes || []).forEach(t => toast(t, 'err', 9000));
         let extent = opt.region === 'fit' ? padExtent(bounds(fc)) : NS.VIEWS[opt.region];
-        const brand = await NS.getBrand(), accent = color || (f.events.length === 1 ? NS.NWS.eventColor(f.events[0]) : null);
-        const p = await NS.Templates.alertGraphic(brand, { title: opt.title || 'NWS ALERTS', subtitle: opt.subtitle, accent: accent || undefined, style: opt.style === 'broadcast' && !NS.config.style ? 'dark' : opt.style,
-          extent, projection: opt.style === 'broadcast' && inLower48(extent) ? 'albers' : 'mercator', filter: f, color, data: fc });
+        const brand = await NS.getBrand(), accent = color || (f.events.length === 1 ? NS.NWS.colorFor(f.events[0], opt.scheme) : null);
+        const p = await NS.Templates.alertGraphic(brand, { look: opt.look, title: opt.title || 'NWS ALERTS', subtitle: opt.subtitle, accent: accent || undefined, style: opt.style === 'broadcast' && !NS.config.style ? 'dark' : opt.style,
+          extent, projection: (opt.style === 'broadcast' || (opt.look === 'regional' && opt.region === 'Lower 48')) && inLower48(extent) ? 'albers' : 'mercator', filter: f, color, data: fc });
         await NS.App.createProject(p);
       } catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); }
       busy = false; if (document.getElementById('nwsRefresh')) draw();

@@ -9,13 +9,26 @@
   const SNOW = { 1: ['SLIGHT SNOW', '10-39% chance of 4+ in'], 2: ['MODERATE SNOW', '40-69% chance of 4+ in'], 3: ['HIGH SNOW', '70-100% chance of 4+ in'] };
   const ERO = { 1: ['1/4 MARGINAL', '5%+ chance of flash flooding rain'], 2: ['2/4 SLIGHT', '15%+ chance of flash flooding rain'],
     3: ['3/4 MODERATE', '40%+ chance of flash flooding rain'], 4: ['4/4 HIGH', '70%+ chance of flash flooding rain'] };
-  const outlookLayers = state => NS.Providers.filter(p => /^(spc|rain-fcst|snow-fcst|ero|hazards-outlook)/.test(p.id) && state.layers[p.id] && state.layers[p.id].on);
+  const outlookLayers = state => NS.Providers.filter(p => (p.legend || p.id === 'nws-custom' || /^(spc|rain-fcst|snow-fcst|ero|hazards-outlook)/.test(p.id)) && state.layers[p.id] && state.layers[p.id].on);
+  // NWS alert types: lowest first (statement, advisory, watch, warning), like a broadcast alert legend.
+  const alertRank = ev => /Emergency$/.test(ev) ? 5 : /Warning$/.test(ev) ? 4 : /Watch$/.test(ev) ? 3 : /Advisory$/.test(ev) ? 2 : /Statement$|Outlook$/.test(ev) ? 1 : 0;
 
   /* -> [{title, sub, fill, stroke, order}] for the SPC layers that are on and have data (deduplicated, lowest risk first). */
   NS.legendEntries = function (state) {
     const out = new Map();
     outlookLayers(state).forEach(p => {
-      const snap = state.layerData[p.id], feats = snap && snap.data && snap.data.features || [], kind = p.id === 'hazards-outlook' ? 6 : /^ero/.test(p.id) ? 5 : /^rain/.test(p.id) ? 3 : /^snow/.test(p.id) ? 4 : /overview$/.test(p.id) ? 0 : /-int$/.test(p.id) ? 2 : 1;
+      const snap = state.layerData[p.id], feats = snap && snap.data && snap.data.features || [];
+      if (p.id === 'nws-custom' || p.legend) {   // features carry their own legend text (providers.js) or an NWS event name
+        const gi = 7 + NS.Providers.indexOf(p);
+        feats.forEach(f => {
+          const q = f.properties || {}, alert = p.id === 'nws-custom', title = alert ? String(q.event || '').toUpperCase() : q.lgTitle, fill = q.fill || q.color;
+          if (!title || !fill) return;
+          const key = (alert ? 'nws' : gi) + '|' + title + '|' + fill;
+          if (!out.has(key)) out.set(key, { title, sub: alert ? '' : (q.lgSub || ''), fill, stroke: q.stroke || fill, order: (alert ? 99000 : gi * 1000) + (alert ? alertRank(q.event) * 10 : +q.lgOrder || 0) });
+        });
+        return;
+      }
+      const kind = p.id === 'hazards-outlook' ? 6 : /^ero/.test(p.id) ? 5 : /^rain/.test(p.id) ? 3 : /^snow/.test(p.id) ? 4 : /overview$/.test(p.id) ? 0 : /-int$/.test(p.id) ? 2 : 1;
       feats.forEach(f => {
         const q = f.properties || {};
         let title, sub, fill = q.fill, stroke = q.stroke, ord = q.dn;
@@ -38,7 +51,7 @@
   /* Draws the legend box inside the rect (x, y, w, h) of ctx. pos: 'br' | 'bl' | 'tr' | 'tl'. */
   NS.drawLegend = function (ctx, entries, x, y, w, h, pos) {
     if (!entries.length) return;
-    const compact = entries.length > 8, k = Math.max(0.35, h / 1080), pad = 22 * k, sw = (compact ? 26 : 40) * k, gap = 16 * k, rowH = (compact ? 36 : 58) * k, margin = 30 * k;
+    const compact = entries.length > 8 || entries.every(e => !e.sub), k = Math.max(0.35, h / 1080), pad = 22 * k, sw = (compact ? 26 : 40) * k, gap = 16 * k, rowH = (compact ? 36 : 58) * k, margin = 30 * k;
     const tf = '800 ' + 28 * k + 'px "Barlow Condensed", Oswald, sans-serif', sf = '600 ' + 19 * k + 'px Barlow, sans-serif';
     ctx.save();
     let tw = 0; entries.forEach(e => { ctx.font = tf; const a = ctx.measureText(e.title).width; ctx.font = sf; tw = Math.max(tw, a, compact ? 0 : ctx.measureText(e.sub).width); });
