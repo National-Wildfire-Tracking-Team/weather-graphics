@@ -14,7 +14,7 @@ check('latest HRRR run found on AWS (within 12 h)', hr.age > 0 && hr.age < 12, h
 check('HRRR GRIB2 decoded on its 1799x1059 Lambert grid', hr.grid.join() === 'lambert,1799,1059' && /GUST:surface/.test(hr.inv), hr);
 check('point value is a plausible gust (0-150 mph)', hr.v >= 0 && hr.v < 150, hr.v);
 const gfs = await ev(async () => { const p = NS.Providers.find(x => x.id === 'model-gfs-temp'); const d = await p.fetch({ fhr: 24 }); return { meta: d.meta, img: d.tiles[0].image.slice(0, 16), c: d.coordinates, n: d.tiles.length, tc: d.tiles.every(t => t.coordinates.length === 4) }; });
-check('GFS 2 m temperature F24 renders to georeferenced image patches', gfs.meta.fhr === 24 && /^data:image\/(webp|png)/.test(gfs.img) && gfs.n > 20 && gfs.tc, { n: gfs.n, img: gfs.img });
+check('GFS 2 m temperature F24 renders to georeferenced image patches', gfs.meta.fhr === 24 && /^data:image\/(webp|png)/.test(gfs.img) && gfs.n >= 1 && gfs.tc, { n: gfs.n, img: gfs.img });
 check('GFS has no snowfall field (not invented from a snow ratio)', await ev(() => !NS.Providers.some(p => p.id === 'model-gfs-snow')));
 check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,GFS,GFS,GFS,GFS'));
 

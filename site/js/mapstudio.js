@@ -23,6 +23,7 @@
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
       const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud);
       const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
+      const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
@@ -276,7 +277,32 @@
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
-        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); updateTimeline(p);
+        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); fastValues(p); updateTimeline(p);
+      }
+      /* Value labels follow every frame shown (scrub / Play) from the frame's own values (data.sample); the picked step is then
+         re-read from the exact grid by refreshValues (settle). */
+      function fastValues(p) {
+        const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.sample) return;
+        const vs = feats().filter(f => f.properties.kind === 'value' && f.properties.valueOf === p.id); if (!vs.length) return;
+        const desc = p.describe(d);
+        vs.forEach(f => { const q = f.properties, [lon, lat] = f.geometry.coordinates; q.label = NS.Models.fmtValue(d.meta.field, d.sample(lon, lat), q.valueUnits); q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + desc; });
+        scene.setFeatures(state.features); changed = true;
+      }
+      /* Switch the player's layer to another model / field (same run when the model stays, same forecast hour where it exists). */
+      async function switchModel(p, model, field) {
+        const F = NS.Models.FIELDS[field]; if (!F.models.includes(model)) field = Object.keys(NS.Models.FIELDS).find(k => NS.Models.FIELDS[k].models.includes(model) && k === p.field) || 'temp';
+        const id = 'model-' + model + '-' + field, q = NS.Providers.find(x => x.id === id); if (!q || q.id === p.id) return;
+        stopLoop(p.id); const old = state.layers[p.id], same = model === p.model, M = NS.Models.MODELS[model];
+        let fhr = Math.min(+old.fhr || 1, model === 'hrrr' ? 18 : 384); if (NS.Models.FIELDS[field].noF0 && !fhr) fhr = 1;
+        if (model === 'gfs' && fhr > 120 && fhr % 3) fhr -= fhr % 3;
+        state.layers[id] = Object.assign({ opacity: 0.85 }, state.layers[id], { on: true, run: same ? old.run : 'latest', fhr, min: 0, opacity: old.opacity == null ? 0.85 : old.opacity, cityValues: old.cityValues });
+        old.on = false; const o = state.layerOrder.indexOf(p.id), o2 = state.layerOrder.indexOf(id); if (o2 >= 0) state.layerOrder.splice(o2, 1);
+        if (o >= 0) state.layerOrder.splice(state.layerOrder.indexOf(p.id), 1, id); else state.layerOrder.unshift(id);
+        feats().forEach(f => { if (f.properties.kind === 'value' && f.properties.valueOf === p.id) f.properties.valueOf = id; });
+        tlId = id; changed = true; delete state.layerData[id]; tlTarget[id] = tlShown[id] = undefined;
+        renderTimeline(); await NS.fetchLayer(state, id, renderLeft); scene.installOverlays(); renderLeft();
+        if (!state.layerData[id]) { const e = NS.layerStatus[id]; toast(M.name + ' ' + NS.Models.FIELDS[field].name + ': ' + ((e && e.error) || 'could not load'), 'err', 7000); return; }
+        if (state.layers[id].cityValues) labelCities(q, true, true); else refreshValues(q);
       }
       /* After a step is picked (not while dragging or playing): value labels follow it, the left panel shows it. */
       function settle(p) {
@@ -325,7 +351,7 @@
       }
       function renderTimeline() {
         if (scrub) return;
-        const ps = modelLayers(), was = timeline.hidden; timeline.innerHTML = ''; timeline.hidden = !ps.length;
+        const ps = modelLayers(), was = timeline.hidden; timeline.innerHTML = ''; timeline.hidden = !ps.length; if (!ps.length) validPill.hidden = true;
         if (was !== timeline.hidden) setTimeout(fit, 0);
         if (!ps.length) return;
         const p = ps.find(x => x.id === tlId) || ps[0]; tlId = p.id;
@@ -351,11 +377,17 @@
         // hour numbers under the strip, spaced so they never crowd
         const whole = steps.filter(s => Math.abs(s.k - Math.round(s.k)) < 1e-6), span = whole.length ? whole[whole.length - 1].k - whole[0].k : 0;
         const stride = [1, 2, 3, 6, 12, 24, 48].find(x => span / x <= 16) || 48;
-        const ticks = h('div', { class: 'tl-ticks', 'aria-hidden': 'true' }, steps.map((s, i) => Math.abs(s.k - Math.round(s.k)) < 1e-6 && Math.round(s.k) % stride === 0 ? h('span', { style: 'left:' + ((i + 0.5) / n * 100) + '%' }, String(Math.round(s.k)).padStart(2, '0')) : null));
+        const tickText = k => { const d = new Date(run + k * 3600000), hr = d.getHours(); const day = d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(); return stride >= 24 || hr === 0 ? day : ((hr + 11) % 12 + 1) + (hr < 12 ? 'a' : 'p'); };
+        const ticks = h('div', { class: 'tl-ticks', 'aria-hidden': 'true' }, steps.map((s, i) => Math.abs(s.k - Math.round(s.k)) < 1e-6 && Math.round(s.k) % stride === 0 ? h('span', { style: 'left:' + ((i + 0.5) / n * 100) + '%', title: 'F' + String(Math.round(s.k)).padStart(2, '0') }, tickText(Math.round(s.k))) : null));
+        const FL = NS.Models.FIELDS, fieldsOf = mid => Object.keys(FL).filter(k => FL[k].models.includes(mid));
         timeline.append(
-          ps.length > 1 ? h('select', { 'aria-label': 'Timeline layer', 'data-tl-layer': '', onchange: e => { tlId = e.target.value; renderTimeline(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === p.id }, x.name)))
-            : h('span', { class: 'tl-name', title: p.name }, p.name),
-          h('span', { class: 'tl-run' }, run ? NS.Models.fmtRun(p.model, run) : 'Loading…'),
+          ...(ps.length > 1 ? [h('select', { 'aria-label': 'Timeline layer', 'data-tl-layer': '', title: 'Model layer the player drives', onchange: e => { tlId = e.target.value; renderTimeline(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === p.id }, x.name)))] : []),
+          h('div', { class: 'tl-pick' },
+            h('select', { 'aria-label': 'Model', 'data-tl-model': '', onchange: e => switchModel(p, e.target.value, p.field) }, Object.values(NS.Models.MODELS).map(M => h('option', { value: M.id, selected: M.id === p.model }, M.name))),
+            h('select', { 'aria-label': 'Model field', 'data-tl-field': '', onchange: e => switchModel(p, p.model, e.target.value) }, fieldsOf(p.model).map(k => h('option', { value: k, selected: k === p.field }, FL[k].name))),
+            h('select', { 'aria-label': 'Model run', 'data-tl-run': '', onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reloadModel(p); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest')),
+            h('label', { class: 'tl-cities', title: 'Model amount under every city label on the map, updated on every frame' }, h('input', { type: 'checkbox', 'data-tl-cities': '', checked: !!cfg.cityValues, disabled: !meta, onchange: e => { cfg.cityValues = e.target.checked; changed = true;
+              if (cfg.cityValues) labelCities(p, true, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id && !f.properties.pinned)); push(); } } }), 'City values')),
           h('div', { class: 'tl-btns' },
             btn('⏮', 'First forecast step', () => go(0, 1)),
             btn('◀', 'Previous forecast hour', () => go(cur() - 1, -1)),
@@ -381,17 +413,19 @@
         const lab = timeline.querySelector('.tl-label'); if (!lab || !meta) return;
         const st = stepOf(k), loading = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] && !L, ready = L && C ? L.list.filter(x => C.frames.has(x)).length : 0;
         lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (loading ? ' · loading…' : '') + (L && ready < L.list.length ? ' · loading ' + ready + '/' + L.list.length : '');
+        validPill.hidden = false; validPill.textContent = NS.Models.fmtValidLong(meta.run + k * 3600000, st.fhr, st.min);
+      }
+      async function reloadModel(p) {
+        stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
+        // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
+        if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
+          if (state.layerData[p.id]) { if (state.layers[p.id].cityValues) await labelCities(p, true, true); else await refreshValues(p); } else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
+        }
       }
       /* Model layers (HRRR/GFS on AWS): run picker and value labels here; forecast steps and Play are on the timeline under the map. */
       function modelControls(p, cfg) {
         const meta = metaOf(p);
-        const reload = async () => {
-          stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
-          // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
-          if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
-            if (state.layerData[p.id]) await refreshValues(p); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
-          }
-        };
+        const reload = () => reloadModel(p);
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
         const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
         const onTl = tlId === p.id || !modelLayers().some(x => x.id === tlId);
@@ -401,19 +435,20 @@
             : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the timeline'),
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
-      async function labelCities(p, quiet) {
+      async function labelCities(p, quiet, units) {
         const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.meta) return;
-        let fld; try { fld = await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr, d.meta.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        let fld; try { fld = d.sample ? { sample: d.sample } : await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr, d.meta.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
         const ids = ((map.getStyle() || {}).layers || []).filter(l => l.type === 'symbol' && !/^ns-/.test(l.id) && /(city|settlement|place|town)/.test(l.id) && /label/.test(l.id) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
         const seen = new Set(), out = [];
         map.queryRenderedFeatures({ layers: ids }).forEach(f => {
           const nm = f.properties.name_en || f.properties.name; if (!nm || seen.has(nm) || f.geometry.type !== 'Point') return; seen.add(nm);
-          const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
-          const txt = NS.Models.fmtValue(d.meta.field, v);
-          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
+          const [lon, lat] = f.geometry.coordinates, v = fld.sample ? fld.sample(lon, lat) : NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
+          const txt = NS.Models.fmtValue(d.meta.field, v, units);
+          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueUnits: !!units, valueNote: nm + ' · ' + p.describe(d) }) });
         });
         if (!out.length) { toast('No city labels are visible on the map to label. Turn on city labels or zoom in.', 'err'); return; }
         state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id && !f.properties.pinned)).concat(out); push();
+        if (fld.sample && !loops[p.id]) refreshValues(p);   // frame values first, then the exact grid
         if (!quiet) toast(out.length + ' value labels added (' + p.describe(d) + '). They are redone automatically when you change the hour or run.', 'ok', 7000);
       }
       /* "Model value" labels: the model amount at a clicked point (kind 'value', pinned, centred on the point). Like city values
@@ -521,6 +556,7 @@
       fit(); map.resize(); if (!state.fit && state.size && state.extent && (state.size[0] !== FW || state.size[1] !== FH)) scene.fit(state.extent, 0);
       installDraft(); refreshAll();
       map.on('mousemove', e => { hud.textContent = e.lngLat.lat.toFixed(4) + ', ' + e.lngLat.lng.toFixed(4) + ' · z' + map.getZoom().toFixed(2) + ' · brg ' + Math.round(map.getBearing()) + '° · pitch ' + Math.round(map.getPitch()) + '°'; onMove(e); });
+      let mvT = 0; map.on('moveend', () => { clearTimeout(mvT); mvT = setTimeout(() => { const p = modelLayers().find(x => x.id === tlId); if (p && state.layers[p.id].cityValues && metaOf(p) && !scrub) labelCities(p, true, true); }, 400); });   // City values follow the cities shown
       map.on('click', onClick); map.on('dblclick', onDbl); map.on('mousedown', onDown); window.addEventListener('mouseup', onUp);
       keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) return; if (document.querySelector('dialog[open]')) return;
         if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
