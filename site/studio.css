@@ -264,3 +264,10 @@ details.lprod > .lyr { margin-left: 4px; }
 #mapStudio .sec.fold.closed>h4{margin-bottom:0}
 #mapStudio .sec.fold.closed>:not(h4){display:none}
 #mapStudio .sec.fold>h4:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#msLeft .chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:8px 0 2px}
+#msLeft .chips .hint{font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+#msLeft .chip{border:1px solid var(--border-strong);background:var(--surface-raised);color:var(--ink);border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#msLeft .chip:hover{background:var(--surface-hover)}
+#msLeft .chip.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+#toast .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:6px;font-size:13px}
+#toast kbd{font:12px var(--font-mono);background:var(--surface-hover);border:1px solid var(--border-strong);border-radius:4px;padding:0 5px;white-space:nowrap;justify-self:start}

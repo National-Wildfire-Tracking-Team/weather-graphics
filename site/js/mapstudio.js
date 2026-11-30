@@ -26,6 +26,7 @@
       const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
+        h('button', { class: 'btn', id: 'msKeys', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => showKeys() }, '⌨'),
         h('button', { class: 'btn', id: 'msLeftBtn', title: 'Show or hide the layers panel', onclick: () => panel('left') }, 'Layers'),
         h('button', { class: 'btn', id: 'msRightBtn', title: 'Show or hide the feature properties panel', onclick: () => panel('right') }, 'Properties'),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
@@ -45,6 +46,8 @@
       panel('left', pOpen.left); panel('right', false);
       const closeX = side => h('button', { class: 'pclose', 'aria-label': 'Close panel', title: 'Close panel', onclick: () => panel(side, false) }, '×');
       /* Sections collapse on their header; less-used ones start closed. */
+      const recentIds = () => { try { return JSON.parse(localStorage.getItem('nsgs.ms.recent') || '[]'); } catch (e) { return []; } };
+      const addRecent = id => { try { localStorage.setItem('nsgs.ms.recent', JSON.stringify([id].concat(recentIds().filter(x => x !== id)).slice(0, 12))); } catch (e) {} };
       const SEC_CLOSED = ['Extent (W S E N)', 'Basemap', 'Basemap layers', 'GeoJSON', 'Saved map configurations'];
       function collapsify(el) {
         el.querySelectorAll(':scope > .sec').forEach(sec => {
@@ -197,7 +200,7 @@
             prods.forEach(({ pdet, prod, rows, pcount }) => {
               let pv = 0;
               rows.forEach(({ p, row }) => {
-                const show = (!t || (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase().includes(t)) && (!lyrUI.onlyOn || isOn(p));
+                const hay = (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase(), show = (!t || t.split(/\s+/).every(w => hay.includes(w.replace(/s$/, '')))) && (!lyrUI.onlyOn || isOn(p));   // every word, any order ("hrrr gust" finds HRRR wind gusts)
                 row.style.display = show ? '' : 'none'; if (show) pv++;
               });
               const pon = rows.filter(({ p }) => isOn(p)).length; vis += pv; all += rows.length; on += pon;
@@ -217,6 +220,11 @@
         dl.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' },
           h('input', { type: 'search', id: 'lyrFilter', placeholder: 'Filter layers…', 'aria-label': 'Filter data layers', value: lyrUI.text, style: 'flex:1;min-width:0', oninput: e => { lyrUI.text = e.target.value; apply(); } }),
           h('label', { class: 'hint', style: 'white-space:nowrap' }, h('input', { type: 'checkbox', id: 'lyrOnlyOn', checked: lyrUI.onlyOn, onchange: e => { lyrUI.onlyOn = e.target.checked; apply(); } }), ' On only')));
+        // Quick access: every layer on this map (click to turn off) and the last layers used (click to turn on), so nothing needs digging out of the groups.
+        const flip = id => { const c = document.getElementById('lyr-' + id); if (c) c.click(); }, short = n => n.length > 30 ? n.slice(0, 29) + '…' : n;
+        const onNow = NS.Providers.filter(isOn), recent = recentIds().map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p)).slice(0, 6);
+        if (onNow.length) dl.append(h('div', { class: 'chips', 'data-on-chips': '' }, h('span', { class: 'hint' }, 'On'), onNow.map(p => h('button', { class: 'chip on', title: 'Turn off ' + p.name, onclick: () => flip(p.id) }, short(p.name), h('span', { 'aria-hidden': 'true' }, ' ×')))));
+        if (recent.length) dl.append(h('div', { class: 'chips', 'data-recent-chips': '' }, h('span', { class: 'hint' }, 'Recent'), recent.map(p => h('button', { class: 'chip', title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), short(p.name)))));
         const remember = (det, key) => det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[key] = det.open; });
         Object.entries(groups).forEach(([g, ps]) => {
           const count = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), det = h('details', { class: 'lgrp', 'data-group': g }, h('summary', {}, g, count));
@@ -241,7 +249,7 @@
       }
       function layerRow(p) {
         const cfg = state.layers[p.id] || {}, st = NS.statusFor(state, p), tagCls = { ok: 'ok', error: 'err', stale: 'warn', loading: '', unavailable: '', idle: '', empty: 'warn', off: '' }[st.state];
-        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
+        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { if (e.target.checked) addRecent(p.id); state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
           if (e.target.checked && (p.mode.startsWith('geojson') || p.mode === 'image') && !state.layerData[p.id]) { await NS.fetchLayer(state, p.id, renderLeft); }
           scene.installOverlays(); renderLeft(); } });
         const row = h('div', { class: 'lyr' }, cb, h('div', {}, p.name, h('small', {}, p.attribution || ''), h('span', { class: 'tag ' + (tagCls || ''), style: 'margin-top:2px' }, st.text)),
@@ -282,7 +290,7 @@
         if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p) settle(p); } else renderTimeline();
       }
       /* Step in hours; 0.25 = every 15 minutes (HRRR sub-hourly output for gusts, radar, temperature: real model frames). */
-      const loopEvery = p => { const q = NS.Models.subhOk(p.model, p.field), v = +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : q ? 0.25 : 1)); return v < 1 && !q ? 1 : v; };
+      const loopEvery = p => { const q = NS.Models.subhOk(p.model, p.field), v = +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : 1)); return v < 1 && !q ? 1 : v; };   // hourly by default: AWS frames, whole run in seconds; 15 min is one click away
       const stepOf = k => ({ fhr: Math.floor(k + 1e-6), min: Math.round((k - Math.floor(k + 1e-6)) * 60) });
       const curStep = cfg => (cfg.fhr == null ? 1 : +cfg.fhr) + (+cfg.min || 0) / 60;
       const modelLayers = () => NS.Providers.filter(p => p.mode === 'image' && p.model && state.layers[p.id] && state.layers[p.id].on);
@@ -310,7 +318,7 @@
         const cur = curStep(state.layers[p.id]), ks = tlSteps(p, meta.run).filter(s => s.pub).map(s => s.k).sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur));
         let i = 0; renderTimeline();
         const worker = async () => { while (i < ks.length && frameCache[p.id] === C && !closed) { const k = ks[i++]; if (C.frames.has(k)) continue; try { await fetchStep(p, C, k); } catch (e) { C.failed = (C.failed || 0) + 1; } updateTimeline(p); } };
-        await Promise.all(Array.from({ length: 6 }, worker)); C.done = true; updateTimeline(p);
+        await Promise.all(Array.from({ length: C.mode === 'q' ? 2 : 6 }, worker)); C.done = true; updateTimeline(p);   // 15-minute steps are drawn by our Supabase function: gently
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
@@ -466,10 +474,8 @@
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
         const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
         const onTl = tlId === p.id || !modelLayers().some(x => x.id === tlId);
-        return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
-          meta ? h('span', { class: 'tag' }, NS.Models.stepLabel(+cfg.fhr, +cfg.min || 0)) : null,
-          onTl ? h('span', { class: 'hint', style: 'flex-basis:100%' }, 'Forecast hour and Play: timeline under the map.')
-            : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the timeline'),
+        return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' },   // run, hour and Play are on the player under the map
+          onTl ? null : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the player'),
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
       async function labelCities(p, quiet, units) {
@@ -578,6 +584,22 @@
       }
 
       function refreshAll() { renderTools(); renderLeft(); renderRight(); }
+      /* Keyboard: Space play/pause · ← → step · Home/End first/last · / find a layer · L layers panel · P properties · F full screen · ? this list. */
+      const KEYS = [['Space', 'Play / pause the model'], ['← →', 'Previous / next forecast step'], ['Home End', 'First / last step'], ['/', 'Find a layer'], ['L', 'Show / hide layers panel'], ['P', 'Show / hide properties panel'], ['F', 'Full screen'], ['Esc', 'Deselect / cancel drawing'], ['Del', 'Delete selected feature'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['?', 'This list']];
+      function showKeys() { toast(h('div', {}, h('strong', {}, 'Keyboard shortcuts'), h('div', { class: 'keys' }, KEYS.map(([k, d]) => [h('kbd', {}, k), h('span', {}, d)]).flat())), 'ok', 10000); }
+      function quickKey(e) {
+        const tl = !timeline.hidden, b = sel => { const x = timeline.querySelector(sel); if (x && !x.disabled) { x.click(); return true; } return false; };
+        if (e.key === ' ' && tl && !draft) return b('.tl-play');
+        if (e.key === 'ArrowLeft' && tl) return b('[aria-label="Previous forecast hour"]');
+        if (e.key === 'ArrowRight' && tl) return b('[aria-label="Next forecast hour"]');
+        if (e.key === 'Home' && tl) return b('[aria-label="First forecast step"]');
+        if (e.key === 'End' && tl) return b('[aria-label="Last forecast step"]');
+        if (e.key === '/') { panel('left', true); const sec = document.getElementById('lyrFilter') && document.getElementById('lyrFilter').closest('.sec'); if (sec && sec.classList.contains('closed')) sec.querySelector('h4').click(); const f = document.getElementById('lyrFilter'); if (f) { f.focus(); f.select(); } return true; }
+        const k = e.key.toLowerCase();
+        if (k === 'l') { panel('left'); return true; } if (k === 'p') { panel('right'); return true; }
+        if (k === 'f') { document.getElementById('msFs').click(); return true; } if (e.key === '?') { showKeys(); return true; }
+        return false;
+      }
       async function close(apply) {
         if (apply) {
           const v = scene.getView(); state.center = v.center; state.zoom = v.zoom; state.bearing = v.bearing; state.pitch = v.pitch; state.extent = v.extent; state.size = [FW, FH]; delete state.fit;
@@ -595,7 +617,9 @@
       map.on('mousemove', e => { hud.textContent = e.lngLat.lat.toFixed(4) + ', ' + e.lngLat.lng.toFixed(4) + ' · z' + map.getZoom().toFixed(2) + ' · brg ' + Math.round(map.getBearing()) + '° · pitch ' + Math.round(map.getPitch()) + '°'; onMove(e); });
       let mvT = 0; map.on('moveend', () => { clearTimeout(mvT); mvT = setTimeout(() => { const p = modelLayers().find(x => x.id === tlId); if (p && state.layers[p.id].cityValues && metaOf(p) && !scrub) labelCities(p, true, true); }, 400); });   // City values follow the cities shown
       map.on('click', onClick); map.on('dblclick', onDbl); map.on('mousedown', onDown); window.addEventListener('mouseup', onUp);
-      keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) return; if (document.querySelector('dialog[open]')) return;
+      map.keyboard.disable();   // arrow keys step the forecast hour instead of panning (drag to pan)
+      keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || e.target.isContentEditable) return; if (document.querySelector('dialog[open]')) return;
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && quickKey(e)) { e.preventDefault(); return; }
         if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
         else if ((e.key === 'Delete' || e.key === 'Backspace') && selId) { e.preventDefault(); deleteSel(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); } };
       window.addEventListener('keydown', keyH);
