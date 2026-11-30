@@ -20,8 +20,12 @@
     async function loadRun() {
       err = ''; draw();
       try { latest[opt.model] = await NS.Models.latestRun(opt.model); } catch (e) { err = e.message; }
-      const hrs = latest[opt.model] != null ? M().hours(latest[opt.model]) : []; if (hrs.length && !hrs.includes(opt.fhr)) opt.fhr = 1;
+      fixHour();
       auto(); draw();
+    }
+    function fixHour() {   // keep the hour on one that is published for the chosen run
+      const r = runMs(); if (r == null) return; const av = NS.Models.availableCached(opt.model, r) || M().hours(r);
+      if (av.length && !av.includes(opt.fhr)) opt.fhr = av.includes(1) ? 1 : av[av.length - 1];
     }
     function draw() {
       body.innerHTML = '';
@@ -30,13 +34,10 @@
         onclick: () => { opt.model = m.id; opt.run = 'latest'; if (!NS.Models.FIELDS[opt.field].models.includes(m.id)) opt.field = 'gust'; loadRun(); } }, m.name)));
       const fields = h('select', { id: 'mdlField', 'aria-label': 'Field', onchange: e => { opt.field = e.target.value; auto(); draw(); } },
         Object.entries(NS.Models.FIELDS).filter(([, F]) => F.models.includes(opt.model)).map(([k, F]) => h('option', { value: k, selected: k === opt.field }, F.name)));
-      const lr = latest[opt.model], runs = lr != null ? NS.Models.runs(opt.model, lr) : [];
-      const runSel = h('select', { id: 'mdlRun', 'aria-label': 'Model run', onchange: e => { opt.run = e.target.value; auto(); draw(); } },
-        h('option', { value: 'latest', selected: opt.run === 'latest' }, lr != null ? 'Latest (' + NS.Models.fmtRun(opt.model, lr) + ', ' + new Date(lr).toISOString().slice(0, 10) + ')' : 'Latest'),
-        runs.slice(1).map(r => h('option', { value: String(r), selected: String(r) === String(opt.run) }, NS.Models.fmtRun(opt.model, r) + ', ' + new Date(r).toISOString().slice(0, 10))));
-      const r = runMs(), hours = r != null ? M().hours(r) : [];
-      const hrSel = h('select', { id: 'mdlHour', 'aria-label': 'Forecast hour', onchange: e => { opt.fhr = +e.target.value; auto(); draw(); } },
-        hours.map(k => h('option', { value: k, selected: k === opt.fhr }, 'F' + String(k).padStart(2, '0') + ' · ' + NS.Models.fmtValid(r + k * 3600000))));
+      const lr = latest[opt.model];
+      const runSel = h('select', { id: 'mdlRun', 'aria-label': 'Model run', onchange: e => { opt.run = e.target.value; fixHour(); auto(); draw(); } }, NS.Models.runOptions(h, opt.model, opt.run));
+      const r = runMs();
+      const hrSel = h('select', { id: 'mdlHour', 'aria-label': 'Forecast hour', onchange: e => { opt.fhr = +e.target.value; auto(); draw(); } }, r != null ? NS.Models.hourOptions(h, opt.model, r, opt.fhr) : []);
       const reg = h('select', { id: 'mdlRegion', 'aria-label': 'Region', onchange: e => { opt.region = e.target.value; opt.bbox = null; opt.place = ''; draw(); } },
         Object.keys(NS.VIEWS).filter(k => opt.model === 'gfs' || !/Alaska|Hawaii|Atlantic/.test(k)).map(k => h('option', { value: k, selected: !opt.bbox && opt.region === k }, k)), opt.bbox ? h('option', { value: '', selected: true }, opt.place) : null);
       const place = h('input', { type: 'search', id: 'mdlPlace', placeholder: 'or a state / city, e.g. Tennessee', 'aria-label': 'Center on a place', style: 'width:260px',

@@ -109,7 +109,7 @@
       for (const o of project.objects || []) {
         if (o.type !== 'MapFrame' || !o.mapState) continue; const st = o.mapState;
         const id = (st.layerOrder || []).find(k => st.layers[k] && st.layers[k].on && /^model-/.test(k) && st.layerData[k] && st.layerData[k].data && st.layerData[k].data.meta);
-        if (id) { const meta = st.layerData[id].data.meta, M = NS.Models.MODELS[meta.model], F = NS.Models.FIELDS[meta.field]; return { id, meta, hours: M.hours(meta.run).filter(k => !(F.noF0 && k === 0)), provider: NS.Providers.find(p => p.id === id) }; }
+        if (id) { const meta = st.layerData[id].data.meta, M = NS.Models.MODELS[meta.model], F = NS.Models.FIELDS[meta.field]; return { id, meta, hours: (NS.Models.availableCached(meta.model, meta.run) || M.hours(meta.run)).filter(k => !(F.noF0 && k === 0)), provider: NS.Providers.find(p => p.id === id) }; }
       }
       return null;
     },
@@ -118,12 +118,18 @@
        o = {scale, hours, delay (ms), hold (ms on the last frame), transparent, onProgress(text)}. Every frame is real model data;
        an hour that cannot be read stops the export with that error rather than being skipped or repeated. */
     async renderGif(project, o) {
-      o = Object.assign({ scale: 0.5, delay: 500, hold: 1500 }, o); const say = o.onProgress || (() => {});
+      o = Object.assign({ scale: 0.5, delay: 500, hold: 1500 }, o); const say = o.onProgress || (() => {}); const warnings = [];
       const W = Math.round(project.canvas.w * o.scale), H = Math.round(project.canvas.h * o.scale);
       if (W * H > 4e6) throw new Error('GIF frames are limited to about 4 megapixels (' + W + '×' + H + ' requested). Use a smaller scale.');
-      const src = E.gifSource(project), hours = src && o.hours && o.hours.length ? o.hours : null;
+      const src = E.gifSource(project); let hours = src && o.hours && o.hours.length ? o.hours : null;
+      if (hours) {   // only hours that are published for this run (a run still being published has the first hours only)
+        const av = await NS.Models.availableHours(src.meta.model, src.meta.run), cut = hours.filter(k => !av.includes(k));
+        hours = hours.filter(k => av.includes(k));
+        if (!hours.length) throw new Error('None of those forecast hours are published yet for the ' + NS.Models.fmtRun(src.meta.model, src.meta.run) + ' run (F' + String(av[0]).padStart(2, '0') + '–F' + String(av[av.length - 1]).padStart(2, '0') + ' are out).');
+        if (cut.length) warnings.push(cut.length + ' hour(s) after F' + String(av[av.length - 1]).padStart(2, '0') + ' are not published yet for this run and were left out.');
+      }
       if (hours && hours.length > 60) throw new Error('At most 60 frames per GIF.');
-      const transparent = !!(o.transparent && project.canvas.bg.transparent), frames = [], warnings = [];
+      const transparent = !!(o.transparent && project.canvas.bg.transparent), frames = [];
       const steps = hours || [null];
       for (let i = 0; i < steps.length; i++) {
         let p = project;

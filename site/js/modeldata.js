@@ -45,17 +45,15 @@
     const M = () => NS.Models.MODELS[o.model];
     function draw() {
       body.innerHTML = '';
-      const lr = latest[o.model], runMs = o.run === 'latest' ? lr : +o.run, hours = runMs != null ? M().hours(runMs) : [];
+      const lr = latest[o.model], runMs = o.run === 'latest' ? lr : +o.run;
       const F = NS.Models.FIELDS[o.field]; if (F.noF0 && o.fhr === 0) o.fhr = 1;
       const model = h('select', { id: 'mdModel', 'aria-label': 'Model', onchange: e => { o.model = e.target.value; o.run = 'latest'; if (!NS.Models.FIELDS[o.field].models.includes(o.model)) o.field = 'temp'; loadRun(); } },
         Object.values(NS.Models.MODELS).map(m => h('option', { value: m.id, selected: m.id === o.model }, m.name + ' — ' + m.long)));
       const field = h('select', { id: 'mdField', 'aria-label': 'Variable', onchange: e => { o.field = e.target.value; draw(); } },
         Object.entries(NS.Models.FIELDS).filter(([, f]) => f.models.includes(o.model)).map(([k, f]) => h('option', { value: k, selected: k === o.field }, f.name)));
-      const run = h('select', { id: 'mdRun', 'aria-label': 'Model run', onchange: e => { o.run = e.target.value; draw(); } },
-        h('option', { value: 'latest', selected: o.run === 'latest' }, lr != null ? 'Latest (' + NS.Models.fmtRun(o.model, lr) + ', ' + new Date(lr).toISOString().slice(0, 10) + ')' : err ? 'Latest (unavailable)' : 'Latest (looking it up…)'),
-        lr != null ? NS.Models.runs(o.model, lr).slice(1).map(r => h('option', { value: String(r), selected: String(r) === String(o.run) }, NS.Models.fmtRun(o.model, r) + ', ' + new Date(r).toISOString().slice(0, 10))) : null);
-      const hr = h('select', { id: 'mdHour', 'aria-label': 'Forecast hour', onchange: e => { o.fhr = +e.target.value; } },
-        hours.filter(k => !(F.noF0 && k === 0)).map(k => h('option', { value: k, selected: k === o.fhr }, 'F' + pad2(k) + ' · ' + NS.Models.fmtValid(runMs + k * 3600000))));
+      const run = h('select', { id: 'mdRun', 'aria-label': 'Model run', onchange: e => { o.run = e.target.value; fixHour(); draw(); } }, lr != null ? NS.Models.runOptions(h, o.model, o.run) : h('option', { value: 'latest' }, err ? 'Latest (unavailable)' : 'Latest (looking it up…)'));
+      fixHour();
+      const hr = h('select', { id: 'mdHour', 'aria-label': 'Forecast hour', onchange: e => { o.fhr = +e.target.value; } }, runMs != null ? NS.Models.hourOptions(h, o.model, runMs, o.fhr, F) : []);
       const radio = (v, l) => h('label', { style: 'display:block' }, h('input', { type: 'radio', name: 'mdMode', value: v, checked: o.mode === v, 'data-mode': v, onchange: () => { o.mode = v; draw(); } }), ' ', l);
       body.append(row('Model', model), row('Variable', field), row('Run', run, err ? h('div', { class: 'tag err', style: 'white-space:normal' }, err) : null), row('Forecast hour', hr, h('div', { class: 'hint' }, 'Valid times are in this computer\'s time zone.')),
         row('Add as', h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, radio('layer', 'Color-filled layer on a map (with color bar)'), radio('values', 'Values at places, as text (works on any graphic)'))));
@@ -78,10 +76,15 @@
       }
       body.append(status);
     }
+    function fixHour() {   // keep the hour on one that is published for the chosen run
+      const r = o.run === 'latest' ? latest[o.model] : +o.run; if (r == null) return;
+      const F = NS.Models.FIELDS[o.field], av = (NS.Models.availableCached(o.model, r) || M().hours(r)).filter(k => !(F.noF0 && k === 0));
+      if (av.length && !av.includes(o.fhr)) o.fhr = av.includes(1) ? 1 : av[av.length - 1];
+    }
     async function loadRun() {
       err = ''; draw();
       try { latest[o.model] = await NS.Models.latestRun(o.model); } catch (e) { err = e.message; }
-      const lr = latest[o.model]; if (lr != null && !M().hours(lr).includes(o.fhr)) o.fhr = 1;
+      fixHour();
       if (document.getElementById('mdAdd')) draw();
     }
     async function apply(dlg) {

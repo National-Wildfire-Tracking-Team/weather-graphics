@@ -240,11 +240,13 @@
             if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
           }
         };
-        const run = meta ? meta.run : null, hours = run ? M.hours(run) : [], fhr = cfg.fhr == null ? 1 : +cfg.fhr;
-        const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; reload(); } }, h('option', { value: 'latest', selected: !cfg.run || cfg.run === 'latest' }, 'Latest run' + (run && (!cfg.run || cfg.run === 'latest') ? ' (' + NS.Models.fmtRun(p.model, run) + ')' : '')));
-        if (run) NS.Models.runs(p.model, NS.Models.latestRunCached(p.model) || run).forEach(r => runSel.append(h('option', { value: String(r), selected: String(cfg.run) === String(r) }, NS.Models.fmtRun(p.model, r) + ' · ' + new Date(r).toISOString().slice(5, 10))));
+        const run = meta ? meta.run : null, fhr = cfg.fhr == null ? 1 : +cfg.fhr, F = NS.Models.FIELDS[p.field];
+        if (run && !NS.Models.availableCached(p.model, run)) NS.Models.availableHours(p.model, run).then(() => renderLeft()).catch(() => {});   // mark hours not published yet
+        if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
+        const hours = run ? (NS.Models.availableCached(p.model, run) || M.hours(run)).filter(k => !(F.noF0 && k === 0)) : [];   // ◀ ▶ step through published hours only
+        const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) cfg.fhr = av[av.length - 1]; reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
         const hrSel = h('select', { 'aria-label': p.name + ' forecast hour', 'data-model-fhr': p.id, onchange: e => { cfg.fhr = +e.target.value; reload(); } },
-          (hours.length ? hours : [fhr]).map(f => h('option', { value: f, selected: f === fhr }, 'F' + String(f).padStart(2, '0') + (run ? ' · ' + NS.Models.fmtValid(run + f * 3600000) : ''))));
+          run ? NS.Models.hourOptions(h, p.model, run, fhr, F) : [h('option', { value: fhr, selected: true }, 'F' + String(fhr).padStart(2, '0'))]);
         const step = d => { const i = hours.indexOf(fhr) + d; if (i >= 0 && i < hours.length) { cfg.fhr = hours[i]; reload(); } };
         return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
           h('button', { class: 'btn sm', title: 'Previous hour', 'aria-label': 'Previous forecast hour', onclick: () => step(-1) }, '◀'), hrSel, h('button', { class: 'btn sm', title: 'Next hour', 'aria-label': 'Next forecast hour', onclick: () => step(1) }, '▶'),
