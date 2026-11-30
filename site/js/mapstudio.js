@@ -26,9 +26,34 @@
       const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
+        h('button', { class: 'btn', id: 'msLeftBtn', title: 'Show or hide the layers panel', onclick: () => panel('left') }, 'Layers'),
+        h('button', { class: 'btn', id: 'msRightBtn', title: 'Show or hide the feature properties panel', onclick: () => panel('right') }, 'Properties'),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
       root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline), right));
       document.body.append(root);
+      /* Side panels can be closed (× in the panel, or Layers / Properties in the top bar); the map takes the space. The left panel
+         is open by default, the right one opens by itself when a feature is selected or a drawing tool is picked. Remembered per browser. */
+      const pget = (k, d) => { try { const v = localStorage.getItem('nsgs.ms.' + k); return v == null ? d : v === '1'; } catch (e) { return d; } };
+      const pset = (k, v) => { try { localStorage.setItem('nsgs.ms.' + k, v ? '1' : '0'); } catch (e) {} };
+      const pOpen = { left: pget('left', true), right: false };
+      function panel(side, open) {
+        pOpen[side] = open == null ? !pOpen[side] : open; if (side === 'left') pset('left', pOpen.left);
+        root.classList.toggle('noleft', !pOpen.left); root.classList.toggle('noright', !pOpen.right);
+        const b = document.getElementById(side === 'left' ? 'msLeftBtn' : 'msRightBtn'); if (b) b.classList.toggle('on', pOpen[side]);
+        setTimeout(fit, 30);
+      }
+      panel('left', pOpen.left); panel('right', false);
+      const closeX = side => h('button', { class: 'pclose', 'aria-label': 'Close panel', title: 'Close panel', onclick: () => panel(side, false) }, '×');
+      /* Sections collapse on their header; less-used ones start closed. */
+      const SEC_CLOSED = ['Extent (W S E N)', 'Basemap', 'Basemap layers', 'GeoJSON', 'Saved map configurations'];
+      function collapsify(el) {
+        el.querySelectorAll(':scope > .sec').forEach(sec => {
+          const h4 = sec.querySelector(':scope > h4'); if (!h4) return; const t = h4.textContent.trim(), open = pget('sec.' + t, !SEC_CLOSED.includes(t));
+          sec.classList.add('fold'); sec.classList.toggle('closed', !open); h4.setAttribute('role', 'button'); h4.tabIndex = 0; h4.setAttribute('aria-expanded', String(open));
+          const tog = () => { const o = sec.classList.toggle('closed') === false; h4.setAttribute('aria-expanded', String(o)); pset('sec.' + t, o); };
+          h4.addEventListener('click', tog); h4.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+        });
+      }
 
       function fit() { const s = Math.min((stage.clientWidth - 24) / FW, (stage.clientHeight - 24) / FH); scaler.style.width = FW * s + 'px'; scaler.style.height = FH * s + 'px'; frame.style.transform = 'scale(' + s + ')'; frame.dataset.s = s; if (scene && scene.map) scene.map.resize(); }
       window.addEventListener('resize', fit);
@@ -44,7 +69,7 @@
         const f = { type: 'Feature', geometry, properties: p }; feats().push(f); push(); selectFeature(p.id); return f;
       }
       function deleteSel() { if (!selId) return; state.features.features = feats().filter(f => f.properties.id !== selId); selId = null; push(); drawSel(); }
-      function selectFeature(id) { selId = id; drawSel(); renderRight(); }
+      function selectFeature(id) { selId = id; drawSel(); renderRight(); if (id) panel('right', true); }
 
       /* ---------- draft + selection layers ---------- */
       function installDraft() {
@@ -128,7 +153,7 @@
         else { if (pts.length < 2) { toast('A line needs at least 2 points.', 'err'); return; } addFeature(k === 'route' ? 'route' : k, { type: 'LineString', coordinates: pts }, k === 'route' ? { lineStyle: 'dashed' } : k === 'track' ? { size: 7, pointLabels: '' } : {}); }
         setTool('select');
       }
-      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); }
+      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); if (t !== 'select' && t !== 'value') panel('right', true); }
       function renderTools() {
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
         Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
@@ -161,7 +186,7 @@
           tg.append(h('label', { class: 'lyr', style: avail ? '' : 'opacity:.5' }, h('input', { type: 'checkbox', checked: on && avail, disabled: !avail, onchange: e => { state.toggles[t.id] = e.target.checked; changed = true; scene.applyToggles(); } }), h('span', {}, t.name, avail ? '' : h('small', {}, 'not in this style')), h('span'))); });
         left.append(tg);
         const groups = {}; NS.Providers.forEach(p => (groups[p.group] = groups[p.group] || []).push(p));
-        const dl = h('div', { class: 'sec' }, h('h4', {}, 'Data layers'), h('div', { class: 'hint' }, 'Live layers are only shown when their source returns data. Snapshots are frozen when fetched.'));
+        const dl = h('div', { class: 'sec' }, h('h4', { title: 'Live layers are only shown when their source returns data. Snapshots are frozen when fetched.' }, 'Data layers'));
         // Filter + collapsible groups. Filtering toggles row visibility in place (no re-render), so the search box keeps focus.
         // Families (SPC Convective/Severe Weather, WPC WSSI, …) hold products (Categorical, Tornado, …), which hold the day layers (WeatherWise order).
         const gEls = [], isOn = p => !!(state.layers[p.id] && state.layers[p.id].on);
@@ -211,6 +236,7 @@
         dl.append(none); apply();
         left.append(dl);
         left.append(importExportSec(), savedViewsSec());
+        collapsify(left); left.prepend(closeX('left'));
         renderTimeline();
       }
       function layerRow(p) {
@@ -524,7 +550,7 @@
 
       /* ---------- right: feature properties ---------- */
       function renderRight() {
-        right.innerHTML = ''; const f = selId && byId(selId), p = f ? f.properties : defaults;
+        right.innerHTML = ''; right.append(closeX('right')); const f = selId && byId(selId), p = f ? f.properties : defaults;
         const row = (l, ...c) => h('div', { class: 'prop' }, h('label', {}, l), h('div', { class: 'ctl' }, ...c)); const ch = (k, v, live) => { p[k] = v; if (f) { scene.setFeatures(state.features); drawSel(); if (!live) push(); else changed = true; } };
         const col = (k, label) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(p[k] || '') ? p[k] : '#ffffff', 'aria-label': label, oninput: e => ch(k, e.target.value, true), onchange: () => f && push() });
         right.append(h('h4', { class: 'hint', style: 'text-transform:uppercase' }, f ? 'Selected: ' + (f.properties.kind) : 'Drawing style (new features)'));

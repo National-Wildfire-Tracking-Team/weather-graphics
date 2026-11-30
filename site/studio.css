@@ -253,3 +253,14 @@ details.lprod > .lyr { margin-left: 4px; }
 #msTimeline .tl-pick{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 #msTimeline .tl-pick select{max-width:190px}
 #msTimeline .tl-cities{display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;margin-left:4px}
+/* Map Studio: closeable side panels, collapsible sections */
+#mapStudio.noleft #msLeft,#mapStudio.noright #msRight{display:none}
+#msLeft,#msRight{position:relative}
+#msLeft .pclose,#msRight .pclose{position:sticky;top:0;float:right;margin:-4px -6px 0 4px;z-index:2;width:26px;height:26px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink-muted);font-size:20px;line-height:1;cursor:pointer}
+#msLeft .pclose:hover,#msRight .pclose:hover{background:var(--surface-hover);color:var(--ink)}
+#mapStudio .sec.fold>h4{cursor:pointer;user-select:none;display:flex;align-items:center;gap:6px;margin-bottom:6px}
+#mapStudio .sec.fold>h4::before{content:'';width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;transform:rotate(90deg);transition:transform .12s;flex:none}
+#mapStudio .sec.fold.closed>h4::before{transform:none}
+#mapStudio .sec.fold.closed>h4{margin-bottom:0}
+#mapStudio .sec.fold.closed>:not(h4){display:none}
+#mapStudio .sec.fold>h4:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
