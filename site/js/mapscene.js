@@ -338,8 +338,8 @@
         'circle-stroke-color': ['coalesce', ['get', 'stroke'], '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'trackdot'], 1.5, 2.5] } });
       add({ id: 'ns-labels', type: 'symbol', filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']], layout: {
         'text-field': ['get', 'label'], 'text-font': ['case', isVal, ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']], ['literal', FONT]], 'text-size': ['coalesce', ['get', 'labelSize'], 16],
-        'text-anchor': ['case', isVal, 'bottom', ['coalesce', ['get', 'labelAnchor'], 'top']],
-        'text-offset': ['case', isVal, ['literal', [0, -0.7]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12,
+        'text-anchor': ['case', ['==', ['get', 'pinned'], true], 'center', isVal, 'bottom', ['coalesce', ['get', 'labelAnchor'], 'top']],
+        'text-offset': ['case', ['==', ['get', 'pinned'], true], ['literal', [0, 0]], isVal, ['literal', [0, -0.7]], Pt, ['literal', [0, 1]], ['literal', [0, 0]]], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 12,
         'icon-image': ['case', isVal, 'ns-chip', ''], 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 6, 2, 6], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
         paint: { 'text-color': ['coalesce', ['get', 'labelColor'], '#FFFFFF'], 'text-halo-color': 'rgba(8,12,18,0.9)', 'text-halo-width': 1.6 } });
       // top of the stack

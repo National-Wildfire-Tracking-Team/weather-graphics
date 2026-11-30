@@ -2,7 +2,7 @@
    in mapState.features; the graphic re-renders it at export resolution. */
 (function () {
   const { h, toast } = NS.ui;
-  const DRAW = { marker: 'Marker', label: 'Label', line: 'Line', route: 'Route', polygon: 'Polygon', circle: 'Circle', arrow: 'Arrow', track: 'Track points' };
+  const DRAW = { marker: 'Marker', label: 'Label', value: 'Model value', line: 'Line', route: 'Route', polygon: 'Polygon', circle: 'Circle', arrow: 'Arrow', track: 'Track points' };
   const PRESET_ROLES = {
     observed: { stroke: '#E8EDF3', lineStyle: 'solid', strokeWidth: 4, fill: '#E8EDF3' },
     forecast: { stroke: '#F2B53D', lineStyle: 'dashed', strokeWidth: 4, fill: '#F2B53D' },
@@ -23,6 +23,7 @@
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
       const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud);
       const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
+      const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
@@ -115,6 +116,7 @@
         const ll = [e.lngLat.lng, e.lngLat.lat];
         if (tool === 'select') { if (dragging) return; const id = hit(e.point); selectFeature(id); return; }
         if (tool === 'marker') { addFeature('marker', { type: 'Point', coordinates: ll }, { label: '', size: defaults.size }); return; }
+        if (tool === 'value') { placeValue(ll); return; }
         if (tool === 'label') { addFeature('label', { type: 'Point', coordinates: ll }, { label: 'Label', size: 0, labelAnchor: 'center', labelSize: 22 }); return; }
         if (tool === 'circle') { if (!draft) { draft = { kind: 'circle', pts: [ll] }; drawDraft(); } else { const km = NS.geo.distKm(draft.pts[0], ll); if (km < 0.05) return; const c = draft.pts[0]; draft = null; drawDraft(); addFeature('circle', NS.geo.circlePolygon(c, km), { center: c, radiusKm: km }); setTool('select'); } return; }
         if (['line', 'route', 'polygon', 'arrow', 'track'].includes(tool)) { if (!draft) draft = { kind: tool, pts: [] }; draft.pts.push(ll); drawDraft(ll); }
@@ -129,7 +131,7 @@
       function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); }
       function renderTools() {
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
-        Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : ' — click on the map') }, l)));
+        Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
         toolbar.append(h('span', { class: 'sep', style: 'width:1px;height:20px;background:var(--border);margin:0 6px' }), h('button', { class: 'btn sm', onclick: undo, title: 'Undo (Ctrl+Z)', id: 'msUndo' }, 'Undo'), h('button', { class: 'btn sm', onclick: redo, title: 'Redo', id: 'msRedo' }, 'Redo'),
           h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
       }
@@ -229,6 +231,16 @@
             [['', 'all burn scars'], ['ero', 'only inside Excessive Rainfall areas'], ['flood', 'only inside Excessive Rainfall or flood warning areas']].map(([v, l]) => h('option', { value: v, selected: v === (cfg.within || '') }, l))),
             w ? h('span', { class: w.areas ? 'tag ok' : 'tag warn', 'data-within-count': p.id, style: 'margin-left:6px;white-space:normal' }, w.areas ? vis.features.length + ' of ' + w.of + ' inside' : 'Turn on a WPC Excessive Rainfall layer' + (w.mode === 'flood' ? ' or flood warnings' : '') + ' on this map') : null));
         }
+        if (cfg.on && p.id === 'evac-zones') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, 'Sources ', h('select', { 'data-evac-src': '', 'aria-label': 'Evacuation sources', onchange: async e => { cfg.src = e.target.value; changed = true; delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } },
+          [['both', 'Cal OES + FEMA IPAWS'], ['caloes', 'Cal OES only (California zones)'], ['ipaws', 'FEMA IPAWS only']].map(([v, l]) => h('option', { value: v, selected: v === (cfg.src || 'both') }, l))),
+          cfg.src === 'caloes' ? null : h('select', { 'data-evac-hours': '', 'aria-label': 'IPAWS alerts sent within', style: 'margin-left:4px', title: 'FEMA IPAWS alerts sent within this time (an alert\'s expiry is only its broadcast window)', onchange: async e => { cfg.hours = +e.target.value; changed = true; delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } },
+            [24, 48, 72].map(v => h('option', { value: v, selected: v === (+cfg.hours || 48) }, 'IPAWS: last ' + v + ' h'))),
+          (() => { const d = state.layerData[p.id] && state.layerData[p.id].data, fs = (d && d.features) || [], n = s => fs.filter(f => f.properties.src === s).length; return d ? h('span', { class: 'tag ' + (fs.length ? 'ok' : 'warn'), 'data-evac-count': '', style: 'margin-left:6px;white-space:normal' }, fs.length ? [n('Cal OES') ? n('Cal OES') + ' Cal OES zones' : '', n('FEMA IPAWS') ? n('FEMA IPAWS') + ' IPAWS alert areas' : ''].filter(Boolean).join(' · ') : 'No active evacuation zones') : null; })(),
+          h('div', { class: 'evac-colors', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px' }, Object.entries(NS.EVAC_STATUS).map(([k, [t, def]]) => h('label', { class: 'hint', style: 'display:flex;align-items:center;gap:4px' },
+            h('input', { type: 'color', 'data-evac-color': k, 'aria-label': t + ' color', value: (cfg.colors && cfg.colors[k]) || def, style: 'width:26px;height:20px;padding:0',
+              oninput: e => { cfg.colors = Object.assign({}, cfg.colors, { [k]: e.target.value }); changed = true; const d = state.layerData[p.id]; if (d && d.data) NS.evacColor(d.data, cfg); scene.installOverlays(); } }),
+            { order: 'Order', warning: 'Warning', shelter: 'Shelter in place' }[k]))),
+          (() => { const d = state.layerData[p.id] && state.layerData[p.id].data; return d && d.stale ? h('div', { class: 'hint', 'data-evac-stale': '' }, d.stale + '.') : null; })()));
         if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
       }
@@ -265,12 +277,37 @@
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
-        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); updateTimeline(p);
+        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); fastValues(p); updateTimeline(p);
+      }
+      /* Value labels follow every frame shown (scrub / Play) from the frame's own values (data.sample); the picked step is then
+         re-read from the exact grid by refreshValues (settle). */
+      function fastValues(p) {
+        const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.sample) return;
+        const vs = feats().filter(f => f.properties.kind === 'value' && f.properties.valueOf === p.id); if (!vs.length) return;
+        const desc = p.describe(d);
+        vs.forEach(f => { const q = f.properties, [lon, lat] = f.geometry.coordinates; q.label = NS.Models.fmtValue(d.meta.field, d.sample(lon, lat), q.valueUnits); q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + desc; });
+        scene.setFeatures(state.features); changed = true;
+      }
+      /* Switch the player's layer to another model / field (same run when the model stays, same forecast hour where it exists). */
+      async function switchModel(p, model, field) {
+        const F = NS.Models.FIELDS[field]; if (!F.models.includes(model)) field = Object.keys(NS.Models.FIELDS).find(k => NS.Models.FIELDS[k].models.includes(model) && k === p.field) || 'temp';
+        const id = 'model-' + model + '-' + field, q = NS.Providers.find(x => x.id === id); if (!q || q.id === p.id) return;
+        stopLoop(p.id); const old = state.layers[p.id], same = model === p.model, M = NS.Models.MODELS[model];
+        let fhr = Math.min(+old.fhr || 1, model === 'hrrr' ? 18 : 384); if (NS.Models.FIELDS[field].noF0 && !fhr) fhr = 1;
+        if (model === 'gfs' && fhr > 120 && fhr % 3) fhr -= fhr % 3;
+        state.layers[id] = Object.assign({ opacity: 0.85 }, state.layers[id], { on: true, run: same ? old.run : 'latest', fhr, min: 0, opacity: old.opacity == null ? 0.85 : old.opacity, cityValues: old.cityValues });
+        old.on = false; const o = state.layerOrder.indexOf(p.id), o2 = state.layerOrder.indexOf(id); if (o2 >= 0) state.layerOrder.splice(o2, 1);
+        if (o >= 0) state.layerOrder.splice(state.layerOrder.indexOf(p.id), 1, id); else state.layerOrder.unshift(id);
+        feats().forEach(f => { if (f.properties.kind === 'value' && f.properties.valueOf === p.id) f.properties.valueOf = id; });
+        tlId = id; changed = true; delete state.layerData[id]; tlTarget[id] = tlShown[id] = undefined;
+        renderTimeline(); await NS.fetchLayer(state, id, renderLeft); scene.installOverlays(); renderLeft();
+        if (!state.layerData[id]) { const e = NS.layerStatus[id]; toast(M.name + ' ' + NS.Models.FIELDS[field].name + ': ' + ((e && e.error) || 'could not load'), 'err', 7000); return; }
+        if (state.layers[id].cityValues) labelCities(q, true, true); else refreshValues(q);
       }
       /* After a step is picked (not while dragging or playing): value labels follow it, the left panel shows it. */
       function settle(p) {
         if (scrub || loops[p.id]) return; renderLeft();
-        if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) labelCities(p, true);
+        refreshValues(p);
       }
       async function goTo(p, k) {
         const meta = metaOf(p); if (!meta || tlTarget[p.id] === k && tlShown[p.id] === k) return;
@@ -314,7 +351,7 @@
       }
       function renderTimeline() {
         if (scrub) return;
-        const ps = modelLayers(), was = timeline.hidden; timeline.innerHTML = ''; timeline.hidden = !ps.length;
+        const ps = modelLayers(), was = timeline.hidden; timeline.innerHTML = ''; timeline.hidden = !ps.length; if (!ps.length) validPill.hidden = true;
         if (was !== timeline.hidden) setTimeout(fit, 0);
         if (!ps.length) return;
         const p = ps.find(x => x.id === tlId) || ps[0]; tlId = p.id;
@@ -340,11 +377,17 @@
         // hour numbers under the strip, spaced so they never crowd
         const whole = steps.filter(s => Math.abs(s.k - Math.round(s.k)) < 1e-6), span = whole.length ? whole[whole.length - 1].k - whole[0].k : 0;
         const stride = [1, 2, 3, 6, 12, 24, 48].find(x => span / x <= 16) || 48;
-        const ticks = h('div', { class: 'tl-ticks', 'aria-hidden': 'true' }, steps.map((s, i) => Math.abs(s.k - Math.round(s.k)) < 1e-6 && Math.round(s.k) % stride === 0 ? h('span', { style: 'left:' + ((i + 0.5) / n * 100) + '%' }, String(Math.round(s.k)).padStart(2, '0')) : null));
+        const tickText = k => { const d = new Date(run + k * 3600000), hr = d.getHours(); const day = d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(); return stride >= 24 || hr === 0 ? day : ((hr + 11) % 12 + 1) + (hr < 12 ? 'a' : 'p'); };
+        const ticks = h('div', { class: 'tl-ticks', 'aria-hidden': 'true' }, steps.map((s, i) => Math.abs(s.k - Math.round(s.k)) < 1e-6 && Math.round(s.k) % stride === 0 ? h('span', { style: 'left:' + ((i + 0.5) / n * 100) + '%', title: 'F' + String(Math.round(s.k)).padStart(2, '0') }, tickText(Math.round(s.k))) : null));
+        const FL = NS.Models.FIELDS, fieldsOf = mid => Object.keys(FL).filter(k => FL[k].models.includes(mid));
         timeline.append(
-          ps.length > 1 ? h('select', { 'aria-label': 'Timeline layer', 'data-tl-layer': '', onchange: e => { tlId = e.target.value; renderTimeline(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === p.id }, x.name)))
-            : h('span', { class: 'tl-name', title: p.name }, p.name),
-          h('span', { class: 'tl-run' }, run ? NS.Models.fmtRun(p.model, run) : 'Loading…'),
+          ...(ps.length > 1 ? [h('select', { 'aria-label': 'Timeline layer', 'data-tl-layer': '', title: 'Model layer the player drives', onchange: e => { tlId = e.target.value; renderTimeline(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === p.id }, x.name)))] : []),
+          h('div', { class: 'tl-pick' },
+            h('select', { 'aria-label': 'Model', 'data-tl-model': '', onchange: e => switchModel(p, e.target.value, p.field) }, Object.values(NS.Models.MODELS).map(M => h('option', { value: M.id, selected: M.id === p.model }, M.name))),
+            h('select', { 'aria-label': 'Model field', 'data-tl-field': '', onchange: e => switchModel(p, p.model, e.target.value) }, fieldsOf(p.model).map(k => h('option', { value: k, selected: k === p.field }, FL[k].name))),
+            h('select', { 'aria-label': 'Model run', 'data-tl-run': '', onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reloadModel(p); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest')),
+            h('label', { class: 'tl-cities', title: 'Model amount under every city label on the map, updated on every frame' }, h('input', { type: 'checkbox', 'data-tl-cities': '', checked: !!cfg.cityValues, disabled: !meta, onchange: e => { cfg.cityValues = e.target.checked; changed = true;
+              if (cfg.cityValues) labelCities(p, true, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id && !f.properties.pinned)); push(); } } }), 'City values')),
           h('div', { class: 'tl-btns' },
             btn('⏮', 'First forecast step', () => go(0, 1)),
             btn('◀', 'Previous forecast hour', () => go(cur() - 1, -1)),
@@ -370,17 +413,19 @@
         const lab = timeline.querySelector('.tl-label'); if (!lab || !meta) return;
         const st = stepOf(k), loading = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] && !L, ready = L && C ? L.list.filter(x => C.frames.has(x)).length : 0;
         lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (loading ? ' · loading…' : '') + (L && ready < L.list.length ? ' · loading ' + ready + '/' + L.list.length : '');
+        validPill.hidden = false; validPill.textContent = NS.Models.fmtValidLong(meta.run + k * 3600000, st.fhr, st.min);
+      }
+      async function reloadModel(p) {
+        stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
+        // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
+        if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
+          if (state.layerData[p.id]) { if (state.layers[p.id].cityValues) await labelCities(p, true, true); else await refreshValues(p); } else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
+        }
       }
       /* Model layers (HRRR/GFS on AWS): run picker and value labels here; forecast steps and Play are on the timeline under the map. */
       function modelControls(p, cfg) {
         const meta = metaOf(p);
-        const reload = async () => {
-          stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
-          // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
-          if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
-            if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
-          }
-        };
+        const reload = () => reloadModel(p);
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
         const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
         const onTl = tlId === p.id || !modelLayers().some(x => x.id === tlId);
@@ -390,20 +435,42 @@
             : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the timeline'),
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
-      async function labelCities(p, quiet) {
+      async function labelCities(p, quiet, units) {
         const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.meta) return;
-        let fld; try { fld = await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        let fld; try { fld = d.sample ? { sample: d.sample } : await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr, d.meta.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
         const ids = ((map.getStyle() || {}).layers || []).filter(l => l.type === 'symbol' && !/^ns-/.test(l.id) && /(city|settlement|place|town)/.test(l.id) && /label/.test(l.id) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
         const seen = new Set(), out = [];
         map.queryRenderedFeatures({ layers: ids }).forEach(f => {
           const nm = f.properties.name_en || f.properties.name; if (!nm || seen.has(nm) || f.geometry.type !== 'Point') return; seen.add(nm);
-          const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
-          const F = NS.Models.FIELDS[d.meta.field], txt = F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
-          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
+          const [lon, lat] = f.geometry.coordinates, v = fld.sample ? fld.sample(lon, lat) : NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
+          const txt = NS.Models.fmtValue(d.meta.field, v, units);
+          out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueUnits: !!units, valueNote: nm + ' · ' + p.describe(d) }) });
         });
         if (!out.length) { toast('No city labels are visible on the map to label. Turn on city labels or zoom in.', 'err'); return; }
-        state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)).concat(out); push();
+        state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id && !f.properties.pinned)).concat(out); push();
+        if (fld.sample && !loops[p.id]) refreshValues(p);   // frame values first, then the exact grid
         if (!quiet) toast(out.length + ' value labels added (' + p.describe(d) + '). They are redone automatically when you change the hour or run.', 'ok', 7000);
+      }
+      /* "Model value" labels: the model amount at a clicked point (kind 'value', pinned, centred on the point). Like city values
+         they are redone for every forecast hour (here, after Apply, and per frame in GIF / Animation exports). */
+      const valueLayers = () => modelLayers().filter(p => metaOf(p));
+      async function placeValue(ll) {
+        const ps = valueLayers(), p = ps.find(x => x.id === tlId) || ps[0];
+        if (!p) { toast('Turn on an HRRR or GFS layer first (Data layers → NOAA Models), then click the map to label its amount.', 'err', 6000); return; }
+        const d = metaOf(p); let fld;
+        try { fld = await NS.Models.loadField(d.model, d.field, d.run, d.fhr, d.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        const v = NS.Models.value(fld, ll[0], ll[1]);
+        if (isNaN(v)) { toast('That point is outside the ' + NS.Models.MODELS[d.model].name + ' grid.', 'err'); return; }
+        addFeature('value', { type: 'Point', coordinates: ll }, { label: NS.Models.fmtValue(d.field, v, true), valueUnits: true, pinned: true, size: 0, labelSize: 26, labelColor: '#FFFFFF', valueOf: p.id, valueNote: 'Point · ' + p.describe(state.layerData[p.id].data) });
+      }
+      /* Re-read every value label of a layer (city values and Model value labels) at the step shown, in place. */
+      async function refreshValues(p) {
+        const vs = feats().filter(f => f.properties.kind === 'value' && f.properties.valueOf === p.id), d = metaOf(p); if (!vs.length || !d) return;
+        let fld; try { fld = await NS.Models.loadField(d.model, d.field, d.run, d.fhr, d.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        if (metaOf(p) !== d) return;   // a newer step was picked meanwhile
+        const desc = p.describe(state.layerData[p.id].data);
+        vs.forEach(f => { const q = f.properties, [lon, lat] = f.geometry.coordinates; q.label = NS.Models.fmtValue(d.field, NS.Models.value(fld, lon, lat), q.valueUnits); q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + desc; });
+        push();
       }
       function moveLayer(id, dir) { const o = state.layerOrder, i = o.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; changed = true; scene.installOverlays(); }
       async function applyStyle() { try { await scene.setStyle(state); } catch (e) { toast('Could not load that style: ' + e.message, 'err'); } renderLeft(); }
@@ -451,7 +518,13 @@
         const col = (k, label) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(p[k] || '') ? p[k] : '#ffffff', 'aria-label': label, oninput: e => ch(k, e.target.value, true), onchange: () => f && push() });
         right.append(h('h4', { class: 'hint', style: 'text-transform:uppercase' }, f ? 'Selected: ' + (f.properties.kind) : 'Drawing style (new features)'));
         const kind = f ? f.properties.kind : null, isPoint = kind === 'marker' || kind === 'label', isLine = kind === 'line' || kind === 'route' || kind === 'arrow' || kind === 'track', isPoly = kind === 'polygon' || kind === 'circle';
-        if (f) right.append(row('Label', h('input', { type: 'text', id: 'featLabel', value: p.label || '', oninput: e => ch('label', e.target.value, true), onchange: () => push() })));
+        if (f && kind === 'value') {
+          const ps = valueLayers();
+          right.append(row('Model value', h('select', { 'aria-label': 'Model layer for this value', id: 'valueOf', onchange: e => { p.valueOf = e.target.value; const q = NS.Providers.find(x => x.id === p.valueOf); if (q) refreshValues(q); } },
+              ps.some(x => x.id === p.valueOf) ? [] : [h('option', { value: p.valueOf, selected: true }, 'Layer turned off')], ps.map(x => h('option', { value: x.id, selected: x.id === p.valueOf }, x.name)))),
+            row('Units', h('label', {}, h('input', { type: 'checkbox', id: 'valueUnits', checked: !!p.valueUnits, onchange: e => { p.valueUnits = e.target.checked; const q = NS.Providers.find(x => x.id === p.valueOf); if (q) refreshValues(q); } }), ' show (mph, °, ")')),
+            h('div', { class: 'hint', style: 'margin-bottom:6px' }, (p.valueNote || '') + '. The number is redone whenever the forecast hour or run changes; drag the label to move it.'));
+        } else if (f) right.append(row('Label', h('input', { type: 'text', id: 'featLabel', value: p.label || '', oninput: e => ch('label', e.target.value, true), onchange: () => push() })));
         if (!f || isLine || isPoly) right.append(row('Stroke', col('stroke', 'Stroke color'), h('input', { type: 'number', min: 0, max: 40, step: 0.5, value: p.strokeWidth, 'aria-label': 'Stroke width', onchange: e => ch('strokeWidth', +e.target.value) })));
         if (!f || isPoint) right.append(row('Marker', col('fill', 'Marker fill'), col('stroke', 'Marker outline'), h('input', { type: 'number', min: 0, max: 60, value: p.size, 'aria-label': 'Marker size', onchange: e => ch('size', +e.target.value) })));
         if (!f || isPoly) right.append(row('Fill', col('fill', 'Fill color')), row('Fill opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: p.fillOpacity == null ? 0.35 : p.fillOpacity, 'aria-label': 'Fill opacity', oninput: e => ch('fillOpacity', +e.target.value, true), onchange: () => f && push() })));
@@ -483,6 +556,7 @@
       fit(); map.resize(); if (!state.fit && state.size && state.extent && (state.size[0] !== FW || state.size[1] !== FH)) scene.fit(state.extent, 0);
       installDraft(); refreshAll();
       map.on('mousemove', e => { hud.textContent = e.lngLat.lat.toFixed(4) + ', ' + e.lngLat.lng.toFixed(4) + ' · z' + map.getZoom().toFixed(2) + ' · brg ' + Math.round(map.getBearing()) + '° · pitch ' + Math.round(map.getPitch()) + '°'; onMove(e); });
+      let mvT = 0; map.on('moveend', () => { clearTimeout(mvT); mvT = setTimeout(() => { const p = modelLayers().find(x => x.id === tlId); if (p && state.layers[p.id].cityValues && metaOf(p) && !scrub) labelCities(p, true, true); }, 400); });   // City values follow the cities shown
       map.on('click', onClick); map.on('dblclick', onDbl); map.on('mousedown', onDown); window.addEventListener('mouseup', onUp);
       keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) return; if (document.querySelector('dialog[open]')) return;
         if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }

@@ -477,6 +477,71 @@
       return FC(out.map(f => lg(f, year + ' BURN SCARS', 'wildfires ' + (min ? min.toLocaleString() + '+ acres' : 'of all sizes') + ' · NIFC', -year, col)));
     }
   });
+  /* Evacuation zones: Cal OES California Active Evacuation Zones (county Genasys/Zonehaven zone polygons, ~10 min refresh) plus
+     FEMA IPAWS evacuation alerts with their own alert-area polygons (state/local WEA/EAS messages, the ones PBS WARN relays; OpenFEMA
+     archive, hours to ~1 day behind). Only official polygons are drawn: IPAWS alerts that name counties without a polygon are left out
+     (a whole county would overstate the area), as are cancelled, superseded, lifted and test messages. An IPAWS message's expiry is only
+     its broadcast window (often an hour), not the end of the evacuation, so alerts are kept by send time: cfg.hours (24 / 48 / 72, default 48: the archive itself runs up to a day behind).
+     cfg.src: 'both' | 'caloes' | 'ipaws'. */
+  const CALOES_MAX_AGE = 30 * 24 * 3600000;
+  const CALOES_ZONES = 'https://services.arcgis.com/BLN4oKB0N1YSgvY8/arcgis/rest/services/CA_EVACUATIONS_CalOESHosted_view/FeatureServer/0/query';
+  const EVAC_STATUS = { order: ['EVACUATION ORDER', '#E8202A', 0], warning: ['EVACUATION WARNING', '#FFC21A', 1], shelter: ['SHELTER IN PLACE', '#B565F0', 2] };
+  /* Status colors (cfg.colors overrides the defaults; set from the layer row in Map Studio). Recolors the features in place. */
+  const evacColor = NS.evacColor = (fc, cfg) => { const c = (cfg && cfg.colors) || {}; (fc.features || []).forEach(f => { const q = f.properties, col = c[q.evac] || (EVAC_STATUS[q.evac] || [])[1]; if (col) { q.color = q.fill = q.stroke = col; } }); return fc; };
+  NS.EVAC_STATUS = EVAC_STATUS;
+  const evacKey = t => /shelter[- ]in[- ]place/i.test(t) ? 'shelter' : /warning|prepare|voluntary|advis/i.test(t) && !/order|immediate|mandatory/i.test(t) ? 'warning' : 'order';
+  const EVAC_RE = /evacuat|shelter[- ]in[- ]place|evacuaci[oó]n/i, LIFTED_RE = /\b(lifted|rescinded|all clear|cancel(l)?ed|repopulat|return home|may return)\b/i;
+  async function caloesZones() {
+    const q = new URLSearchParams({ where: 'STATUS IS NOT NULL', outFields: 'COUNTY,CITY,ZONE_NAME,ZONE_ID,STATUS,NOTES,EDIT_DATE,EditDate', outSR: '4326', maxAllowableOffset: '0.0002', geometryPrecision: '5', resultRecordCount: '4000', f: 'geojson' });
+    const d = await fetchJSON(CALOES_ZONES + '?' + q, 45000);
+    if (d.error) throw new Error('Cal OES: ' + (d.error.message || 'query failed'));
+    // The statewide feed keeps zones some counties never cleared (e.g. 2023 flood orders): a zone whose county edit is over 30 days old is
+    // left out and counted, so a stale order is never drawn as current.
+    const fresh = [], stale = [], old = Date.now() - CALOES_MAX_AGE;
+    (d.features || []).filter(f => f.geometry).forEach(f => { const t = f.properties.EDIT_DATE || f.properties.EditDate; (t && t < old ? stale : fresh).push(f); });
+    const out = fresh.map(f => { const a = f.properties, k = evacKey(a.STATUS || ''), st = EVAC_STATUS[k];
+      return lg({ type: 'Feature', geometry: f.geometry, properties: { evac: k, src: 'Cal OES', status: a.STATUS, county: a.COUNTY, zone: a.ZONE_NAME || a.ZONE_ID, reason: a.NOTES || '', updated: a.EDIT_DATE || a.EditDate } }, st[0], 'Cal OES zones', st[2], st[1]); });
+    out.stale = stale.length ? stale.length + ' Cal OES zone' + (stale.length === 1 ? '' : 's') + ' not updated in 30+ days left out (' + [...new Set(stale.map(f => (f.properties.COUNTY || '?').replace(/\b\w+/g, w => w[0] + w.slice(1).toLowerCase()) + ' ' + new Date(f.properties.EDIT_DATE || f.properties.EditDate).getFullYear()))].join(', ') + ')' : '';
+    return out;
+  }
+  async function ipawsEvac(hours) {
+    const since = new Date(Date.now() - hours * 3600000).toISOString();
+    const q = '$top=1000&$orderby=sent%20desc&$select=id,identifier,sender,sent,status,msgType,info,originalMessage&$filter=' + encodeURIComponent("sent ge '" + since + "' and status eq 'Actual'");
+    const d = await fetchJSON('https://www.fema.gov/api/open/v1/IpawsArchivedAlerts?' + q, 45000), rows = d.IpawsArchivedAlerts || [];
+    const replaced = new Set();   // alerts updated or cancelled by a later message (CAP <references>: sender,identifier,sent)
+    rows.forEach(r => { const m = /<references>([^<]*)<\/references>/.exec(r.originalMessage || ''); if (m) m[1].trim().split(/\s+/).forEach(ref => replaced.add(ref.split(',')[1])); });
+    const out = [];
+    rows.forEach(r => {
+      if (r.msgType === 'Cancel' || replaced.has(r.identifier)) return;
+      const infos = r.info || [], i = infos.find(x => /^en/i.test(x.language || '')) || infos[0]; if (!i) return;
+      if (/nws|noaa/i.test((r.sender || '') + (i.senderName || ''))) return;   // NWS alerts: NWS Alerts layers
+      const codes = (i.eventCode || []).map(c => c.value); if (codes.some(c => ['RWT', 'RMT', 'DMO', 'NPT', 'NMN', 'ADR'].includes(c))) return;
+      const par = n => ((i.parameter || []).find(x => x.name === n) || {}).value || '', wea = par('CMAMtext'), text = [i.event, i.headline, wea, par('CMAMlongtext'), i.instruction].join(' ');
+      if (!codes.some(c => c === 'EVI' || c === 'SPW') && !EVAC_RE.test(text)) return;
+      if (LIFTED_RE.test([i.headline, wea].join(' '))) return;
+      const k = codes.includes('SPW') ? 'shelter' : codes.includes('EVI') ? 'order' : evacKey(text), st = EVAC_STATUS[k];
+      (i.area || []).forEach(a => {
+        const geoms = [];
+        if (a.polygon && typeof a.polygon === 'object' && a.polygon.type) geoms.push(a.polygon);
+        else if (typeof a.polygon === 'string' && a.polygon.trim()) { const ring = a.polygon.trim().split(/\s+/).map(pt => pt.split(',').map(Number)).map(([la, lo]) => [lo, la]); if (ring.length > 3) geoms.push({ type: 'Polygon', coordinates: [ring] }); }
+        [].concat(a.circle || []).forEach(c => { const m = /^\s*(-?[\d.]+),\s*(-?[\d.]+)\s+([\d.]+)/.exec(c); if (m && +m[3] > 0) geoms.push(NS.geo.circlePolygon([+m[2], +m[1]], +m[3])); });
+        geoms.forEach(g => out.push(lg({ type: 'Feature', geometry: g, properties: { evac: k, src: 'FEMA IPAWS', status: st[0], sender: i.senderName || r.sender, headline: wea || i.headline || i.event, area: a.areaDesc || '', sent: r.sent, expires: i.expires } }, st[0], 'FEMA IPAWS alerts, last ' + hours + ' h', st[2], st[1])));
+      });
+    });
+    return out;
+  }
+  const evacZones = () => outlookLayer({
+    id: 'evac-zones', group: 'Incidents', name: 'Evacuation zones (Cal OES + FEMA IPAWS)', style: { color: '#E8202A', kind: 'poly', perFeatureColor: true, fillOpacity: 0.75, casing: '#1A0F08' }, lineWidth: 1.6,
+    attribution: 'Cal OES California Active Evacuation Zones; FEMA IPAWS (OpenFEMA)', updateFreq: 'Cal OES about every 10 minutes; IPAWS archive hours to ~1 day behind; refresh manually', staleAfter: 30 * MIN,
+    supplies: 'Active evacuation orders and warnings: California zone polygons from Cal OES (county Genasys/Zonehaven zones), plus evacuation and shelter-in-place alerts from state and local alerting authorities via FEMA IPAWS (Wireless Emergency Alerts / EAS, what PBS WARN relays) drawn with the alert\'s own area polygon. Red = evacuation order, yellow = warning, purple = shelter in place.',
+    limitations: 'Cal OES covers California only; zones whose county edit is over 30 days old are left out (the statewide feed still holds some never-cleared 2023 orders) and the layer says how many. IPAWS comes from the OpenFEMA archive, which runs hours to about a day behind real time, so a new order can be missing; IPAWS alerts are shown if sent in the last 24 / 48 / 72 hours (default 48) (an alert\'s expiry is only its broadcast window), so check that each is still in effect; IPAWS alerts that only name counties (no polygon) are left out. NWS-issued evacuation alerts are in NWS Alerts → Any alert type. Not every county publishes zones or uses IPAWS: confirm every zone with the county OES or sheriff before going on air. Snapshot is frozen when fetched; press Refresh to update.',
+    async fetch(cfg) {
+      const src = (cfg && cfg.src) || 'both', hours = [24, 48, 72].includes(+(cfg && cfg.hours)) ? +cfg.hours : 48, jobs = [];
+      if (src !== 'ipaws') jobs.push(caloesZones().catch(e => { throw new Error('Cal OES evacuation zones could not be read (' + e.message + ').'); }));
+      if (src !== 'caloes') jobs.push(ipawsEvac(hours).catch(e => { throw new Error('FEMA IPAWS alerts could not be read (' + e.message + '). Pick "Cal OES only" to map California zones without them.'); }));
+      const parts = await Promise.all(jobs), fc = FC(parts.flat()), stale = parts.map(x => x.stale).filter(Boolean).join('; '); if (stale) fc.stale = stale; return evacColor(fc, cfg);
+    }
+  });
   window.NS.Providers = [
     nwsAlert('nws-tornado', 'Tornado warnings', 'Tornado Warning', '#F2453D'),
     nwsAlert('nws-svr', 'Severe thunderstorm warnings', 'Severe Thunderstorm Warning', '#F2B53D'),
@@ -523,6 +588,7 @@
       }
     },
     ...[[2025, '#FF9A3C'], [2024, '#FFD93B']].map(([y, col]) => burnScars(y, col)),
+    evacZones(),
     {
       id: 'radar-nexrad', group: 'Radar', name: 'NEXRAD radar mosaic (current)', mode: 'raster', style: {},
       tiles: ['https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 9,
@@ -601,7 +667,7 @@
     // Checked 2026-10-12: NOAA NDFD temperature MapServer is stale (time extent ends 2025-08-28); FEMA NFHL flood zones export rendered
     // blank in testing and is zoom-limited; no national authoritative wind-grid, evacuation-zone or historical-track service was found.
     ...[['wind-data', 'Wind data'], ['temp-data', 'Temperature data'],
-        ['evac-zones', 'Evacuation zones'], ['flood-zones', 'Flood zones'], ['storm-history', 'Historical storm tracks']].map(([id, name]) => ({
+        ['flood-zones', 'Flood zones'], ['storm-history', 'Historical storm tracks']].map(([id, name]) => ({
       id, group: 'Not configured', name, mode: 'none', supplies: name + '.', attribution: '', updateFreq: 'n/a', unconfigured: true,
       limitations: 'No verified data source is configured yet. Import GeoJSON from an authoritative source as a custom layer in the meantime.'
     }))
@@ -624,7 +690,7 @@
     ['NOAA Models (AWS)', [['HRRR', /^model-hrrr-/], ['GFS', /^model-gfs-/]]],
     ['NWS Alerts', [['Warnings', /^nws-(tornado|svr|ffw|flood)$/], ['Any alert type', /^nws-custom$/]]],
     ['Radar', [['Radar', /^radar-/]]],
-    ['Fire incidents', [['Perimeters', /^nifc-/], ['Burn scars', /^burn-\d{4}$/]]],
+    ['Fire incidents', [['Perimeters', /^nifc-/], ['Burn scars', /^burn-\d{4}$/], ['Evacuations', /^evac-zones$/]]],
     ['Boundaries', [['Counties', /^us-counties$/]]]
   ];
   {

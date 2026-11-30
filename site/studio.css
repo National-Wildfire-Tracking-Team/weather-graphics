@@ -248,3 +248,8 @@ details.lprod > .lyr { margin-left: 4px; }
 .where:hover{border-color:var(--accent);background:var(--surface-hover)}
 .where span{color:var(--ink-muted);font-size:12px}
 #msTimeline .tl-play{min-width:40px;font-size:14px}
+#msValid{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:3;background:#F2C230;color:#0C1119;font:600 14px var(--font-sans);padding:3px 14px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.45);white-space:nowrap;pointer-events:none}
+#msValid[hidden]{display:none}
+#msTimeline .tl-pick{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#msTimeline .tl-pick select{max-width:190px}
+#msTimeline .tl-cities{display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;margin-left:4px}
