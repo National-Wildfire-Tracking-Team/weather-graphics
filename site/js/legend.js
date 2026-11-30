@@ -17,7 +17,7 @@
   NS.legendEntries = function (state) {
     const out = new Map();
     outlookLayers(state).forEach(p => {
-      const snap = state.layerData[p.id], feats = snap && snap.data && snap.data.features || [];
+      const snap = state.layerData[p.id], vis = snap && snap.data && NS.visibleData ? NS.visibleData(state, p) : snap && snap.data, feats = vis && vis.features || [];
       if (p.id === 'nws-custom' || p.legend) {   // features carry their own legend text (providers.js) or an NWS event name
         const gi = 7 + NS.Providers.indexOf(p);
         feats.forEach(f => {

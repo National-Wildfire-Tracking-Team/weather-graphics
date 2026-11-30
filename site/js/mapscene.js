@@ -214,7 +214,7 @@
       NS.Providers.forEach(p => {
         if (p.mode === 'none') return;
         const cfg = s.layers[p.id], on = !!(cfg && cfg.on), op = cfg && cfg.opacity != null ? cfg.opacity : 0.85, sid = 'ns-ov-' + p.id;
-        const ids = [sid + '-fill', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
+        const ids = [sid + '-fill', sid + '-case', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
         if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
           if (p.mode === 'image') { ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-')).forEach(l => m.removeLayer(l.id)); for (let k = 0; k < 400; k++) if (m.getSource(sid + '-' + k)) m.removeSource(sid + '-' + k); if (this._imgKey) delete this._imgKey[p.id]; }
           return; }
@@ -237,23 +237,24 @@
           });
           return;
         }
-        const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? snap.data : emptyFC());
+        const snap = s.layerData[p.id]; const data = p.mode === 'geojson-static' ? (NS.staticCache[p.id] || emptyFC()) : (snap && snap.data ? NS.visibleData(s, p) : emptyFC());
         if (!m.getSource(sid)) m.addSource(sid, { type: 'geojson', data }); else m.getSource(sid).setData(data);
         const col0 = (cfg && cfg.color) || (p.style && p.style.color) || '#F2453D', col = p.style && p.style.perFeatureColor ? ['coalesce', ['get', 'color'], col0] : col0;
         const solid = (p.style && p.style.solid) || (cfg && cfg.solid);
-        const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : 0.35 * op / 0.85;   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
+        const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : Math.min(1, ((p.style && p.style.fillOpacity) || 0.35) * op / 0.85);   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
         else {
           if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
-          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
+          if (p.style.casing && !m.getLayer(sid + '-case')) m.addLayer({ id: sid + '-case', type: 'line', source: sid, paint: { 'line-color': p.style.casing, 'line-width': 4.5, 'line-opacity': Math.min(1, op / 0.85) } }, before);   // dark edge so bright fills stand out on any background
+          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || p.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
           if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', fillOp);
-          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
+          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || p.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
         }
       });
       // layer order: later in layerOrder = higher
       const all = ((m.getStyle() || {}).layers || []).map(l => l.id);
       order.forEach(id => {
-        ['-fill', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
+        ['-fill', '-case', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
         all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, before));
       });
     }
@@ -339,6 +340,41 @@
     const age = Date.now() - snap.fetchedAt, n = NS.layerCount(snap.static ? NS.staticCache[p.id] : snap.data), when = new Date(snap.fetchedAt).toLocaleString();
     if (p.staleAfter && age > p.staleAfter) return { state: 'stale', text: 'Stale · fetched ' + when + (n ? ' · ' + n + ' features' : ' · empty') };
     return { state: n ? 'ok' : 'empty', text: (n ? n + ' features' : 'Fetched; no active features') + ' · ' + when };
+  };
+  /* "Only inside flood-risk areas" (layers with `within`, e.g. burn scars): keep the features that touch an Excessive Rainfall
+     Outlook area ('ero') or also a flood / flash flood warning ('flood') from the layers that are on in the same map.
+     Used by the map (preview and export) and the legend, so they always agree. Cached per data snapshot. */
+  const FLOOD_EVENT = /Flood/i;
+  function floodAreas(state, mode) {
+    const out = [];
+    (state.layerOrder || []).forEach(id => {
+      const c = state.layers[id], snap = state.layerData[id], fs = snap && snap.data && snap.data.features; if (!c || !c.on || !fs) return;
+      if (/^ero-d\d$/.test(id)) out.push(...fs);
+      else if (id === 'hazards-outlook') out.push(...fs.filter(f => f.properties && f.properties.src === 'ero'));
+      else if (mode === 'flood' && /^nws-(ffw|flood)$/.test(id)) out.push(...fs);
+      else if (mode === 'flood' && id === 'nws-custom') out.push(...fs.filter(f => FLOOD_EVENT.test((f.properties || {}).event || '')));
+    });
+    return out.filter(f => f.geometry && /Polygon$/.test(f.geometry.type));
+  }
+  const polysOf = g => g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  const bboxOf = rings => { let a = 180, b = 90, c = -180, d = -90; rings[0].forEach(([x, y]) => { if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d) d = y; }); return [a, b, c, d]; };
+  const inRing = (x, y, r) => { let o = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) o = !o; } return o; };
+  const inPoly = (x, y, P) => inRing(x, y, P[0]) && !P.slice(1).some(h => inRing(x, y, h));
+  const overlap = (A, B) => A[0] <= B[2] && B[0] <= A[2] && A[1] <= B[3] && B[1] <= A[3];
+  function touches(f, areas) {
+    const Ps = polysOf(f.geometry).map(P => ({ P, b: bboxOf(P) }));
+    return areas.some(A => Ps.some(({ P, b }) => overlap(b, A.b) && (P[0].some(([x, y]) => inPoly(x, y, A.P)) || (A.P[0].some(([x, y]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && inPoly(x, y, P))))));
+  }
+  const visCache = new WeakMap();
+  NS.WITHIN = { ero: 'inside excessive rainfall areas', flood: 'inside flood-risk areas' };
+  NS.visibleData = function (state, p) {
+    const snap = state.layerData[p.id], d = snap && snap.data, cfg = state.layers[p.id] || {};
+    if (!d || !p.within || !cfg.within || !NS.WITHIN[cfg.within]) return d;
+    const src = floodAreas(state, cfg.within), key = cfg.within + '|' + src.length + '|' + (state.layerOrder || []).map(id => id + ':' + ((state.layerData[id] || {}).fetchedAt || 0) + ':' + !!(state.layers[id] || {}).on).join(',');
+    const c = visCache.get(d); if (c && c.key === key) return c.out;
+    const areas = []; src.forEach(f => polysOf(f.geometry).forEach(P => areas.push({ P, b: bboxOf(P) })));
+    const out = { type: 'FeatureCollection', features: d.features.filter(f => f.geometry && touches(f, areas)).map(f => Object.assign({}, f, { properties: Object.assign({}, f.properties, f.properties.lgSub ? { lgSub: f.properties.lgSub + ' · ' + NS.WITHIN[cfg.within] } : {}) })), within: { mode: cfg.within, areas: src.length, of: d.features.length } };
+    visCache.set(d, { key, out }); return out;
   };
   NS.fetchLayer = async function (state, id, onChange) {
     const p = NS.Providers.find(x => x.id === id); if (!p || !p.fetch) return;
