@@ -1,0 +1,36 @@
+import { launch, check, summary } from './lib.mjs';
+// Map Studio ⏵ Play: plays the whole model run (first to last published hour) as a loop; Pause keeps the hour shown. Live AWS data.
+const { b, page, errs } = await launch();
+const ev = (fn, a) => page.evaluate(fn, a);
+await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas');
+await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option:has-text("Latest complete")', { state: 'attached', timeout: 60000 });
+await page.selectOption('#mdField', 'temp'); await page.selectOption('#mdRegion', 'Southeast');
+await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
+await page.click('#editMapBtn'); await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(3000);
+await page.evaluate(() => { const i = document.getElementById('lyrFilter'); if (i) { i.value = 'hrrr temp'; i.dispatchEvent(new Event('input')); } });
+await page.waitForSelector('#loopPlay-model-hrrr-temp:not([disabled])', { timeout: 30000 });
+check('Play button next to the hour picker', /Play/.test(await page.locator('#loopPlay-model-hrrr-temp').innerText()));
+await page.selectOption('[data-loop-speed=model-hrrr-temp]', '350');
+await page.click('#loopPlay-model-hrrr-temp');
+await page.waitForSelector('[data-loop-label=model-hrrr-temp]', { timeout: 30000 });
+const info = await page.locator('#mapStudio .hint:has-text("Playing the whole")').innerText();
+console.log('   ', info);
+const run = await ev(() => NS.MapStudio.current.state.layerData['model-hrrr-temp'].data.meta.run);
+const all = await ev(r => NS.Models.availableHours('hrrr', r), run);
+check('loop covers the whole run, first to last hour', new RegExp('F0[01]–F' + String(all[all.length - 1]).padStart(2, '0') + ', ' + all.filter(k => k > 0 || all[0] === 0).length + ' frames').test(info) || new RegExp('–F' + String(all[all.length - 1]).padStart(2, '0')).test(info), { info, all });
+const seen = new Set(); const t0 = Date.now();
+while (Date.now() - t0 < 60000 && seen.size < 5) { seen.add(await ev(() => NS.MapStudio.current.state.layers['model-hrrr-temp'].fhr)); await page.waitForTimeout(250); }
+console.log('    hours shown while playing:', [...seen].join(','));
+check('map steps through several hours on its own while playing', seen.size >= 5, [...seen]);
+const lab = await page.locator('[data-loop-label=model-hrrr-temp]').innerText();
+check('label shows the hour and valid time being played', /^F\d\d · [A-Z]{3} /.test(lab), lab);
+await page.click('#loopPlay-model-hrrr-temp'); await page.waitForTimeout(800);
+const after = await ev(() => { const s = NS.MapStudio.current.state; return { fhr: s.layers['model-hrrr-temp'].fhr, meta: s.layerData['model-hrrr-temp'].data.meta.fhr }; });
+await page.waitForTimeout(1200);
+const later = await ev(() => NS.MapStudio.current.state.layers['model-hrrr-temp'].fhr);
+check('Pause stops on the hour shown (layer data matches it)', after.fhr === after.meta && later === after.fhr && /Play/.test(await page.locator('#loopPlay-model-hrrr-temp').innerText()), { after, later });
+await page.click('#msApply'); await page.waitForTimeout(1500);
+check('Apply keeps the paused hour on the graphic', await ev(h => NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame').mapState.layerData['model-hrrr-temp'].data.meta.fhr === h, after.fhr));
+const bad = errs.filter(x => !/Failed to load resource|net::/.test(x));
+check('no unexpected page errors', !bad.length, bad);
+await b.close(); process.exit(summary() ? 1 : 0);
