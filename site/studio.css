@@ -271,3 +271,4 @@ details.lprod > .lyr { margin-left: 4px; }
 #msLeft .chip.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
 #toast .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:6px;font-size:13px}
 #toast kbd{font:12px var(--font-mono);background:var(--surface-hover);border:1px solid var(--border-strong);border-radius:4px;padding:0 5px;white-space:nowrap;justify-self:start}
+#msStage>#msRight{position:absolute;top:8px;right:8px;bottom:8px;width:270px;z-index:4;border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:0 8px 24px rgba(0,0,0,.45)}

@@ -76,21 +76,30 @@
     const [w, s, e, n] = img.bounds, W = bm.width, H = bm.height, my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s);
     const iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / W;
     const full = document.createElement('canvas'); full.width = W; full.height = H; const fx = full.getContext('2d', { willReadFrequently: true }); fx.drawImage(bm, 0, 0); bm.close && bm.close();
-    const pc = document.createElement('canvas'), px = pc.getContext('2d'), nx = Math.max(1, Math.round((e - w) / 8)), ny = Math.max(1, Math.round((n - s) / 4)), tiles = [];   // ~8°×4° patches: an image source is stretched linearly between its corners, which is exact in Mercator but only close enough in Albers / globe for small patches (exports and saved graphics use these; Map Studio draws frames on canvases, mapscene showFrame)
-    for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
-      const x0 = Math.max(0, Math.round(W * b / nx) - 1), x1 = Math.min(W, Math.round(W * (b + 1) / nx) + 1), y0p = Math.max(0, Math.round(H * a / ny) - 1), y1p = Math.min(H, Math.round(H * (a + 1) / ny) + 1);
-      const d = fx.getImageData(x0, y0p, x1 - x0, y1p - y0p); let any = false; for (let q = 0; q < d.data.length; q += 4) if (d.data[q]) { any = true; break; }
-      if (!any) continue;
-      pc.width = x1 - x0; pc.height = y1p - y0p; px.putImageData(d, 0, 0);
-      tiles.push({ image: pc.toDataURL('image/png'), coordinates: [[ix(x0), iy(y0p)], [ix(x1), iy(y0p)], [ix(x1), iy(y1p)], [ix(x0), iy(y1p)]] });
-    }
     // Values straight from the frame (8-bit, so ~1/255 of the range: fine for labels that change every frame while playing;
     // a picked hour is re-read from the exact GRIB2 grid). Kept off the JSON (non-enumerable), so projects stay small.
     const all = fx.getImageData(0, 0, W, H).data, bytes = new Uint8Array(W * H); for (let i = 0; i < bytes.length; i++) bytes[i] = all[i * 4];
     const enc = m.variables[v].encoding, F = FIELDS[fid], nat = fid === 'temp' ? x => x + 273.15 : x => x;
     const val = b => { const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo); return F.conv(nat(si)); };
-    const out = { tiles, coordinates: [[w, n], [e, n], [e, s], [w, s]], raster: rasterColor(fid, enc), meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'AWS frame ' + v + ' (' + lvl + ')', source: 'aws' } };
+    const out = { coordinates: [[w, n], [e, n], [e, s], [w, s]], raster: rasterColor(fid, enc), meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'AWS frame ' + v + ' (' + lvl + ')', source: 'aws' } };
     Object.defineProperty(out, 'frame', { value: { bytes, W, H }, enumerable: false, configurable: true });   // raw values for the map's instant frame swap (mapscene canvas path)
+    /* Image patches (~8°×4°: an image source is stretched linearly between its corners, exact in Mercator but only close enough in Albers /
+       globe for small pieces). Only exports and saved graphics need them (Map Studio draws data.frame on canvases), so they are encoded on
+       first use: an enumerable getter, so JSON / structured clone / export still get them, but prefetching a run encodes nothing. */
+    let tiles = null;
+    Object.defineProperty(out, 'tiles', { enumerable: true, configurable: true, set(v) { tiles = v; }, get() {
+      if (tiles) return tiles; tiles = [];
+      const pc = document.createElement('canvas'), px = pc.getContext('2d'), nx = Math.max(1, Math.round((e - w) / 8)), ny = Math.max(1, Math.round((n - s) / 4));
+      for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
+        const x0 = Math.max(0, Math.round(W * b / nx) - 1), x1 = Math.min(W, Math.round(W * (b + 1) / nx) + 1), y0p = Math.max(0, Math.round(H * a / ny) - 1), y1p = Math.min(H, Math.round(H * (a + 1) / ny) + 1);
+        const pw = x1 - x0, ph = y1p - y0p, d = new ImageData(pw, ph); let any = false;
+        for (let y = 0, j = 0; y < ph; y++) { const o = (y0p + y) * W + x0; for (let x = 0; x < pw; x++, j += 4) { const v = bytes[o + x]; if (v) any = true; d.data[j] = d.data[j + 1] = d.data[j + 2] = v; d.data[j + 3] = 255; } }
+        if (!any) continue;
+        pc.width = pw; pc.height = ph; px.putImageData(d, 0, 0);
+        tiles.push({ image: pc.toDataURL('image/png'), coordinates: [[ix(x0), iy(y0p)], [ix(x1), iy(y0p)], [ix(x1), iy(y1p)], [ix(x0), iy(y1p)]] });
+      }
+      return tiles;
+    } });
     return withSample(out, (lon, lat) => {
       const x = (lon - w) / (e - w) * W - 0.5, y = (my(lat) - y0) / (y1 - y0) * H - 0.5, i0 = Math.floor(x), j0 = Math.floor(y), fx_ = x - i0, fy = y - j0;
       let sum = 0, wt = 0;

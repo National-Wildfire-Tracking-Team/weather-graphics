@@ -21,7 +21,7 @@
 
       const root = h('div', { id: 'mapStudio', role: 'dialog', 'aria-label': 'Map Studio' });
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
-      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud);
+      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud, right);   // the properties panel floats over the map's right edge, so opening it never resizes or shifts the map
       const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
       const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
@@ -30,7 +30,7 @@
         h('button', { class: 'btn', id: 'msLeftBtn', title: 'Show or hide the layers panel', onclick: () => panel('left') }, 'Layers'),
         h('button', { class: 'btn', id: 'msRightBtn', title: 'Show or hide the feature properties panel', onclick: () => panel('right') }, 'Properties'),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
-      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline), right));
+      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline)));
       document.body.append(root);
       /* Side panels can be closed (× in the panel, or Layers / Properties in the top bar); the map takes the space. The left panel
          is open by default, the right one opens by itself when a feature is selected or a drawing tool is picked. Remembered per browser. */
@@ -163,7 +163,7 @@
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
         Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
         toolbar.append(h('span', { class: 'sep', style: 'width:1px;height:20px;background:var(--border);margin:0 6px' }), h('button', { class: 'btn sm', onclick: undo, title: 'Undo (Ctrl+Z)', id: 'msUndo' }, 'Undo'), h('button', { class: 'btn sm', onclick: redo, title: 'Redo', id: 'msRedo' }, 'Redo'),
-          h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
+          h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'focuspick' ? 'Show only: click states or counties to add or remove them · Esc when done' : tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
       }
 
       /* ---------- left: search, view, style, layers ---------- */
@@ -203,7 +203,7 @@
             prods.forEach(({ pdet, prod, rows, pcount }) => {
               let pv = 0;
               rows.forEach(({ p, row }) => {
-                const hay = (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase(), show = (!t || t.split(/\s+/).every(w => hay.includes(w.replace(/s$/, '')))) && (!lyrUI.onlyOn || isOn(p));   // every word, any order ("hrrr gust" finds HRRR wind gusts)
+                const hay = (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase(), show = (!t || t.split(/\s+/).every(w => hay.includes(w.length > 4 ? w.replace(/s$/, '') : w))) && (!lyrUI.onlyOn || isOn(p));   // every word, any order ("hrrr gust" finds HRRR wind gusts)
                 row.style.display = show ? '' : 'none'; if (show) pv++;
               });
               const pon = rows.filter(({ p }) => isOn(p)).length; vis += pv; all += rows.length; on += pon;
@@ -325,7 +325,7 @@
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
-        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); fastValues(p); updateTimeline(p);
+        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(p.id); fastValues(p); updateTimeline(p);   // only this layer changed
       }
       /* Value labels follow every frame shown (scrub / Play) from the frame's own values (data.sample); the picked step is then
          re-read from the exact grid by refreshValues (settle). */
@@ -555,7 +555,7 @@
           h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'focusZoom', disabled: !NS.Focus.active(f), onclick: zoomFocus }, 'Zoom to area')));
         return box;
       }
-      async function zoomFocus() { if (!NS.Focus.active(state.focus)) return; await NS.Focus.load(); const g = NS.Focus.build(state.focus); if (g) { scene.fit(g.bbox, 40); changed = true; } }
+      async function zoomFocus() { if (!NS.Focus.active(state.focus)) return; await NS.Focus.load(); const b = NS.Focus.bbox(state.focus); if (b) { scene.fit(b, 40); changed = true; } }
       function importExportSec() {
         return h('div', { class: 'sec' }, h('h4', {}, 'GeoJSON'), h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'msImport', onclick: () => importGeo() }, 'Import file…'), h('button', { class: 'btn sm', onclick: () => { const b = new Blob([JSON.stringify(state.features, null, 1)], { type: 'application/geo+json' }); NS.Export.download(b, 'map-features.geojson'); } }, 'Export features')), h('div', { class: 'hint' }, 'Imported features become editable map features (max 5 MB, 5000 features).'));
       }
@@ -619,7 +619,7 @@
 
       function refreshAll() { renderTools(); renderLeft(); renderRight(); }
       /* Keyboard: Space play/pause · ← → step · Home/End first/last · / find a layer · L layers panel · P properties · F full screen · ? this list. */
-      const KEYS = [['Space', 'Play / pause the model'], ['← →', 'Previous / next forecast step'], ['Home End', 'First / last step'], ['/', 'Find a layer'], ['L', 'Show / hide layers panel'], ['P', 'Show / hide properties panel'], ['F', 'Full screen'], ['Esc', 'Deselect / cancel drawing'], ['Del', 'Delete selected feature'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['?', 'This list']];
+      const KEYS = [['Space', 'Play / pause the model'], ['← →', 'Previous / next forecast step'], ['Home End', 'First / last step'], ['/', 'Find a layer'], ['L', 'Show / hide layers panel'], ['P', 'Show / hide properties panel'], ['F', 'Full screen'], ['+ −', 'Zoom in / out'], ['Esc', 'Deselect / cancel drawing'], ['Del', 'Delete selected feature'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['?', 'This list']];
       function showKeys() { toast(h('div', {}, h('strong', {}, 'Keyboard shortcuts'), h('div', { class: 'keys' }, KEYS.map(([k, d]) => [h('kbd', {}, k), h('span', {}, d)]).flat())), 'ok', 10000); }
       function quickKey(e) {
         const tl = !timeline.hidden, b = sel => { const x = timeline.querySelector(sel); if (x && !x.disabled) { x.click(); return true; } return false; };
@@ -632,6 +632,7 @@
         const k = e.key.toLowerCase();
         if (k === 'l') { panel('left'); return true; } if (k === 'p') { panel('right'); return true; }
         if (k === 'f') { document.getElementById('msFs').click(); return true; } if (e.key === '?') { showKeys(); return true; }
+        if (e.key === '+' || e.key === '=') { map.zoomIn(); return true; } if (e.key === '-' || e.key === '_') { map.zoomOut(); return true; }
         return false;
       }
       async function close(apply) {
@@ -651,10 +652,11 @@
       map.on('mousemove', e => { hud.textContent = e.lngLat.lat.toFixed(4) + ', ' + e.lngLat.lng.toFixed(4) + ' · z' + map.getZoom().toFixed(2) + ' · brg ' + Math.round(map.getBearing()) + '° · pitch ' + Math.round(map.getPitch()) + '°'; onMove(e); });
       let mvT = 0; map.on('moveend', () => { clearTimeout(mvT); mvT = setTimeout(() => { const p = modelLayers().find(x => x.id === tlId); if (p && state.layers[p.id].cityValues && metaOf(p) && !scrub) labelCities(p, true, true); }, 400); });   // City values follow the cities shown
       map.on('click', onClick); map.on('dblclick', onDbl); map.on('mousedown', onDown); window.addEventListener('mouseup', onUp);
-      map.keyboard.disable();   // arrow keys step the forecast hour instead of panning (drag to pan)
-      keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || e.target.isContentEditable) return; if (document.querySelector('dialog[open]')) return;
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && quickKey(e)) { e.preventDefault(); return; }
-        if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
+      map.keyboard.disable();   // arrow keys step the forecast hour instead of panning (drag to pan); + / − zoom is handled in quickKey
+      keyH = e => { if (e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || e.target.isContentEditable) return; if (document.querySelector('dialog[open]')) return;   // already handled (timeline strip, section headers)
+        const onButton = e.target.closest && e.target.closest('button, a, summary, [role=button], [role=slider]');
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !(onButton && (e.key === ' ' || e.key === 'Enter')) && quickKey(e)) { e.preventDefault(); return; }
+        if (e.key === 'Escape') { if (tool === 'focuspick') { setTool('select'); renderLeft(); } else if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
         else if ((e.key === 'Delete' || e.key === 'Backspace') && selId) { e.preventDefault(); deleteSel(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); } };
       window.addEventListener('keydown', keyH);
         return true;

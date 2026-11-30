@@ -81,16 +81,17 @@
     // Outside the painted box: four plain rectangles (no holes), edges every 2° so they curve with the projection.
     const rect = (w, s, e, n) => { const r = []; for (let x = w; x < e; x += 2) r.push([x, s]); for (let y = s; y < n; y += 2) r.push([e, y]); for (let x = e; x > w; x -= 2) r.push([x, n]); for (let y = n; y > s; y -= 2) r.push([w, y]); r.push([w, s]); return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [r] } }; };
     const [W, S, E, N] = box.box;
-    const mask = { type: 'FeatureCollection', features: [rect(-180, N, 180, 85), rect(-180, -85, 180, S), rect(-180, S, W, N), rect(E, S, 180, N)] };
+    const o = 0.05;   // the rectangles tuck a little under the image box (where the image is mask too), so no hairline shows between them
+    const mask = { type: 'FeatureCollection', features: [rect(-180, N - o, 180, 85), rect(-180, -85, 180, S + o), rect(-180, S, W + o, N), rect(E - o, S, 180, N)] };
     return { mask, images: pieces(box, opts && opts.split), area: areaFC, bbox: [[b[0], b[1]], [b[2], b[3]]], names: sel.map(x => x.label || x.name) };
   }
   /* Paint "outside the area" into an image (red = mask, black = area) over the area's box plus a margin, in Web Mercator rows so it
-     sits correctly in every projection (one huge vector polygon with a hole is drawn wrong in Albers). Up to 4096 px a side. */
+     sits correctly in every projection (one huge vector polygon with a hole is drawn wrong in Albers). Up to 2560 px a side. */
   function paint(ext, inner, b) {
     const my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI;
-    const dx = Math.max(2, (b[2] - b[0]) * 0.6), dy = Math.max(2, (b[3] - b[1]) * 0.6);
+    const dx = Math.min(6, Math.max(2, (b[2] - b[0]) * 0.4)), dy = Math.min(4, Math.max(2, (b[3] - b[1]) * 0.4));   // a margin, capped so big regions stay a few pieces
     const w = Math.max(-180, b[0] - dx), e = Math.min(180, b[2] + dx), s = Math.max(-84, b[1] - dy), n = Math.min(84, b[3] + dy), Y0 = my(n), Y1 = my(s);
-    const ar = (e - w) / (Y0 - Y1); let Wp = 4096, Hp = Math.round(Wp / ar); if (Hp > 4096) { Hp = 4096; Wp = Math.max(1, Math.round(Hp * ar)); }
+    const ar = (e - w) / (Y0 - Y1); let Wp = 2560, Hp = Math.round(Wp / ar); if (Hp > 2560) { Hp = 2560; Wp = Math.max(1, Math.round(Hp * ar)); }
     const cv = document.createElement('canvas'); cv.width = Wp; cv.height = Hp; const x = cv.getContext('2d');
     const px = ([lon, lat]) => [(lon - w) / (e - w) * Wp, (Y0 - my(lat)) / (Y0 - Y1) * Hp];
     const path = r => { r.forEach((p, k) => { const [X, Y] = px(p); k ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.closePath(); };
@@ -105,7 +106,7 @@
     if (nx * ny === 1) return [{ url: cv.toDataURL('image/png'), coordinates: box.coordinates }];
     const lat = y => Math.atan(Math.exp((box.Y0 + (box.Y1 - box.Y0) * y / Hp) * Math.PI / 180)) * 360 / Math.PI - 90, lon = x => w + (e - w) * x / Wp, out = [], pc = document.createElement('canvas'), px = pc.getContext('2d');
     for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
-      const x0 = Math.round(Wp * b / nx), x1 = Math.round(Wp * (b + 1) / nx), y0 = Math.round(Hp * a / ny), y1 = Math.round(Hp * (a + 1) / ny);
+      const x0 = Math.max(0, Math.round(Wp * b / nx) - 1), x1 = Math.min(Wp, Math.round(Wp * (b + 1) / nx) + 1), y0 = Math.max(0, Math.round(Hp * a / ny) - 1), y1 = Math.min(Hp, Math.round(Hp * (a + 1) / ny) + 1);   // 1 px overlap: no seams
       pc.width = x1 - x0; pc.height = y1 - y0; px.drawImage(cv, x0, y0, pc.width, pc.height, 0, 0, pc.width, pc.height);
       out.push({ url: pc.toDataURL('image/png'), coordinates: [[lon(x0), lat(y0)], [lon(x1), lat(y0)], [lon(x1), lat(y1)], [lon(x0), lat(y1)]] });
     }
@@ -121,5 +122,7 @@
   const items = kind => !T ? [] : kind === 'county' ? T.counties.map(c => ({ id: c.id, name: c.label })) : T.states.filter(s => ST[s.id]).map(s => ({ id: s.id, name: s.name }));
   const nameOf = (kind, id) => { if (!T) return id; const x = (kind === 'county' ? T.counties : T.states).find(y => y.id === id); return x ? (x.label || x.name) : id; };
 
-  NS.Focus = { load, ready: () => !!T, active, build, pick, items, nameOf, REGIONS };
+  /* Just the area's box (for Zoom to area): no merging or painting. */
+  function bbox(f) { const sel = selected(f); if (!sel.length) return null; const b = sel.reduce((a, x) => [Math.min(a[0], x.bbox[0]), Math.min(a[1], x.bbox[1]), Math.max(a[2], x.bbox[2]), Math.max(a[3], x.bbox[3])], [180, 90, -180, -90]); return [[b[0], b[1]], [b[2], b[3]]]; }
+  NS.Focus = { load, ready: () => !!T, active, build, bbox, pick, items, nameOf, REGIONS };
 })();
