@@ -461,7 +461,7 @@
      Wildfires only (no prescribed burns), by fire discovery date; small fires are left out (cfg.minAcres, default 100 acres). */
   const WFIGS_ALL = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0/query';
   const burnScars = (year, col) => outlookLayer({
-    id: 'burn-' + year, group: 'Incidents', name: year + ' burn scars (wildfire perimeters)', style: { color: col, kind: 'poly', perFeatureColor: true },
+    id: 'burn-' + year, group: 'Incidents', name: year + ' burn scars (wildfire perimeters)', style: { color: col, kind: 'poly', perFeatureColor: true, fillOpacity: 0.6, casing: '#1A0F08' }, lineWidth: 2.2, within: true,
     attribution: 'NIFC / WFIGS Interagency Fire Perimeters', updateFreq: year + ' perimeters change rarely now; refresh manually', staleAfter: 30 * 24 * 3600000, minAcres: true,
     supplies: 'Mapped perimeters of ' + year + ' wildfires (fire discovered in ' + year + '), from NIFC WFIGS Interagency Fire Perimeters. Useful for burn-scar flash flood and debris-flow risk.',
     limitations: 'Wildfires only (prescribed burns excluded), dated by discovery date. Fires smaller than the minimum size (default 100 acres) are left out; only fires with a mapped perimeter appear. Perimeters are the final or last-reported mapped extent and are simplified for display. A perimeter is the outer edge of the fire, not a burn-severity map: unburned islands inside are not shown.',
@@ -521,7 +521,7 @@
         return FC(d.features || []);
       }
     },
-    ...[[2025, '#FF7A3D'], [2024, '#C9A227']].map(([y, col]) => burnScars(y, col)),
+    ...[[2025, '#FF9A3C'], [2024, '#FFD93B']].map(([y, col]) => burnScars(y, col)),
     {
       id: 'radar-nexrad', group: 'Radar', name: 'NEXRAD radar mosaic (current)', mode: 'raster', style: {},
       tiles: ['https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 9,

@@ -27,7 +27,7 @@ await page.click('#trCreate'); await page.waitForSelector('#workspace canvas', {
 await page.waitForFunction(() => NS.App.editor && NS.App.editor.ed.canvas.getObjects().filter(o => o.type === 'MapFrame').every(m => (NS.mapImages.get(m.id) || {}).status === 'ok'), null, { timeout: 120000 });
 const g = await ev(() => { const os = NS.App.editor.ed.canvas.getObjects(); return { maps: os.filter(o => o.type === 'MapFrame').map(m => ({ w: Math.round(m.width), layers: m.mapState.layerOrder, leg: NS.legendEntries(m.mapState).map(e => e.title) })), titles: os.filter(o => /^Panel title/.test(o.name)).map(o => o.text), title: (os.find(o => o.name === 'Title') || {}).text }; });
 console.log('   ', JSON.stringify(g));
-check('two side-by-side panels, one risk each', g.maps.length === 2 && g.maps[0].w < 1000 && g.maps[0].layers.includes('ero-d1') && g.maps[1].layers.includes('spc-d1-overview') && g.maps.every(m => m.layers.length === 1 || !m.layers.some(l => l !== m.layers[m.layers.length - 1] && /^(spc|ero)/.test(l))), g.maps);
+check('two side-by-side panels, one risk each (burn scars on the flash-flooding panel)', g.maps.length === 2 && g.maps[0].w < 1000 && g.maps[0].layers.join() === 'ero-d1,burn-2025,burn-2024' && g.maps[1].layers.join() === 'spc-d1-overview', g.maps);
 check('panel titles and graphic title', g.titles.join('|') === 'FLASH FLOODING|SEVERE THUNDERSTORMS' && /TODAY'S WEATHER RISKS/.test(g.title), g);
 check('each panel has its own legend', g.maps.every(m => m.leg.length >= 1), g.maps.map(m => m.leg));
 // Combined

@@ -221,6 +221,12 @@
         if (cfg.on && p.mode === 'image') row.append(modelControls(p, cfg));
         if (cfg.on && p.minAcres) row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, 'Smallest fire shown ', h('select', { 'data-min-acres': p.id, 'aria-label': p.name + ' minimum size', onchange: async e => { cfg.minAcres = +e.target.value; changed = true; delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } },
           [[1000, '1,000 acres'], [500, '500 acres'], [100, '100 acres'], [10, '10 acres'], [0, 'all sizes']].map(([v, l]) => h('option', { value: v, selected: v === (cfg.minAcres == null ? 100 : +cfg.minAcres) }, l)))));
+        if (cfg.on && p.within) {
+          const vis = state.layerData[p.id] && NS.visibleData(state, p), w = vis && vis.within;
+          row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, 'Show ', h('select', { 'data-within': p.id, 'aria-label': p.name + ' area', onchange: e => { cfg.within = e.target.value || undefined; changed = true; scene.installOverlays(); renderLeft(); } },
+            [['', 'all burn scars'], ['ero', 'only inside Excessive Rainfall areas'], ['flood', 'only inside Excessive Rainfall or flood warning areas']].map(([v, l]) => h('option', { value: v, selected: v === (cfg.within || '') }, l))),
+            w ? h('span', { class: w.areas ? 'tag ok' : 'tag warn', 'data-within-count': p.id, style: 'margin-left:6px;white-space:normal' }, w.areas ? vis.features.length + ' of ' + w.of + ' inside' : 'Turn on a WPC Excessive Rainfall layer' + (w.mode === 'flood' ? ' or flood warnings' : '') + ' on this map') : null));
+        }
         if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
       }

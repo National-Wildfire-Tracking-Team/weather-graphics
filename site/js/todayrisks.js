@@ -48,7 +48,7 @@
 
   NS.TodayRisksView = async function () {
     const items = RISKS.map(r => Object.assign({}, r, { p: NS.Providers.find(p => p.id === r.id), status: 'loading', data: null, info: null, err: '', on: false }));
-    const opt = { layout: 'auto', region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: "TODAY'S WEATHER RISKS", subtitle: today() };
+    const opt = { layout: 'auto', region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: "TODAY'S WEATHER RISKS", subtitle: today(), burns: true };
     let busy = false, loadedAt = null;
     const root = h('div', {}, h('h1', {}, "Today's Risks"),
       h('p', { class: 'sub' }, 'Every official risk in place for today, from the SPC, WPC and NHC Day 1 products and the NWS warnings in effect right now. Tick the risks to show, then create one graphic: a map per risk, or all of them on one map.'));
@@ -106,6 +106,7 @@
       const sty = h('select', { id: 'trStyle', 'aria-label': 'Basemap', onchange: e => { opt.style = e.target.value; } }, Object.entries(NS.STYLES).filter(([k]) => k !== 'custom' && (k !== 'broadcast' || NS.config.style)).map(([k, v]) => h('option', { value: k, selected: opt.style === k }, v.name)));
       const tooMany = layout() === 'panels' && sel.length > 9;
       form.append(h('h2', {}, 'Graphic'), f('Layout', lay, layout() === 'panels' ? 'Each panel is a map with one risk and its own legend, all framed on the same area so they compare at a glance.' : 'All ticked risks are drawn on one map (winter and flooding underneath, severe weather and warnings on top) with one combined legend.'),
+        sel.some(i => i.id === 'ero-d1') ? f('Burn scars', h('label', {}, h('input', { type: 'checkbox', id: 'trBurns', checked: opt.burns, onchange: e => { opt.burns = e.target.checked; } }), ' Show 2024 and 2025 burn scars inside the flash-flood risk area'), 'Burned ground floods and produces debris flows in much less rain. Only wildfire perimeters (100+ acres, NIFC) that touch the Excessive Rainfall area are drawn' + (layout() === 'panels' ? ', on the flash-flooding map.' : '.')) : null,
         f('Region', reg), f('Basemap', sty),
         f('Title', h('input', { type: 'text', id: 'trTitle', value: opt.title, oninput: e => { opt.title = e.target.value; } })),
         f('Subtitle', h('input', { type: 'text', id: 'trSub', value: opt.subtitle, style: 'width:100%', oninput: e => { opt.subtitle = e.target.value; } })),
@@ -118,13 +119,19 @@
     async function create() {
       const sel = chosen(); if (!sel.length) return;
       const btn = document.getElementById('trCreate'); if (btn) { btn.disabled = true; btn.textContent = 'Building…'; }
-      try { await NS.App.createProject(await build(sel, layout())); }
+      try {
+        let burns = [];
+        if (opt.burns && sel.some(i => i.id === 'ero-d1')) burns = await Promise.all([2025, 2024].map(async y => { const id = 'burn-' + y, cfg = { on: true, opacity: 0.85, within: 'ero', minAcres: 100 }; return { id, cfg, data: await NS.Providers.find(p => p.id === id).fetch(cfg) }; }));
+        await NS.App.createProject(await build(sel, layout(), burns));
+      }
       catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); if (btn) { btn.disabled = false; btn.textContent = 'Create graphic'; } }
     }
-    async function build(sel, mode) {
+    async function build(sel, mode, burns) {
+      burns = burns || [];
+      const addBurns = ms => burns.forEach(b => { ms.layers[b.id] = Object.assign({}, b.cfg); ms.layerData[b.id] = { fetchedAt: Date.now(), data: b.data }; ms.layerOrder.push(b.id); });
       const extent = opt.region === 'fit' ? (bbox(sel.map(i => i.data)) || NS.VIEWS['Lower 48']) : NS.VIEWS[opt.region];
       const style = opt.style === 'broadcast' && !NS.config.style ? 'dark' : opt.style, brand = await NS.getBrand();
-      const attribution = [...new Set(sel.map(i => (i.p.attribution || '').replace(/\s*\(.*\)$/, '')))].join('; ');
+      const attribution = [...new Set(sel.map(i => (i.p.attribution || '').replace(/\s*\(.*\)$/, '')).concat(burns.length ? ['NIFC fire perimeters'] : []))].join('; ');
       const ordered = sel.slice().sort((a, b) => rank(a.id) - rank(b.id));
       const p = await NS.Templates.alertGraphic(brand, { title: opt.title || "TODAY'S WEATHER RISKS", subtitle: opt.subtitle, style, extent, projection: style === 'broadcast' && inLower48(extent) ? 'albers' : 'mercator',
         data: ordered[0].data, layerId: ordered[0].id, layerCfg: {}, category: 'weather', templateId: 'todays-risks', source: attribution, asOf: Date.now() });
@@ -134,6 +141,7 @@
       if (mode === 'combined' || sel.length === 1) {
         ordered.forEach(i => { st.layers[i.id] = { on: true, opacity: 0.85 }; st.layerData[i.id] = { fetchedAt: Date.now(), data: i.data }; });
         st.layerOrder = others.concat(ordered.map(i => i.id));
+        addBurns(st);   // above the rainfall area; only scars touching it are drawn (layer option "within")
         return p;
       }
       // Panels: replace the full-frame map with a grid of maps under the header bar (135 px) and above the footer (40 px).
@@ -146,6 +154,7 @@
         Object.assign(m, { id: NS.uid('o'), left: x, top: y, width: pw, height: ph, scaleX: 1, scaleY: 1, name: 'Map · ' + it.label });
         ms.layers = {}; others.forEach(o => { if (st.layers[o]) ms.layers[o] = st.layers[o]; });
         ms.layers[it.id] = { on: true, opacity: 0.85 }; ms.layerOrder = others.concat(it.id); ms.layerData = { [it.id]: { fetchedAt: Date.now(), data: it.data } };
+        if (it.id === 'ero-d1') addBurns(ms);
         ms.size = [pw, ph]; ms.fit = { extent, padding: { top: fs + 24, bottom: 8, left: 8, right: 8 } }; ms.extent = extent;
         panels.push(m);
         const t = new fabric.Textbox(it.label.toUpperCase(), { left: x + 8, top: y + 8, width: Math.min(pw - 16, fs * it.label.length * 0.75 + 30), fontFamily: brand.fonts.display, fontSize: fs, fontWeight: 800, fill: '#FFFFFF', backgroundColor: 'rgba(12,17,25,0.82)', charSpacing: 40, padding: 0 });
