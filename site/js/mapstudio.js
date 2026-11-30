@@ -249,6 +249,7 @@
         renderLeft();
         const show = () => {
           if (L.stopped || !scene) return;
+          if (scene.imagesReady && !scene.imagesReady(p.id)) { L.timer = setTimeout(show, 40); return; }   // previous hour still fading in: wait, never skip it
           const ready = L.list.filter(k => L.frames.has(k));
           if (ready.length > 1) {
             L.i = (L.i + 1) % L.list.length; while (!L.frames.has(L.list[L.i])) L.i = (L.i + 1) % L.list.length;
