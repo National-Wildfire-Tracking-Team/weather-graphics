@@ -31,10 +31,11 @@ class Bad extends Error { constructor(msg: string, public status = 400) { super(
 function check(q: any) {
   const M = C.MODELS[q.model], F = C.FIELDS[q.field];
   if (!M || !F || !F.models.includes(q.model)) throw new Bad('Unknown model or field.');
-  const run = +q.run, fhr = +q.fhr;
+  const run = +q.run, fhr = +q.fhr, min = +q.min || 0;
   if (!Number.isInteger(run) || run % (M.cycle * C.HOUR) || run > Date.now() || run < Date.now() - 4 * DAY) throw new Bad('Run must be a ' + M.name + ' run time from the last 4 days.');
   if (!M.hours(run).includes(fhr) || (F.noF0 && fhr === 0)) throw new Bad('Forecast hour ' + fhr + ' is not part of that run.');
-  return { M, F, run, fhr, key: q.model + '/' + q.field + '/' + run + '/' + fhr };
+  if (min && (![15, 30, 45].includes(min) || !C.subhOk(q.model, q.field) || !M.hours(run).includes(fhr + 1))) throw new Bad('15-minute steps are only for HRRR gusts, simulated radar and temperature.');
+  return { M, F, run, fhr, min, key: q.model + '/' + q.field + '/' + run + '/' + fhr + (min ? 'm' + min : '') };
 }
 
 /* ---------- Storage (REST) ---------- */
@@ -80,14 +81,14 @@ async function png(w: number, h: number, rgba: Uint8ClampedArray) {
 
 /* ---------- model data ---------- */
 async function decode(q: any, c: ReturnType<typeof check>) {
-  const url = c.M.bucket + c.M.file(c.run, c.fhr), idx = await fetch(url + '.idx');
-  if (!idx.ok) throw new Bad(c.M.name + ' ' + C.hh(c.run) + 'Z F' + C.pad(c.fhr, 2) + ' is not published on AWS (yet).', 404);
-  const lines = (await idx.text()).trim().split('\n'), k = lines.findIndex(l => c.F.idx.test(l));
+  const src = C.source(q.model, q.field, c.run, c.fhr, c.min), url = c.M.bucket + src.file, idx = await fetch(url + '.idx');
+  if (!idx.ok) throw new Bad(c.M.name + ' ' + C.hh(c.run) + 'Z ' + C.stepLabel(c.fhr, c.min) + ' is not published on AWS (yet).', 404);
+  const lines = (await idx.text()).trim().split('\n'), k = lines.findIndex(src.match);
   if (k < 0) throw new Bad(c.F.name + ' is not in that file.', 404);
   const a = +lines[k].split(':')[1], b = k + 1 < lines.length ? +lines[k + 1].split(':')[1] - 1 : '';
   const r = await fetch(url, { headers: { Range: 'bytes=' + a + '-' + b } }); if (!r.ok) throw new Error('NOAA read failed (' + r.status + ').');
   const fld = G.decode(new Uint8Array(await r.arrayBuffer()));
-  fld.meta = { model: q.model, field: q.field, run: c.run, fhr: c.fhr, valid: c.run + c.fhr * C.HOUR, inv: lines[k].split(':').slice(3, 6).join(':') };
+  fld.meta = { model: q.model, field: q.field, run: c.run, fhr: c.fhr, min: c.min, valid: c.run + c.fhr * C.HOUR + c.min * 60000, inv: lines[k].split(':').slice(3, 6).join(':') };
   return fld;
 }
 
@@ -106,7 +107,7 @@ Deno.serve(async req => {
     const hit = await fetch(pub(c.key + '.json'));
     if (hit.ok) return json(await hit.json(), 200, { 'x-cache': 'hit' });
     await ensureBucket();
-    const Y = C.layout(q.model), tok = await internalToken(), body = { model: q.model, field: q.field, run: c.run, fhr: c.fhr };
+    const Y = C.layout(q.model), tok = await internalToken(), body = { model: q.model, field: q.field, run: c.run, fhr: c.fhr, min: c.min };
     // Rows 3 at a time: concurrent requests can share one worker, and each row holds ~40 MB while it decodes (256 MB limit).
     // A row that fails for lack of resources is retried once.
     const row = async (a: number, tries = 2): Promise<any> => {

@@ -116,14 +116,14 @@
     /* A copy of the project showing another forecast hour of its model layer (same run): every map frame with that layer gets the
        hour's data, the graphic's valid-time/run fields follow (NS.syncModelFields), and city value labels ("Label cities with
        values") are re-read from that hour's grid, so numbers never stay frozen at the first hour. */
-    async modelHour(project, src, fhr) {
-      const data = await src.provider.fetch({ run: src.meta.run, fhr });
+    async modelHour(project, src, fhr, min) {
+      min = +min || 0; const data = await src.provider.fetch({ run: src.meta.run, fhr, min });
       const hasValues = (project.objects || []).some(m => m.type === 'MapFrame' && m.mapState && ((m.mapState.features && m.mapState.features.features) || []).some(f => f.properties && f.properties.kind === 'value' && f.properties.valueOf === src.id));
-      const fld = hasValues ? await NS.Models.loadField(src.meta.model, src.meta.field, src.meta.run, fhr) : null, F = NS.Models.FIELDS[src.meta.field];   // raw grid only when city values need it
+      const fld = hasValues ? await NS.Models.loadField(src.meta.model, src.meta.field, src.meta.run, fhr, min) : null, F = NS.Models.FIELDS[src.meta.field];   // raw grid only when city values need it
       const p = JSON.parse(JSON.stringify(project));
       p.objects.forEach(m => {
         if (m.type !== 'MapFrame' || !m.mapState || !m.mapState.layerData[src.id]) return; const st = m.mapState;
-        st.layers[src.id] = Object.assign({}, st.layers[src.id], { run: src.meta.run, fhr }); st.layerData[src.id] = { fetchedAt: Date.now(), data };
+        st.layers[src.id] = Object.assign({}, st.layers[src.id], { run: src.meta.run, fhr, min }); st.layerData[src.id] = { fetchedAt: Date.now(), data };
         ((st.features && st.features.features) || []).forEach(f => {
           const q = f.properties || {}; if (q.kind !== 'value' || q.valueOf !== src.id || !f.geometry) return;
           const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat);
