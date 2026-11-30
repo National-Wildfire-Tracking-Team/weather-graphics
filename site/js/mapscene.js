@@ -246,9 +246,13 @@
           const show = () => {
             if (this._imgGen[p.id] !== g || !this.map) return;   // superseded while loading
             const o = this.state.layers[p.id] && this.state.layers[p.id].opacity != null ? this.state.layers[p.id].opacity : 0.85;
-            tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) m.setPaintProperty(l, 'raster-opacity', Math.min(1, o / 0.85)); });
+            /* Crossfade over D ms: the new hour fades in on top; the old one fades out over the second half, so opaque fields
+               never dip and echoes in transparent fields (radar) dissolve instead of vanishing. Play sets fadeMs from its speed. */
+            const D = Math.max(150, this.fadeMs || 220), old = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-') && !l.id.includes('-img-g' + g + '-'));
+            tiles.forEach((t, k) => { const l = sid + '-img-g' + g + '-' + k; if (m.getLayer(l)) { m.setPaintProperty(l, 'raster-opacity-transition', { duration: D, delay: 0 }); m.setPaintProperty(l, 'raster-opacity', Math.min(1, o / 0.85)); } });
+            old.forEach(l => { m.setPaintProperty(l.id, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(l.id, 'raster-opacity', 0); });
             this._imgShown[p.id] = g;
-            setTimeout(() => { if (this.map && this._imgShown[p.id] === g) this.dropImages(sid, x => x !== g); }, 260);
+            setTimeout(() => { if (this.map && this._imgShown[p.id] === g) this.dropImages(sid, x => x !== g); }, D + 60);
           };
           // Image sources give no reliable "loaded" event, so check every 60 ms (at most 10 s, then show whatever has loaded).
           const t0 = Date.now(), iv = setInterval(() => {

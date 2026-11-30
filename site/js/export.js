@@ -144,13 +144,26 @@
         if (i === 0) warnings.push(...r.warnings);
         frames.push({ data: r.canvas.getContext('2d').getImageData(0, 0, r.w, r.h).data, delay: i === steps.length - 1 && steps.length > 1 ? o.hold : o.delay });
       }
+      /* Transition: o.tween blended in-between frames between consecutive hours (a visual crossfade; every key frame is a real
+         model hour, the in-between frames are mixes of the two hours around them, not model output). */
+      let out = frames, nT = Math.max(0, Math.min(6, +o.tween || 0));
+      if (hours && nT && frames.length > 1) {
+        if (frames.length * (nT + 1) > 160) nT = Math.max(0, Math.floor(160 / frames.length) - 1);
+        out = []; const tweenMs = Math.max(40, Math.round(o.delay * 0.6 / nT));
+        frames.forEach((f, i) => {
+          if (i === frames.length - 1) { out.push(f); return; }
+          out.push({ data: f.data, delay: Math.max(40, o.delay - tweenMs * nT) });
+          const a = f.data, b2 = frames[i + 1].data;
+          for (let t = 1; t <= nT; t++) { const w = t / (nT + 1), d = new Uint8ClampedArray(a.length); for (let k = 0; k < a.length; k++) d[k] = a[k] + (b2[k] - a[k]) * w; out.push({ data: d, delay: tweenMs }); }
+        });
+      }
       say('Encoding GIF…'); await new Promise(r => setTimeout(r, 0));
-      const blob = NS.Gif.encode(frames, W, H, { transparent });
+      const blob = NS.Gif.encode(out, W, H, { transparent });
       const bmp = await createImageBitmap(blob), info = { w: bmp.width, h: bmp.height, hasAlpha: transparent, bytes: blob.size, mismatch: bmp.width !== W || bmp.height !== H, frames: frames.length }; bmp.close && bmp.close();
       if (info.mismatch) warnings.push('Decoded GIF is ' + info.w + '×' + info.h + ', expected ' + W + '×' + H + '.');
       warnings.push('GIF uses 255 colors, so smooth gradients and photos are slightly banded.');
       if (blob.size > 15e6) warnings.push('GIF is ' + NS.ui.fmtBytes(blob.size) + '; X/Twitter limits GIFs to 15 MB. Use fewer hours or a smaller scale.');
-      return { blob, w: W, h: H, format: 'gif', ext: 'gif', warnings, info, target: null, frames: frames.length, hours };
+      return { blob, w: W, h: H, format: 'gif', ext: 'gif', warnings, info, target: null, frames: frames.length, gifFrames: out.length, hours };
     },
     /* Decode the produced file and check its real dimensions / transparency (not just what we asked for). */
     async verify(blob, format, w, h) {

@@ -41,9 +41,9 @@ await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelDa
 await page.selectOption('#mdField', 'temp'); await page.selectOption('#mdRegion', 'Southeast');
 await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
 await page.click('#exportBtn'); await page.selectOption('select[aria-label=Format]', 'gif');
-await page.selectOption('#gifFrom', '1'); await page.selectOption('#gifTo', '3'); await page.selectOption('select[aria-label="Frame time"]', '750');
+await page.selectOption('#gifFrom', '1'); await page.selectOption('#gifTo', '3'); await page.selectOption('select[aria-label="Frame time"]', '750'); await page.selectOption('select[aria-label=Transition]', '0');
 await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 300000 });
-check('3 frames F01–F03', /^3 frames, loops · F01–F03/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
+check('3 hours F01–F03', /^3 hours, loops · F01–F03/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
 const f2 = await save('loop.gif', `(async () => { const src = document.querySelector('dialog[aria-label=Export] img').src; return (${toB64})(await (await fetch(src)).blob()); })()`);
 const L = pil(f2);
 check('Pillow reads 3 frames at 960x540 with 750/750/1500 ms', L.n === 3 && L.size.join() === '960,540' && L.frames.map(f => f.d).join() === '750,750,1500', { n: L.n, size: L.size, d: L.frames.map(f => f.d) });
@@ -53,6 +53,19 @@ from PIL import Image, ImageSequence, ImageChops
 fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
 print(ImageChops.difference(fr[0], fr[2]).getbbox() is not None)`, f2]).toString().trim();
 check('first and last frames are different images', cmp === 'True', cmp);
+console.log('Crossfade between hours');
+await page.selectOption('select[aria-label=Transition]', '2'); await page.click('#renderPreview'); await page.waitForSelector('#gifFrames:has-text("crossfades")', { timeout: 300000 });
+check('crossfade adds 2 blended frames between hours (3 hours → 7 frames)', /^3 hours, loops \(7 frames with crossfades\)/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
+const f3 = await save('loopx.gif', `(async () => { const src = document.querySelector('dialog[aria-label=Export] img').src; return (${toB64})(await (await fetch(src)).blob()); })()`);
+const X = pil(f3);
+check('timing: hour 300 ms, blends 225 ms each, last hour held 1.5 s (same 0.75 s per hour)', X.n === 7 && X.frames.map(f => f.d).join() === '300,230,230,300,230,230,1500' || X.frames.map(f => f.d).join() === '300,220,220,300,220,220,1500', X.frames.map(f => f.d));
+const mid = execFileSync('python3', ['-I', '-c', `
+import sys
+from PIL import Image, ImageSequence, ImageChops, ImageStat
+fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
+d = lambda a, b: sum(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+print(round(d(fr[0], fr[3]), 2), round(d(fr[0], fr[1]), 2), round(d(fr[1], fr[3]), 2))`, f3]).toString().trim().split(' ').map(Number);
+check('in-between frame sits between the two hours (closer to each than they are to each other)', mid[1] < mid[0] && mid[2] < mid[0], mid);
 const bad = errs.filter(x => !/Failed to load resource|net::/.test(x));
 check('no unexpected page errors', !bad.length, bad);
 await b.close(); process.exit(summary() ? 1 : 0);
