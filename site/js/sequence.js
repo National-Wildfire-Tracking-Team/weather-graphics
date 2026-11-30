@@ -22,7 +22,7 @@
     const src = NS.Export.gifSource(p);
     if (!src) return { projectId: p.id, kind: 'still', hold: 3, transition: 'fade' };
     const step = src.meta.model === 'gfs' ? 3 : 1, last = src.hours[src.hours.length - 1];
-    return { projectId: p.id, kind: 'loop', from: src.meta.fhr, to: Math.min(last, src.meta.fhr + (src.meta.model === 'gfs' ? 48 : 12)), step, frame: 0.6, holdLast: 1.5, blend: true, transition: 'fade' };
+    return { projectId: p.id, kind: 'loop', from: src.meta.fhr, to: Math.min(last, src.meta.fhr + (src.meta.model === 'gfs' ? 48 : 12)), step, frame: 0.6, holdLast: 1.5, blend: true, transition: 'fade', quarter: NS.Models.subhOk(src.meta.model, src.meta.field) };
   };
 
   /* ---------- timeline ---------- */
@@ -37,7 +37,10 @@
     const src = NS.Export.gifSource(p); if (!src) return { src: null, hours: [] };
     const av = await NS.Models.availableHours(src.meta.model, src.meta.run), F = NS.Models.FIELDS[src.meta.field], a = Math.min(sc.from, sc.to), b = Math.max(sc.from, sc.to);
     const hours = av.filter(k => !(F.noF0 && k === 0) && k >= a && k <= b && (k - a) % (sc.step || 1) === 0);
-    return { src, hours, cut: src.hours.filter(k => k >= a && k <= b && (k - a) % (sc.step || 1) === 0 && !av.includes(k)) };
+    // 15-minute steps (HRRR sub-hourly, real model output): k:00, k:15, k:30, k:45 between consecutive hours of step 1
+    const quarter = sc.quarter !== false && (sc.step || 1) === 1 && NS.Models.subhOk(src.meta.model, src.meta.field);
+    const steps = []; hours.forEach((k, i) => { steps.push({ fhr: k, min: 0 }); if (quarter && i < hours.length - 1 && hours[i + 1] === k + 1) [15, 30, 45].forEach(m => steps.push({ fhr: k, min: m })); });
+    return { src, hours, steps, quarter, cut: src.hours.filter(k => k >= a && k <= b && (k - a) % (sc.step || 1) === 0 && !av.includes(k)) };
   }
   /* Walks the scenes and feeds the sink: sink.fade(from, to, ms) then sink.hold(canvas, ms) for every key frame. */
   async function run(seq, W, H, sink, say) {
@@ -46,16 +49,17 @@
     for (let i = 0; i < seq.scenes.length; i++) {
       const sc = seq.scenes[i], p = await loadProject(sc.projectId), sceneFade = i && sc.transition === 'fade' ? 500 : 0;
       if (sc.kind === 'loop') {
-        const { src, hours, cut } = await loopHours(p, sc);
+        const { src, hours, steps, quarter, cut } = await loopHours(p, sc);
         if (!src) throw new Error('"' + p.name + '" no longer has an HRRR / GFS layer; make it a still scene.');
         if (!hours.length) throw new Error('"' + p.name + '": none of the chosen forecast hours are published for the ' + NS.Models.fmtRun(src.meta.model, src.meta.run) + ' run.');
         if (cut.length) warnings.push('"' + p.name + '": ' + cut.length + ' hour(s) not published yet were left out.');
-        for (let j = 0; j < hours.length; j++) {
-          say('Scene ' + (i + 1) + ' · ' + src.provider.name + ' F' + String(hours[j]).padStart(2, '0') + ' (' + (j + 1) + '/' + hours.length + ')…');
-          const f = await frameOf(await NS.Export.modelHour(p, src, hours[j]), W, H); if (!j && !i) warnings.push(...f.warnings);
-          const T = sc.frame * 1000, fade = j ? (sc.blend ? Math.round(T * 0.6) : 0) : sceneFade;
+        for (let j = 0; j < steps.length; j++) {
+          const s0 = steps[j];
+          say('Scene ' + (i + 1) + ' · ' + src.provider.name + ' ' + NS.Models.stepLabel(s0.fhr, s0.min) + ' (' + (j + 1) + '/' + steps.length + ')…');
+          const f = await frameOf(await NS.Export.modelHour(p, src, s0.fhr, s0.min), W, H); if (!j && !i) warnings.push(...f.warnings);
+          const T = sc.frame * 1000 / (quarter ? 4 : 1), fade = j ? (sc.blend ? Math.round(T * 0.6) : 0) : sceneFade;   // same time per hour either way
           if (prev && fade) await sink.fade(prev, f.canvas, fade);
-          await sink.hold(f.canvas, j === hours.length - 1 ? sc.holdLast * 1000 : Math.max(40, T - (j && sc.blend ? fade : 0)));
+          await sink.hold(f.canvas, j === steps.length - 1 ? sc.holdLast * 1000 : Math.max(40, T - (j && sc.blend ? fade : 0)));
           prev = f.canvas;
         }
       } else {
@@ -159,6 +163,10 @@
               h('select', { 'aria-label': 'Last hour', 'data-to': i, onchange: e => { sc.to = +e.target.value; save(); draw(); } }, opts(sc.to)),
               h('select', { 'aria-label': 'Hour step', onchange: e => { sc.step = +e.target.value; save(); draw(); } }, [1, 2, 3, 6].map(v => h('option', { value: v, selected: v === sc.step }, 'every ' + v + ' h'))),
               h('span', { class: 'tag' + (lh.hours.length ? '' : ' err') }, lh.hours.length + ' hours' + (lh.cut && lh.cut.length ? ' (' + lh.cut.length + ' not out yet)' : ''))));
+            const canQ = NS.Models.subhOk(src.meta.model, src.meta.field);
+            info.append(h('div', { class: 'row hint' }, 'Steps ', h('select', { 'aria-label': 'Steps', 'data-quarter': i, disabled: !canQ || (sc.step || 1) !== 1, title: canQ ? 'HRRR also publishes real 15-minute output for this field' : 'Only HRRR gusts, simulated radar and temperature have 15-minute output', onchange: e => { sc.quarter = e.target.value === '15'; save(); draw(); } },
+              [['60', 'every hour'], ['15', 'every 15 minutes (smoother)']].map(([v, l]) => h('option', { value: v, selected: (sc.quarter !== false && canQ && (sc.step || 1) === 1) ? v === '15' : v === '60' }, l))),
+              lh.quarter ? h('span', { class: 'tag ok' }, lh.steps.length + ' frames, real 15-minute HRRR output') : null));
             info.append(h('div', { class: 'row hint' }, 'Each hour ', num(sc.frame, 0.15, 5, 0.05, v => sc.frame = v, 'Seconds per hour'), ' s · hold last ', num(sc.holdLast, 0, 15, 0.5, v => sc.holdLast = v, 'Hold last hour'), ' s · ',
               h('label', {}, h('input', { type: 'checkbox', checked: sc.blend, onchange: e => { sc.blend = e.target.checked; save(); drawTotal(); } }), ' blend hours (crossfade)')));
           } else info.append(h('div', { class: 'tag err' }, 'This graphic no longer has an HRRR / GFS layer.'));

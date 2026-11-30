@@ -124,7 +124,21 @@ const module = { exports: {} };
     }
     return out;
   }
-  const api = { HOUR, pad, ymd, hh, MODELS, SCALES, FIELDS, lut, smoothed, layout, renderRow };
+  /* 15-minute steps: HRRR also publishes sub-hourly files (wrfsubhfNN: the 15, 30, 45 and 60 minute steps of hour NN-1 to NN)
+     with instantaneous gusts, simulated radar and 2 m temperature: real model output, so loops can move in 15-minute steps.
+     (Precipitation/snow there are 15-minute amounts, not run totals, so they stay hourly.) */
+  const SUBH = { gust: true, refc: true, temp: true };
+  const subhOk = (mid, fid) => mid === 'hrrr' && !!SUBH[fid];
+  /* Where one step of a field lives: {file, match(line)} for hour fhr + min minutes (min 0, 15, 30 or 45). */
+  function source(mid, fid, run, fhr, min) {
+    const M = MODELS[mid], F = FIELDS[fid];
+    if (!min) return { file: M.file(run, fhr), match: l => F.idx.test(l) };
+    if (!subhOk(mid, fid) || ![15, 30, 45].includes(min)) throw new Error('15-minute steps are only available for HRRR gusts, simulated radar and temperature.');
+    const tot = ':' + (fhr * 60 + min) + ' min fcst:';
+    return { file: '/hrrr.' + ymd(run) + '/conus/hrrr.t' + hh(run) + 'z.wrfsubhf' + pad(fhr + 1, 2) + '.grib2', match: l => F.idx.test(l) && l.includes(tot) };
+  }
+  const stepLabel = (fhr, min) => 'F' + pad(fhr, 2) + (min ? ':' + pad(min, 2) : '');
+  const api = { subhOk, source, stepLabel, HOUR, pad, ymd, hh, MODELS, SCALES, FIELDS, lut, smoothed, layout, renderRow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root && root.NS) root.NS.ModelCore = api;
 })(typeof window !== 'undefined' ? window : null);

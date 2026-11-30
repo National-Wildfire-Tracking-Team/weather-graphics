@@ -424,7 +424,7 @@
     const meta = o.data.meta, M = NS.Models.MODELS[meta.model];
     const r = regionalGraphic({ title: o.title, kicker: M.name + ' forecast', subtitle: o.subtitle, style: o.style, projection: o.projection, sample: false, alertType: o.title, modelTime: true,
       source: [brand.orgName, M.name + ' via NOAA Open Data on AWS'].filter(Boolean).join(' · '),
-      fields: { validTime: localIso(meta.valid), runLine: NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0'), modelSync: true } })(brand);
+      fields: { validTime: localIso(meta.valid), runLine: NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · ' + NS.Models.stepLabel(meta.fhr, meta.min), modelSync: true } })(brand);
     const m = r.objects.find(x => x.type === 'MapFrame'), st = m.mapState;
     st.projection = o.projection || 'mercator'; st.fit = { extent: o.extent, padding: { top: 230, bottom: 40, left: 30, right: 30 } }; st.extent = o.extent;
     st.layers[o.layerId] = Object.assign({ on: true, opacity: 0.85 }, o.layerCfg); st.layerOrder.unshift(o.layerId); st.layerData[o.layerId] = { fetchedAt: Date.now(), data: o.data };
@@ -437,7 +437,7 @@
     const f = project.fields; if (!f || !f.modelSync) return false;
     const id = (state.layerOrder || []).find(k => state.layers[k] && state.layers[k].on && state.layerData[k] && state.layerData[k].data && state.layerData[k].data.meta); if (!id) return false;
     const meta = state.layerData[id].data.meta;
-    f.validTime = localIso(meta.valid); f.runLine = NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · F' + String(meta.fhr).padStart(2, '0');
+    f.validTime = localIso(meta.valid); f.runLine = NS.Models.fmtRun(meta.model, meta.run) + ' · ' + new Date(meta.run).toISOString().slice(0, 10) + ' · ' + NS.Models.stepLabel(meta.fhr, meta.min);
     return true;
   };
 
