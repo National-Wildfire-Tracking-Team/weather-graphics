@@ -6,6 +6,7 @@ check('token loaded from config.json', await ev(() => !!NS.config.token && !!NS.
 await page.click('#nav a[data-r=new]'); await page.click('.subtabs a[data-sub=map]'); await page.waitForSelector('#createMap');
 await page.selectOption('#mapRegion', 'Southeast'); await page.click('#createMap');
 await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(4000);
+await page.evaluate(() => document.querySelectorAll('#msLeft .sec.fold.closed > h4').forEach(h => h.click()));   // open the sections that start closed (Basemap, Saved configurations…)
 check('map studio opened with a real mapbox canvas', await page.locator('#msMap canvas.mapboxgl-canvas').count() === 1);
 const st = () => ev(() => { const m = NS.MapStudio.current; return { z: m.map.getZoom(), c: m.map.getCenter().toArray(), loaded: m.map.loaded(), style: m.state.style, nl: m.map.getStyle().layers.map(l => l.id) }; });
 let s0 = await st(); console.log('   style', s0.style, 'zoom', s0.z.toFixed(2), 'loaded', s0.loaded);

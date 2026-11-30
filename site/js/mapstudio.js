@@ -21,14 +21,42 @@
 
       const root = h('div', { id: 'mapStudio', role: 'dialog', 'aria-label': 'Map Studio' });
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
-      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud);
+      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud, right);   // the properties panel floats over the map's right edge, so opening it never resizes or shifts the map
       const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
       const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
+        h('button', { class: 'btn', id: 'msKeys', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => showKeys() }, '⌨'),
+        h('button', { class: 'btn', id: 'msLeftBtn', title: 'Show or hide the layers panel', onclick: () => panel('left') }, 'Layers'),
+        h('button', { class: 'btn', id: 'msRightBtn', title: 'Show or hide the feature properties panel', onclick: () => panel('right') }, 'Properties'),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
-      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline), right));
+      root.append(top, h('div', { id: 'msToolsBar', style: 'padding:6px 8px;background:var(--surface-panel);border-bottom:1px solid var(--border)' }, toolbar), h('div', { id: 'msBody' }, left, h('div', { id: 'msMid' }, stage, timeline)));
       document.body.append(root);
+      /* Side panels can be closed (× in the panel, or Layers / Properties in the top bar); the map takes the space. The left panel
+         is open by default, the right one opens by itself when a feature is selected or a drawing tool is picked. Remembered per browser. */
+      const pget = (k, d) => { try { const v = localStorage.getItem('nsgs.ms.' + k); return v == null ? d : v === '1'; } catch (e) { return d; } };
+      const pset = (k, v) => { try { localStorage.setItem('nsgs.ms.' + k, v ? '1' : '0'); } catch (e) {} };
+      const pOpen = { left: pget('left', true), right: false };
+      function panel(side, open) {
+        pOpen[side] = open == null ? !pOpen[side] : open; if (side === 'left') pset('left', pOpen.left);
+        root.classList.toggle('noleft', !pOpen.left); root.classList.toggle('noright', !pOpen.right);
+        const b = document.getElementById(side === 'left' ? 'msLeftBtn' : 'msRightBtn'); if (b) b.classList.toggle('on', pOpen[side]);
+        setTimeout(fit, 30);
+      }
+      panel('left', pOpen.left); panel('right', false);
+      const closeX = side => h('button', { class: 'pclose', 'aria-label': 'Close panel', title: 'Close panel', onclick: () => panel(side, false) }, '×');
+      /* Sections collapse on their header; less-used ones start closed. */
+      const recentIds = () => { try { return JSON.parse(localStorage.getItem('nsgs.ms.recent') || '[]'); } catch (e) { return []; } };
+      const addRecent = id => { try { localStorage.setItem('nsgs.ms.recent', JSON.stringify([id].concat(recentIds().filter(x => x !== id)).slice(0, 12))); } catch (e) {} };
+      const SEC_CLOSED = ['Extent (W S E N)', 'Basemap', 'Basemap layers', 'GeoJSON', 'Saved map configurations'];
+      function collapsify(el) {
+        el.querySelectorAll(':scope > .sec').forEach(sec => {
+          const h4 = sec.querySelector(':scope > h4'); if (!h4) return; const t = h4.textContent.trim(), open = pget('sec.' + t, !SEC_CLOSED.includes(t));
+          sec.classList.add('fold'); sec.classList.toggle('closed', !open); h4.setAttribute('role', 'button'); h4.tabIndex = 0; h4.setAttribute('aria-expanded', String(open));
+          const tog = () => { const o = sec.classList.toggle('closed') === false; h4.setAttribute('aria-expanded', String(o)); pset('sec.' + t, o); };
+          h4.addEventListener('click', tog); h4.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+        });
+      }
 
       function fit() { const s = Math.min((stage.clientWidth - 24) / FW, (stage.clientHeight - 24) / FH); scaler.style.width = FW * s + 'px'; scaler.style.height = FH * s + 'px'; frame.style.transform = 'scale(' + s + ')'; frame.dataset.s = s; if (scene && scene.map) scene.map.resize(); }
       window.addEventListener('resize', fit);
@@ -44,7 +72,7 @@
         const f = { type: 'Feature', geometry, properties: p }; feats().push(f); push(); selectFeature(p.id); return f;
       }
       function deleteSel() { if (!selId) return; state.features.features = feats().filter(f => f.properties.id !== selId); selId = null; push(); drawSel(); }
-      function selectFeature(id) { selId = id; drawSel(); renderRight(); }
+      function selectFeature(id) { selId = id; drawSel(); renderRight(); if (id) panel('right', true); }
 
       /* ---------- draft + selection layers ---------- */
       function installDraft() {
@@ -117,6 +145,8 @@
         if (tool === 'select') { if (dragging) return; const id = hit(e.point); selectFeature(id); return; }
         if (tool === 'marker') { addFeature('marker', { type: 'Point', coordinates: ll }, { label: '', size: defaults.size }); return; }
         if (tool === 'value') { placeValue(ll); return; }
+        if (tool === 'focuspick') { const f = state.focus; if (!f || !NS.Focus.ready()) return; const id = NS.Focus.pick(ll[0], ll[1], f.kind === 'county' ? 'county' : 'state'); if (!id) return;
+          f.ids = f.ids.includes(id) ? f.ids.filter(x => x !== id) : f.ids.concat(id); changed = true; scene.installFocus(); scene.installFeatureLayers(); renderLeft(); return; }
         if (tool === 'label') { addFeature('label', { type: 'Point', coordinates: ll }, { label: 'Label', size: 0, labelAnchor: 'center', labelSize: 22 }); return; }
         if (tool === 'circle') { if (!draft) { draft = { kind: 'circle', pts: [ll] }; drawDraft(); } else { const km = NS.geo.distKm(draft.pts[0], ll); if (km < 0.05) return; const c = draft.pts[0]; draft = null; drawDraft(); addFeature('circle', NS.geo.circlePolygon(c, km), { center: c, radiusKm: km }); setTool('select'); } return; }
         if (['line', 'route', 'polygon', 'arrow', 'track'].includes(tool)) { if (!draft) draft = { kind: tool, pts: [] }; draft.pts.push(ll); drawDraft(ll); }
@@ -128,12 +158,12 @@
         else { if (pts.length < 2) { toast('A line needs at least 2 points.', 'err'); return; } addFeature(k === 'route' ? 'route' : k, { type: 'LineString', coordinates: pts }, k === 'route' ? { lineStyle: 'dashed' } : k === 'track' ? { size: 7, pointLabels: '' } : {}); }
         setTool('select');
       }
-      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); }
+      function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); if (t !== 'select' && t !== 'value' && t !== 'focuspick') panel('right', true); }
       function renderTools() {
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
         Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
         toolbar.append(h('span', { class: 'sep', style: 'width:1px;height:20px;background:var(--border);margin:0 6px' }), h('button', { class: 'btn sm', onclick: undo, title: 'Undo (Ctrl+Z)', id: 'msUndo' }, 'Undo'), h('button', { class: 'btn sm', onclick: redo, title: 'Redo', id: 'msRedo' }, 'Redo'),
-          h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
+          h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'focuspick' ? 'Show only: click states or counties to add or remove them · Esc when done' : tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
       }
 
       /* ---------- left: search, view, style, layers ---------- */
@@ -145,6 +175,7 @@
         const res = h('div', { class: 'srlist', id: 'msResults' }, q.err ? h('div', { class: 'tag err', style: 'white-space:normal' }, q.err) : q.results.map(r => h('button', { onclick: () => goto(r) }, r.name, h('small', { class: 'hint', style: 'display:block' }, r.type))));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Search'), input, res));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Region'), h('div', { class: 'btnrow' }, Object.keys(NS.VIEWS).map(k => h('button', { class: 'btn sm', onclick: () => { scene.fit(NS.VIEWS[k], 10); changed = true; } }, k)))));
+        left.append(focusSec());
         const ext = [0, 1, 2, 3].map(() => h('input', { type: 'number', step: 'any', style: 'width:72px' })); const b = map.getBounds(); [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].forEach((v, i) => ext[i].value = v.toFixed(3));
         left.append(h('div', { class: 'sec' }, h('h4', {}, 'Extent (W S E N)'), h('div', { class: 'btnrow' }, ext), h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'msSetExtent', onclick: () => { const v = ext.map(x => parseFloat(x.value)); if (v.some(isNaN) || v[0] >= v[2] || v[1] >= v[3]) { toast('Enter a valid extent: west < east, south < north.', 'err'); return; } scene.fit([[v[0], v[1]], [v[2], v[3]]], 0); changed = true; } }, 'Fit to extent'), h('button', { class: 'btn sm', onclick: () => { map.easeTo({ bearing: 0, pitch: 0 }); } }, 'Reset north'))));
         // style
@@ -161,7 +192,7 @@
           tg.append(h('label', { class: 'lyr', style: avail ? '' : 'opacity:.5' }, h('input', { type: 'checkbox', checked: on && avail, disabled: !avail, onchange: e => { state.toggles[t.id] = e.target.checked; changed = true; scene.applyToggles(); } }), h('span', {}, t.name, avail ? '' : h('small', {}, 'not in this style')), h('span'))); });
         left.append(tg);
         const groups = {}; NS.Providers.forEach(p => (groups[p.group] = groups[p.group] || []).push(p));
-        const dl = h('div', { class: 'sec' }, h('h4', {}, 'Data layers'), h('div', { class: 'hint' }, 'Live layers are only shown when their source returns data. Snapshots are frozen when fetched.'));
+        const dl = h('div', { class: 'sec' }, h('h4', { title: 'Live layers are only shown when their source returns data. Snapshots are frozen when fetched.' }, 'Data layers'));
         // Filter + collapsible groups. Filtering toggles row visibility in place (no re-render), so the search box keeps focus.
         // Families (SPC Convective/Severe Weather, WPC WSSI, …) hold products (Categorical, Tornado, …), which hold the day layers (WeatherWise order).
         const gEls = [], isOn = p => !!(state.layers[p.id] && state.layers[p.id].on);
@@ -172,7 +203,7 @@
             prods.forEach(({ pdet, prod, rows, pcount }) => {
               let pv = 0;
               rows.forEach(({ p, row }) => {
-                const show = (!t || (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase().includes(t)) && (!lyrUI.onlyOn || isOn(p));
+                const hay = (p.name + ' ' + g + ' ' + prod + ' ' + (p.attribution || '')).toLowerCase(), show = (!t || t.split(/\s+/).every(w => hay.includes(w.length > 4 ? w.replace(/s$/, '') : w))) && (!lyrUI.onlyOn || isOn(p));   // every word, any order ("hrrr gust" finds HRRR wind gusts)
                 row.style.display = show ? '' : 'none'; if (show) pv++;
               });
               const pon = rows.filter(({ p }) => isOn(p)).length; vis += pv; all += rows.length; on += pon;
@@ -192,6 +223,11 @@
         dl.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' },
           h('input', { type: 'search', id: 'lyrFilter', placeholder: 'Filter layers…', 'aria-label': 'Filter data layers', value: lyrUI.text, style: 'flex:1;min-width:0', oninput: e => { lyrUI.text = e.target.value; apply(); } }),
           h('label', { class: 'hint', style: 'white-space:nowrap' }, h('input', { type: 'checkbox', id: 'lyrOnlyOn', checked: lyrUI.onlyOn, onchange: e => { lyrUI.onlyOn = e.target.checked; apply(); } }), ' On only')));
+        // Quick access: every layer on this map (click to turn off) and the last layers used (click to turn on), so nothing needs digging out of the groups.
+        const flip = id => { const c = document.getElementById('lyr-' + id); if (c) c.click(); }, short = n => n.length > 30 ? n.slice(0, 29) + '…' : n;
+        const onNow = NS.Providers.filter(isOn), recent = recentIds().map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p)).slice(0, 6);
+        if (onNow.length) dl.append(h('div', { class: 'chips', 'data-on-chips': '' }, h('span', { class: 'hint' }, 'On'), onNow.map(p => h('button', { class: 'chip on', title: 'Turn off ' + p.name, onclick: () => flip(p.id) }, short(p.name), h('span', { 'aria-hidden': 'true' }, ' ×')))));
+        if (recent.length) dl.append(h('div', { class: 'chips', 'data-recent-chips': '' }, h('span', { class: 'hint' }, 'Recent'), recent.map(p => h('button', { class: 'chip', title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), short(p.name)))));
         const remember = (det, key) => det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[key] = det.open; });
         Object.entries(groups).forEach(([g, ps]) => {
           const count = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), det = h('details', { class: 'lgrp', 'data-group': g }, h('summary', {}, g, count));
@@ -211,11 +247,12 @@
         dl.append(none); apply();
         left.append(dl);
         left.append(importExportSec(), savedViewsSec());
+        collapsify(left); left.prepend(closeX('left'));
         renderTimeline();
       }
       function layerRow(p) {
         const cfg = state.layers[p.id] || {}, st = NS.statusFor(state, p), tagCls = { ok: 'ok', error: 'err', stale: 'warn', loading: '', unavailable: '', idle: '', empty: 'warn', off: '' }[st.state];
-        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
+        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { if (e.target.checked) addRecent(p.id); state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
           if (e.target.checked && (p.mode.startsWith('geojson') || p.mode === 'image') && !state.layerData[p.id]) { await NS.fetchLayer(state, p.id, renderLeft); }
           scene.installOverlays(); renderLeft(); } });
         const row = h('div', { class: 'lyr' }, cb, h('div', {}, p.name, h('small', {}, p.attribution || ''), h('span', { class: 'tag ' + (tagCls || ''), style: 'margin-top:2px' }, st.text)),
@@ -256,7 +293,7 @@
         if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p) settle(p); } else renderTimeline();
       }
       /* Step in hours; 0.25 = every 15 minutes (HRRR sub-hourly output for gusts, radar, temperature: real model frames). */
-      const loopEvery = p => { const q = NS.Models.subhOk(p.model, p.field), v = +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : q ? 0.25 : 1)); return v < 1 && !q ? 1 : v; };
+      const loopEvery = p => { const q = NS.Models.subhOk(p.model, p.field), v = +(sessionStorage.getItem('nsgs.loopEvery.' + p.model) || (p.model === 'gfs' ? 6 : 1)); return v < 1 && !q ? 1 : v; };   // hourly by default: AWS frames, whole run in seconds; 15 min is one click away
       const stepOf = k => ({ fhr: Math.floor(k + 1e-6), min: Math.round((k - Math.floor(k + 1e-6)) * 60) });
       const curStep = cfg => (cfg.fhr == null ? 1 : +cfg.fhr) + (+cfg.min || 0) / 60;
       const modelLayers = () => NS.Providers.filter(p => p.mode === 'image' && p.model && state.layers[p.id] && state.layers[p.id].on);
@@ -284,11 +321,11 @@
         const cur = curStep(state.layers[p.id]), ks = tlSteps(p, meta.run).filter(s => s.pub).map(s => s.k).sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur));
         let i = 0; renderTimeline();
         const worker = async () => { while (i < ks.length && frameCache[p.id] === C && !closed) { const k = ks[i++]; if (C.frames.has(k)) continue; try { await fetchStep(p, C, k); } catch (e) { C.failed = (C.failed || 0) + 1; } updateTimeline(p); } };
-        await Promise.all(Array.from({ length: 6 }, worker)); C.done = true; updateTimeline(p);
+        await Promise.all(Array.from({ length: C.mode === 'q' ? 2 : 6 }, worker)); C.done = true; updateTimeline(p);   // 15-minute steps are drawn by our Supabase function: gently
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
-        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(); fastValues(p); updateTimeline(p);
+        state.layerData[p.id] = { fetchedAt: Date.now(), data }; scene.installOverlays(p.id); fastValues(p); updateTimeline(p);   // only this layer changed
       }
       /* Value labels follow every frame shown (scrub / Play) from the frame's own values (data.sample); the picked step is then
          re-read from the exact grid by refreshValues (settle). */
@@ -440,10 +477,8 @@
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
         const runSel = h('select', { 'aria-label': p.name + ' run', 'data-model-run': p.id, onchange: e => { cfg.run = e.target.value; const r = cfg.run === 'latest' ? NS.Models.latestRunCached(p.model) : +cfg.run, av = r && NS.Models.availableCached(p.model, r); if (av && av.length && !av.includes(+cfg.fhr)) { cfg.fhr = av[av.length - 1]; cfg.min = 0; } reload(); } }, NS.Models.runOptions(h, p.model, cfg.run || 'latest'));
         const onTl = tlId === p.id || !modelLayers().some(x => x.id === tlId);
-        return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' }, runSel,
-          meta ? h('span', { class: 'tag' }, NS.Models.stepLabel(+cfg.fhr, +cfg.min || 0)) : null,
-          onTl ? h('span', { class: 'hint', style: 'flex-basis:100%' }, 'Forecast hour and Play: timeline under the map.')
-            : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the timeline'),
+        return h('div', { style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px' },   // run, hour and Play are on the player under the map
+          onTl ? null : h('button', { class: 'btn sm', onclick: () => { tlId = p.id; renderTimeline(); renderLeft(); } }, 'Show on the player'),
           h('button', { class: 'btn sm', id: 'valLabels-' + p.id, disabled: !meta, title: 'Write the model value above each city label shown on the map', onclick: () => labelCities(p) }, 'Label cities with values'));
       }
       async function labelCities(p, quiet, units) {
@@ -490,6 +525,37 @@
         try { q.results = await NS.geocode(t, NS.config.token); if (!q.results.length) q.err = 'No results for "' + t + '".'; } catch (e) { q.err = 'Search unavailable: ' + e.message; } renderLeft();
       }
       function goto(r) { if (r.bbox) scene.fit([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], 30); else map.flyTo({ center: r.center, zoom: { address: 15, street: 14, place: 10, locality: 11, district: 8, region: 6, country: 4 }[r.type] || 9, duration: 600 }); changed = true; }
+      /* Show only: one area of the map (states, counties or a region); outside is hidden or dimmed (NS.Focus, js/focus.js). */
+      function focusSec() {
+        const f = state.focus = state.focus || { kind: 'off', ids: [], mode: 'hide', outline: true };
+        const apply = () => { changed = true; scene.installFocus(); scene.installFeatureLayers(); renderLeft(); };
+        const box = h('div', { class: 'sec', id: 'msFocus' }, h('h4', { title: 'Hide or dim everything outside the chosen states, counties or region' }, 'Show only'));
+        const kindSel = h('select', { id: 'focusKind', 'aria-label': 'Show only', onchange: e => { f.kind = e.target.value; f.ids = []; if (f.kind === 'region' && !f.region) f.region = 'Southeast'; if (tool === 'focuspick') setTool('select'); apply(); if (f.kind === 'region') zoomFocus(); } },
+          [['off', 'Whole map'], ['state', 'Selected states'], ['county', 'Selected counties'], ['region', 'A region']].map(([v, l]) => h('option', { value: v, selected: v === (f.kind || 'off') }, l)));
+        box.append(h('div', { class: 'prop' }, h('label', {}, 'Show'), kindSel));
+        if (f.kind === 'state' || f.kind === 'county') {
+          if (!NS.Focus.ready()) { box.append(h('div', { class: 'hint' }, 'Loading state and county shapes…')); NS.Focus.load().then(renderLeft).catch(e => toast('Could not load state/county shapes: ' + e.message, 'err')); }
+          else {
+            const list = NS.Focus.items(f.kind), dlId = 'focusList-' + f.kind, inp = h('input', { type: 'search', id: 'focusAdd', list: dlId, placeholder: f.kind === 'county' ? 'Type a county, e.g. Harris, TX' : 'Type a state', 'aria-label': 'Add ' + f.kind, style: 'flex:1;min-width:0',
+              onkeydown: e => { if (e.key === 'Enter') add(e.target.value); }, onchange: e => add(e.target.value) });
+            const add = v => { const t = String(v || '').trim().toLowerCase(); if (!t) return; const m = list.find(x => x.name.toLowerCase() === t) || list.find(x => x.name.toLowerCase().startsWith(t)); if (!m) { toast('No ' + f.kind + ' named "' + v + '".', 'err'); return; } if (!f.ids.includes(m.id)) f.ids.push(m.id); apply(); if (f.ids.length === 1) zoomFocus(); setTimeout(() => { const x = document.getElementById('focusAdd'); if (x) x.focus(); }, 0); };
+            box.append(h('div', { class: 'row', style: 'gap:6px' }, inp, h('datalist', { id: dlId }, list.map(x => h('option', { value: x.name }))),
+              h('button', { class: 'btn sm' + (tool === 'focuspick' ? ' on' : ''), id: 'focusPick', title: 'Click states/counties on the map to add or remove them', onclick: () => { setTool(tool === 'focuspick' ? 'select' : 'focuspick'); renderLeft(); } }, tool === 'focuspick' ? 'Done' : 'Pick on map')));
+            if (f.ids.length) box.append(h('div', { class: 'chips', 'data-focus-chips': '' }, f.ids.map(id => h('button', { class: 'chip on', title: 'Remove', onclick: () => { f.ids = f.ids.filter(x => x !== id); apply(); } }, NS.Focus.nameOf(f.kind, id), h('span', { 'aria-hidden': 'true' }, ' ×'))),
+              h('button', { class: 'chip', onclick: () => { f.ids = []; apply(); } }, 'Clear')));
+            else box.append(h('div', { class: 'hint' }, 'Add ' + (f.kind === 'county' ? 'counties' : 'states') + ' by name, or press Pick on map and click them.'));
+          }
+        }
+        if (f.kind === 'region') box.append(h('div', { class: 'prop' }, h('label', {}, 'Region'), h('select', { id: 'focusRegion', 'aria-label': 'Region', onchange: e => { f.region = e.target.value; apply(); zoomFocus(); } }, Object.keys(NS.Focus.REGIONS).map(r => h('option', { value: r, selected: r === f.region }, r)))));
+        if (f.kind && f.kind !== 'off') box.append(
+          h('div', { class: 'prop' }, h('label', {}, 'Outside'), h('div', { class: 'ctl', style: 'display:flex;gap:6px;align-items:center' },
+            h('select', { id: 'focusMode', 'aria-label': 'Outside the area', onchange: e => { f.mode = e.target.value; apply(); } }, [['hide', 'Hide'], ['dim', 'Dim']].map(([v, l]) => h('option', { value: v, selected: v === (f.mode || 'hide') }, l))),
+            h('input', { type: 'color', 'aria-label': 'Outside color', value: f.color || '#0C1119', oninput: e => { f.color = e.target.value; changed = true; scene.installFocus(); } }),
+            h('label', { class: 'hint' }, h('input', { type: 'checkbox', id: 'focusOutline', checked: f.outline !== false, onchange: e => { f.outline = e.target.checked; apply(); } }), ' Outline'))),
+          h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'focusZoom', disabled: !NS.Focus.active(f), onclick: zoomFocus }, 'Zoom to area')));
+        return box;
+      }
+      async function zoomFocus() { if (!NS.Focus.active(state.focus)) return; await NS.Focus.load(); const b = NS.Focus.bbox(state.focus); if (b) { scene.fit(b, 40); changed = true; } }
       function importExportSec() {
         return h('div', { class: 'sec' }, h('h4', {}, 'GeoJSON'), h('div', { class: 'btnrow' }, h('button', { class: 'btn sm', id: 'msImport', onclick: () => importGeo() }, 'Import file…'), h('button', { class: 'btn sm', onclick: () => { const b = new Blob([JSON.stringify(state.features, null, 1)], { type: 'application/geo+json' }); NS.Export.download(b, 'map-features.geojson'); } }, 'Export features')), h('div', { class: 'hint' }, 'Imported features become editable map features (max 5 MB, 5000 features).'));
       }
@@ -524,7 +590,7 @@
 
       /* ---------- right: feature properties ---------- */
       function renderRight() {
-        right.innerHTML = ''; const f = selId && byId(selId), p = f ? f.properties : defaults;
+        right.innerHTML = ''; right.append(closeX('right')); const f = selId && byId(selId), p = f ? f.properties : defaults;
         const row = (l, ...c) => h('div', { class: 'prop' }, h('label', {}, l), h('div', { class: 'ctl' }, ...c)); const ch = (k, v, live) => { p[k] = v; if (f) { scene.setFeatures(state.features); drawSel(); if (!live) push(); else changed = true; } };
         const col = (k, label) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(p[k] || '') ? p[k] : '#ffffff', 'aria-label': label, oninput: e => ch(k, e.target.value, true), onchange: () => f && push() });
         right.append(h('h4', { class: 'hint', style: 'text-transform:uppercase' }, f ? 'Selected: ' + (f.properties.kind) : 'Drawing style (new features)'));
@@ -552,6 +618,23 @@
       }
 
       function refreshAll() { renderTools(); renderLeft(); renderRight(); }
+      /* Keyboard: Space play/pause · ← → step · Home/End first/last · / find a layer · L layers panel · P properties · F full screen · ? this list. */
+      const KEYS = [['Space', 'Play / pause the model'], ['← →', 'Previous / next forecast step'], ['Home End', 'First / last step'], ['/', 'Find a layer'], ['L', 'Show / hide layers panel'], ['P', 'Show / hide properties panel'], ['F', 'Full screen'], ['+ −', 'Zoom in / out'], ['Esc', 'Deselect / cancel drawing'], ['Del', 'Delete selected feature'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['?', 'This list']];
+      function showKeys() { toast(h('div', {}, h('strong', {}, 'Keyboard shortcuts'), h('div', { class: 'keys' }, KEYS.map(([k, d]) => [h('kbd', {}, k), h('span', {}, d)]).flat())), 'ok', 10000); }
+      function quickKey(e) {
+        const tl = !timeline.hidden, b = sel => { const x = timeline.querySelector(sel); if (x && !x.disabled) { x.click(); return true; } return false; };
+        if (e.key === ' ' && tl && !draft) return b('.tl-play');
+        if (e.key === 'ArrowLeft' && tl) return b('[aria-label="Previous forecast hour"]');
+        if (e.key === 'ArrowRight' && tl) return b('[aria-label="Next forecast hour"]');
+        if (e.key === 'Home' && tl) return b('[aria-label="First forecast step"]');
+        if (e.key === 'End' && tl) return b('[aria-label="Last forecast step"]');
+        if (e.key === '/') { panel('left', true); const sec = document.getElementById('lyrFilter') && document.getElementById('lyrFilter').closest('.sec'); if (sec && sec.classList.contains('closed')) sec.querySelector('h4').click(); const f = document.getElementById('lyrFilter'); if (f) { f.focus(); f.select(); } return true; }
+        const k = e.key.toLowerCase();
+        if (k === 'l') { panel('left'); return true; } if (k === 'p') { panel('right'); return true; }
+        if (k === 'f') { document.getElementById('msFs').click(); return true; } if (e.key === '?') { showKeys(); return true; }
+        if (e.key === '+' || e.key === '=') { map.zoomIn(); return true; } if (e.key === '-' || e.key === '_') { map.zoomOut(); return true; }
+        return false;
+      }
       async function close(apply) {
         if (apply) {
           const v = scene.getView(); state.center = v.center; state.zoom = v.zoom; state.bearing = v.bearing; state.pitch = v.pitch; state.extent = v.extent; state.size = [FW, FH]; delete state.fit;
@@ -569,8 +652,11 @@
       map.on('mousemove', e => { hud.textContent = e.lngLat.lat.toFixed(4) + ', ' + e.lngLat.lng.toFixed(4) + ' · z' + map.getZoom().toFixed(2) + ' · brg ' + Math.round(map.getBearing()) + '° · pitch ' + Math.round(map.getPitch()) + '°'; onMove(e); });
       let mvT = 0; map.on('moveend', () => { clearTimeout(mvT); mvT = setTimeout(() => { const p = modelLayers().find(x => x.id === tlId); if (p && state.layers[p.id].cityValues && metaOf(p) && !scrub) labelCities(p, true, true); }, 400); });   // City values follow the cities shown
       map.on('click', onClick); map.on('dblclick', onDbl); map.on('mousedown', onDown); window.addEventListener('mouseup', onUp);
-      keyH = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) return; if (document.querySelector('dialog[open]')) return;
-        if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
+      map.keyboard.disable();   // arrow keys step the forecast hour instead of panning (drag to pan); + / − zoom is handled in quickKey
+      keyH = e => { if (e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || e.target.isContentEditable) return; if (document.querySelector('dialog[open]')) return;   // already handled (timeline strip, section headers)
+        const onButton = e.target.closest && e.target.closest('button, a, summary, [role=button], [role=slider]');
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !(onButton && (e.key === ' ' || e.key === 'Enter')) && quickKey(e)) { e.preventDefault(); return; }
+        if (e.key === 'Escape') { if (tool === 'focuspick') { setTool('select'); renderLeft(); } else if (draft) { draft = null; drawDraft(); } else selectFeature(null); } else if (e.key === 'Enter' && draft) finishDraft(); else if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(); }
         else if ((e.key === 'Delete' || e.key === 'Backspace') && selId) { e.preventDefault(); deleteSel(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); } };
       window.addEventListener('keydown', keyH);
         return true;

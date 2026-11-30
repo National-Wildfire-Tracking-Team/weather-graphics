@@ -156,6 +156,7 @@
       this.map.on('error', e => { this.lastError = (e && e.error && e.error.message) || String(e); if (this.opts.onError) this.opts.onError(this.lastError); });
       await new Promise((res, rej) => { this.map.once('load', res); this.map.once('error', e => { if (!this.map.loaded()) rej(new Error('Map failed to load: ' + ((e.error && e.error.message) || 'unknown'))); }); });
       this.map.on('style.load', () => this.installAll());
+      if (this.opts.interactive !== false) this.map.on('moveend', () => this._cvCheck());
       if (state.fit && state.fit.extent) this.map.fitBounds(state.fit.extent, { padding: state.fit.padding || 0, duration: 0 });
       await this.installAll();
       this.map.on('zoom', () => this.refreshFeatures()); this.map.on('rotate', () => this.refreshFeatures());
@@ -179,6 +180,7 @@
       try { m.setProjection(s.projection || 'mercator'); } catch (e) {}
       this.applyToggles();
       this.installOverlays();
+      this.installFocus();
       this.installFeatureLayers();
       this.refreshFeatures();
       this.applyTerrain();
@@ -210,11 +212,13 @@
       const a = ls.find(l => l.id === 'admin-1-boundary'); if (a) return a.id;
       const sym = ls.find(l => l.type === 'symbol' && !/^ns-/.test(l.id)); return sym ? sym.id : undefined;
     }
-    installOverlays() {
+    /* onlyId: just that layer changed (a model frame swap during Play / scrubbing): leave every other layer alone, and re-order only
+       when that layer added new map layers. */
+    installOverlays(onlyId) {
       const m = this.map, s = this.state, before = this.firstLabelLayer();
       const order = (s.layerOrder || []).filter(id => s.layers[id] && s.layers[id].on);
       NS.Providers.forEach(p => {
-        if (p.mode === 'none') return;
+        if (p.mode === 'none' || onlyId && p.id !== onlyId) return;
         const cfg = s.layers[p.id], on = !!(cfg && cfg.on), op = cfg && cfg.opacity != null ? cfg.opacity : 0.85, sid = 'ns-ov-' + p.id;
         const ids = [sid + '-fill', sid + '-case', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
         if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
@@ -248,6 +252,7 @@
           const ids = tiles.map((t, k) => { const id = sid + '-g' + g + '-' + k; m.addSource(id, { type: 'image', url: t.image, coordinates: t.coordinates });
             m.addLayer({ id: sid + '-img-g' + g + '-' + k, type: 'raster', source: id, paint: Object.assign({ 'raster-opacity': smooth ? 0 : Math.min(1, op / 0.85), 'raster-opacity-transition': { duration: smooth ? 220 : 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
               d.raster ? { 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } : {}) }, before); return id; });   // AWS frames: 8-bit values coloured here with our scale
+          this._needOrder = true; (this._patch = this._patch || {})[sid] = true;
           if (!smooth) { this.dropImages(sid, x => x !== g); this._imgShown[p.id] = g; return; }
           const show = () => {
             if (this._imgGen[p.id] !== g || !this.map) return;   // superseded while loading
@@ -282,6 +287,8 @@
           if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || p.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
         }
       });
+      if (onlyId && !this._needOrder) return;
+      this._needOrder = false;
       // layer order: later in layerOrder = higher
       const all = ((m.getStyle() || {}).layers || []).map(l => l.id), bIdx = all.findIndex(l => !/^ns-/.test(l) && /admin|boundar/.test(l)), lIdx = before ? all.indexOf(before) : -1;
       const imgBefore = bIdx >= 0 && (lIdx < 0 || bIdx < lIdx) ? all[bIdx] : before;   // model images under the state/country lines
@@ -289,7 +296,7 @@
         ['-fill', '-case', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
         all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, imgBefore));
       });
-      this.labelsOverFields(NS.Providers.some(p => p.mode === 'image' && s.layers[p.id] && s.layers[p.id].on && s.layerData[p.id] && s.layerData[p.id].data && (s.layerData[p.id].data.tiles || []).length));
+      this.labelsOverFields(NS.Providers.some(p => p.mode === 'image' && s.layers[p.id] && s.layers[p.id].on && s.layerData[p.id] && s.layerData[p.id].data && (s.layerData[p.id].data.frame || (s.layerData[p.id].data.tiles || []).length)));
     }
     /* Basemap labels are styled for a plain dark map (grey text, dark halo) and disappear on a bright model field: while a field is
        shown they become white with a dark halo; the style's own colors come back when no field is shown. */
@@ -309,29 +316,72 @@
        canvas (no image decoding, ~ms) and coloured on the GPU by raster-color, then it crossfades in (fadeMs; 0 = instant swap while
        scrubbing). Saved projects and exports still use the image patches (data.tiles). */
     showFrame(p, sid, d, op, before) {
-      const m = this.map, fr = d.frame, key = fr.W + 'x' + fr.H + '|' + d.coordinates.join(','), tgt = Math.min(1, op / 0.85);
-      this._cv = this._cv || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {}; this._imgKey = this._imgKey || {};
-      this.dropImages(sid, x => x != null);   // image patches of earlier hours
-      let c = this._cv[sid];
-      if (!c || c.key !== key || !m.getSource(sid + '-cv0')) {
-        this.dropCanvas(sid);
-        c = this._cv[sid] = { key, k: 0, frame: null, s: [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = fr.W; cv.height = fr.H; const x = cv.getContext('2d'), img = x.createImageData(fr.W, fr.H); for (let j = 3; j < img.data.length; j += 4) img.data[j] = 255; return { cv, x, img }; }) };
-        [0, 1].forEach(i => { m.addSource(sid + '-cv' + i, { type: 'canvas', canvas: c.s[i].cv, coordinates: d.coordinates, animate: false });
-          m.addLayer({ id: sid + '-img-cv' + i, type: 'raster', source: sid + '-cv' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } }, before); });
+      const m = this.map, fr = d.frame, merc = (this.state.projection || 'mercator') === 'mercator', tgt = Math.min(1, op / 0.85);
+      const w = d.coordinates[0][0], n = d.coordinates[0][1], e = d.coordinates[1][0], s = d.coordinates[2][1];
+      const my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), y0 = my(n), y1 = my(s), iy = y => 2 * Math.atan(Math.exp(y0 + (y1 - y0) * y / fr.H)) * 180 / Math.PI - 90, ix = x => w + (e - w) * x / fr.W;
+      /* Mercator: one canvas for the whole frame (exact). Albers / globe stretch a canvas linearly between its corners, so ~8°×4° pieces,
+         only around the part of the frame in view (+ half a view each side; rebuilt by _cvCheck when the map moves past it). */
+      let cx0 = 0, cx1 = fr.W, cy0 = 0, cy1 = fr.H, nx = 1, ny = 1;
+      if (!merc) {
+        const b = m.getBounds(), bw = b.getWest(), be = b.getEast(), bs = b.getSouth(), bn = b.getNorth(), mx = (be - bw) / 2, myy = (bn - bs) / 2;
+        const W0 = Math.max(w, bw - mx), E0 = Math.min(e, be + mx), S0 = Math.max(s, bs - myy), N0 = Math.min(n, bn + myy);
+        if (E0 > W0 && N0 > S0) {
+          cx0 = Math.max(0, Math.floor((W0 - w) / (e - w) * fr.W)); cx1 = Math.min(fr.W, Math.ceil((E0 - w) / (e - w) * fr.W));
+          cy0 = Math.max(0, Math.floor((my(N0) - y0) / (y1 - y0) * fr.H)); cy1 = Math.min(fr.H, Math.ceil((my(S0) - y0) / (y1 - y0) * fr.H));
+        }
+        nx = Math.max(1, Math.round((ix(cx1) - ix(cx0)) / 8)); ny = Math.max(1, Math.round((iy(cy0) - iy(cy1)) / 4));
       }
-      if (c.frame === fr) { m.setPaintProperty(sid + '-img-cv' + c.k, 'raster-opacity', tgt); return; }   // same frame: opacity only
-      const n = c.frame ? 1 - c.k : c.k, o = 1 - n, t = c.s[n], a = t.img.data, by = fr.bytes;
-      for (let i = 0, j = 0; i < by.length; i++, j += 4) a[j] = by[i];
-      t.x.putImageData(t.img, 0, 0);
-      const src = m.getSource(sid + '-cv' + n); src.play(); m.once('render', () => { try { if (this._cv[sid] === c) src.pause(); } catch (e) {} });
-      const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220), nl = sid + '-img-cv' + n, ol = sid + '-img-cv' + o;
-      if (c.frame) m.moveLayer(nl, m.getStyle().layers[m.getStyle().layers.findIndex(l => l.id === ol) + 1].id);   // new frame just above the old one
-      m.setPaintProperty(nl, 'raster-opacity-transition', { duration: c.frame ? D : 0, delay: 0 }); m.setPaintProperty(nl, 'raster-opacity', tgt);
-      if (c.frame) { m.setPaintProperty(ol, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(ol, 'raster-opacity', 0); }
-      c.k = n; c.frame = fr; const g = (this._imgGen[p.id] || 0) + 1; this._imgGen[p.id] = g; this._imgShown[p.id] = g; this._imgKey[p.id] = null;
+      const key = fr.W + 'x' + fr.H + '|' + d.coordinates.join(',') + '|' + [cx0, cx1, cy0, cy1, nx, ny].join(',');
+      this._cv = this._cv || {}; this._imgGen = this._imgGen || {}; this._imgShown = this._imgShown || {}; this._imgKey = this._imgKey || {};
+      const D = this.fadeMs === 0 ? 0 : Math.max(150, this.fadeMs || 220);
+      let fromPatches = false;
+      if (this._patch && this._patch[sid]) {   // image patches of an earlier hour (e.g. the hour saved with the graphic): fade them out under the first canvas frame, then remove them
+        this._patch[sid] = false; fromPatches = true;
+        const old = ((m.getStyle() || {}).layers || []).filter(l => l.id.startsWith(sid + '-img-g'));
+        old.forEach(l => { m.setPaintProperty(l.id, 'raster-opacity-transition', { duration: D / 2, delay: D / 2 }); m.setPaintProperty(l.id, 'raster-opacity', 0); });
+        setTimeout(() => { if (this.map) this.dropImages(sid, x => x != null); }, D + 60);
+      }
+      let c = this._cv[sid];
+      if (c && !m.getSource(sid + '-cv0-0')) c = null;   // style was replaced
+      if (!c || c.key !== key) {
+        const keep = c && c.frame, wasK = c ? c.k : 0;
+        this.dropCanvas(sid);
+        const parts = []; for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
+          const X0 = cx0 + Math.round((cx1 - cx0) * b / nx), X1 = cx0 + Math.round((cx1 - cx0) * (b + 1) / nx), Y0 = cy0 + Math.round((cy1 - cy0) * a / ny), Y1 = cy0 + Math.round((cy1 - cy0) * (a + 1) / ny);
+          const x0 = Math.max(0, X0 - (b ? 1 : 0)), x1 = Math.min(fr.W, X1 + (b < nx - 1 ? 1 : 0)), ya = Math.max(0, Y0 - (a ? 1 : 0)), yb = Math.min(fr.H, Y1 + (a < ny - 1 ? 1 : 0));
+          parts.push({ x0, x1, y0: ya, y1: yb, coordinates: [[ix(x0), iy(ya)], [ix(x1), iy(ya)], [ix(x1), iy(yb)], [ix(x0), iy(yb)]] });
+        }
+        c = this._cv[sid] = { key, pid: p.id, k: 0, top: 1, frame: null, parts, view: merc ? null : [ix(cx0), iy(cy1), ix(cx1), iy(cy0)],
+          s: [0, 1].map(() => parts.map(q => { const cv = document.createElement('canvas'); cv.width = q.x1 - q.x0; cv.height = q.y1 - q.y0; const x = cv.getContext('2d'), img = x.createImageData(cv.width, cv.height); for (let j = 3; j < img.data.length; j += 4) img.data[j] = 255; return { cv, x, img }; })) };
+        c.L = [0, 1].map(i => parts.map((q, k) => sid + '-img-cv' + i + '-' + k));
+        [0, 1].forEach(i => parts.forEach((q, k) => { m.addSource(sid + '-cv' + i + '-' + k, { type: 'canvas', canvas: c.s[i][k].cv, coordinates: q.coordinates, animate: false });
+          m.addLayer({ id: c.L[i][k], type: 'raster', source: sid + '-cv' + i + '-' + k, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color': d.raster, 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255] } }, before); }));
+        this._needOrder = true;   // set 1 was added after set 0 with the same `before`, so it is on top (c.top); re-ordering keeps that
+        if (keep === fr) { c.frame = null; c.k = wasK; }   // rebuilt for a new view: redraw the same frame without a fade
+      }
+      if (c.frame === fr) { c.L[c.k].forEach(l => m.setPaintProperty(l, 'raster-opacity', tgt)); return; }   // same frame: opacity only
+      const nk = c.frame ? 1 - c.k : c.k, ok = 1 - nk, by = fr.bytes, W = fr.W;
+      c.parts.forEach((q, k) => { const t = c.s[nk][k], a = t.img.data;
+        for (let y = q.y0, j = 0; y < q.y1; y++) { const o = y * W; for (let x = q.x0; x < q.x1; x++, j += 4) a[j] = by[o + x]; }
+        t.x.putImageData(t.img, 0, 0); const src = m.getSource(sid + '-cv' + nk + '-' + k); src.play(); m.once('render', () => { try { if (this._cv[sid] === c) src.pause(); } catch (e2) {} }); });
+      /* Crossfade without moving layers: if the new frame's set is on top it fades in while the old one fades out over the second half;
+         if it is underneath it appears at once and the old one fades out over it. Either way the field never dips. */
+      const fade = (ls, op2, dur, delay) => ls.forEach(l => { m.setPaintProperty(l, 'raster-opacity-transition', { duration: dur, delay }); m.setPaintProperty(l, 'raster-opacity', op2); });
+      if (!c.frame) fade(c.L[nk], tgt, fromPatches ? D : 0, 0);
+      else if (nk === c.top) { fade(c.L[nk], tgt, D, 0); fade(c.L[ok], 0, D / 2, D / 2); }
+      else { fade(c.L[nk], tgt, 0, 0); fade(c.L[ok], 0, D, 0); }
+      c.k = nk; c.frame = fr; const g = (this._imgGen[p.id] || 0) + 1; this._imgGen[p.id] = g; this._imgShown[p.id] = g; this._imgKey[p.id] = null;
+    }
+    /* Albers / globe: when the map moves beyond the canvases built around the view, rebuild them for the new view. */
+    _cvCheck() {
+      if (!this._cv || !this.map) return; const b = this.map.getBounds();
+      Object.values(this._cv).forEach(c => { if (!c.view) return; const [w, s, e, n] = c.view;
+        if (b.getWest() < w || b.getEast() > e || b.getSouth() < s || b.getNorth() > n) this.installOverlays(c.pid); });   // rebuilds only if the pieces for the new view differ
     }
     dropCanvas(sid) {
-      const m = this.map; [0, 1].forEach(i => { if (m.getLayer(sid + '-img-cv' + i)) m.removeLayer(sid + '-img-cv' + i); if (m.getSource(sid + '-cv' + i)) m.removeSource(sid + '-cv' + i); });
+      const m = this.map, st = m.getStyle() || {};
+      (st.layers || []).filter(l => l.id.startsWith(sid + '-img-cv')).forEach(l => m.removeLayer(l.id));
+      Object.keys(st.sources || {}).filter(id => id.startsWith(sid + '-cv')).forEach(id => m.removeSource(id));
       if (this._cv) delete this._cv[sid];
     }
     dropImages(sid, keep) {
@@ -348,6 +398,34 @@
           'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } }, before);
       m.addLayer({ id: sid + '-pts', type: 'circle', source: sid, filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]],
         paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1 } }, before);
+    }
+    /* "Show only" (NS.Focus): mask everything outside the chosen states / counties / region (hidden or dimmed, over the basemap,
+       data layers and labels), with an outline around the area; drawn features stay on top. Loads the shapes on first use. */
+    installFocus() {
+      const m = this.map, f = this.state.focus, st = () => (m.getStyle() || {});
+      const imgs = () => (st().layers || []).filter(l => l.id.startsWith('ns-focus-img')).map(l => l.id);
+      const dropImg = () => { imgs().forEach(l => m.removeLayer(l)); Object.keys(st().sources || {}).filter(x => x.startsWith('ns-focus-img')).forEach(x => m.removeSource(x)); };
+      const off = () => { dropImg(); ['ns-focus-mask', 'ns-focus-line'].forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); ['ns-focus-mask', 'ns-focus-area'].forEach(i => { if (m.getSource(i)) m.removeSource(i); }); this._focusKey = null; };
+      if (!NS.Focus || !NS.Focus.active(f)) { off(); return; }
+      if (!NS.Focus.ready()) { NS.Focus.load().then(() => { if (this.map && !this.destroyed) { this.installFocus(); this.installFeatureLayers(); } }).catch(e => this.opts.onError && this.opts.onError('Show only: ' + e.message)); return; }
+      const split = (this.state.projection || 'mercator') !== 'mercator', key = JSON.stringify([f.kind, f.ids, f.region, split]);
+      if (key !== this._focusKey || !imgs().length) {   // shapes or projection changed: rebuild (colour / mode / outline changes only repaint)
+        const g = NS.Focus.build(f, { split }); if (!g) { off(); return; }
+        dropImg();
+        if (m.getSource('ns-focus-mask')) m.getSource('ns-focus-mask').setData(g.mask); else m.addSource('ns-focus-mask', { type: 'geojson', data: g.mask });
+        if (m.getSource('ns-focus-area')) m.getSource('ns-focus-area').setData(g.area); else m.addSource('ns-focus-area', { type: 'geojson', data: g.area });
+        g.images.forEach((im, n) => { m.addSource('ns-focus-img-' + n, { type: 'image', url: im.url, coordinates: im.coordinates });
+          m.addLayer({ id: 'ns-focus-img-' + n, type: 'raster', source: 'ns-focus-img-' + n, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-color-mix': [1, 0, 0, 0], 'raster-color-range': [0, 1] } }); });
+        this._focusKey = key;
+      }
+      if (!m.getLayer('ns-focus-mask')) m.addLayer({ id: 'ns-focus-mask', type: 'fill', source: 'ns-focus-mask', paint: { 'fill-antialias': false } });
+      if (!m.getLayer('ns-focus-line')) m.addLayer({ id: 'ns-focus-line', type: 'line', source: 'ns-focus-area', layout: { 'line-join': 'round' }, paint: {} });
+      const col = f.color || '#0C1119', op = f.mode === 'dim' ? 0.62 : 1, il = imgs();
+      m.setPaintProperty('ns-focus-mask', 'fill-color', col); m.setPaintProperty('ns-focus-mask', 'fill-opacity', op);
+      il.forEach(l => { m.setPaintProperty(l, 'raster-color', ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)', 1, col]); m.setPaintProperty(l, 'raster-opacity', op); });
+      m.setPaintProperty('ns-focus-line', 'line-color', f.lineColor || '#FFFFFF'); m.setPaintProperty('ns-focus-line', 'line-width', f.lineWidth || 2.5); m.setPaintProperty('ns-focus-line', 'line-opacity', f.outline === false ? 0 : 0.95);
+      const top = (st().layers || []).find(l => /^ns-(fill|line-|pts|labels|draft|sel)/.test(l.id));   // drawn features and Map Studio handles stay above
+      ['ns-focus-mask'].concat(il, ['ns-focus-line']).forEach(i => m.moveLayer(i, top && top.id));   // above the basemap, data layers and labels
     }
     installFeatureLayers() {
       const m = this.map;
@@ -481,6 +559,7 @@
       if (!state.layerData[p.id]) { await NS.fetchLayer(state, p.id); }
       if (!state.layerData[p.id]) throw new Error('Layer "' + p.name + '" is enabled but its data could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + '). Disable the layer or try again.');
     }
+    if (NS.Focus && NS.Focus.active(state.focus)) await NS.Focus.load();   // "Show only" shapes ready before the off-screen map installs
     const holder = document.createElement('div');
     holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + w + 'px;height:' + h + 'px;pointer-events:none';
     document.body.appendChild(holder);

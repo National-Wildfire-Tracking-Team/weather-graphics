@@ -14,13 +14,16 @@ await page.selectOption('[data-loop-every=model-hrrr-temp]', '1');   // hourly s
 // Smooth loading: watch every animation frame while stepping to the next hour; the field must never vanish.
 await page.waitForFunction(() => { const sc = NS.MapStudio.current.scene; return sc._imgShown && sc._imgShown['model-hrrr-temp'] != null && sc._imgShown['model-hrrr-temp'] === sc._imgGen['model-hrrr-temp']; }, null, { timeout: 60000 });
 await ev(() => { const m = NS.MapStudio.current.map, rec = window.__vis = []; let on = true; window.__stopVis = () => { on = false; };
-  const tick = () => { if (!on) return; const ls = (m.getStyle().layers || []).filter(l => /^ns-ov-model-hrrr-temp-img-/.test(l.id)); const gs = [...new Set(ls.map(l => +/-g(\d+)-/.exec(l.id)[1]))].sort((a, b) => a - b), oldL = gs.length > 1 ? ls.find(l => l.id.includes('-g' + gs[0] + '-')) : null; let oldOp = null; if (oldL) { const tr = m.getPaintProperty(oldL.id, 'raster-opacity-transition'); oldOp = { to: m.getPaintProperty(oldL.id, 'raster-opacity'), dur: tr && tr.duration }; }
-  rec.push({ oldOp, n: ls.length, shown: ls.filter(l => m.getPaintProperty(l.id, 'raster-opacity') > 0).length, gens: [...new Set(ls.map(l => /-g(\d+)-/.exec(l.id)[1]))].join('|') }); requestAnimationFrame(tick); }; tick(); });
+  // A "generation" is one hour's set of layers: image patches (-g<N>-) or one of Map Studio's two canvas sets (-cv0- / -cv1-); a set counts while it is visible or fading.
+  const setOf = id => (/-(g\d+|cv\d)-/.exec(id) || [])[1], vis = l => m.getPaintProperty(l.id, 'raster-opacity') > 0, fading = l => { const tr = m.getPaintProperty(l.id, 'raster-opacity-transition'); return tr && tr.duration > 0; };
+  const tick = () => { if (!on) return; const ls = (m.getStyle().layers || []).filter(l => /^ns-ov-model-hrrr-temp-img-/.test(l.id)), live = ls.filter(l => vis(l) || fading(l)), gs = [...new Set(live.map(l => setOf(l.id)))];
+    const oldL = live.find(l => !vis(l) && fading(l)); const oldOp = oldL ? { to: m.getPaintProperty(oldL.id, 'raster-opacity'), dur: m.getPaintProperty(oldL.id, 'raster-opacity-transition').duration } : null;
+    rec.push({ oldOp, n: ls.length, shown: ls.filter(vis).length, gens: gs.join('|') }); requestAnimationFrame(tick); }; tick(); });
 const f0 = await ev(() => NS.MapStudio.current.state.layerData['model-hrrr-temp'].data.meta.fhr);
 await page.click('button[aria-label="Next forecast hour"]');
 await page.waitForFunction(f => { const d = NS.MapStudio.current.state.layerData['model-hrrr-temp']; return d && d.data.meta.fhr === f + 1; }, f0, { timeout: 90000 });
-await page.waitForFunction(() => { const sc = NS.MapStudio.current.scene, g = sc._imgGen['model-hrrr-temp']; return sc._imgShown['model-hrrr-temp'] === g && !(sc.map.getStyle().layers || []).some(l => l.id.startsWith('ns-ov-model-hrrr-temp-img-') && !l.id.includes('-g' + g + '-')); }, null, { timeout: 60000 });
-await page.waitForTimeout(300);
+await page.waitForFunction(() => NS.MapStudio.current.scene.imagesReady('model-hrrr-temp'), null, { timeout: 60000 });
+await page.waitForTimeout(700);   // let the crossfade finish
 const vis = await ev(() => { window.__stopVis(); return window.__vis; });
 const gens = [...new Set(vis.map(v => v.gens))];
 console.log('    frames watched:', vis.length, '· generations seen:', gens.join(' → '), '· min patches visible:', Math.min(...vis.map(v => v.shown)));

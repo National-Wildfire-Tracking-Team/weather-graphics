@@ -253,3 +253,22 @@ details.lprod > .lyr { margin-left: 4px; }
 #msTimeline .tl-pick{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 #msTimeline .tl-pick select{max-width:190px}
 #msTimeline .tl-cities{display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;margin-left:4px}
+/* Map Studio: closeable side panels, collapsible sections */
+#mapStudio.noleft #msLeft,#mapStudio.noright #msRight{display:none}
+#msLeft,#msRight{position:relative}
+#msLeft .pclose,#msRight .pclose{position:sticky;top:0;float:right;margin:-4px -6px 0 4px;z-index:2;width:26px;height:26px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink-muted);font-size:20px;line-height:1;cursor:pointer}
+#msLeft .pclose:hover,#msRight .pclose:hover{background:var(--surface-hover);color:var(--ink)}
+#mapStudio .sec.fold>h4{cursor:pointer;user-select:none;display:flex;align-items:center;gap:6px;margin-bottom:6px}
+#mapStudio .sec.fold>h4::before{content:'';width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;transform:rotate(90deg);transition:transform .12s;flex:none}
+#mapStudio .sec.fold.closed>h4::before{transform:none}
+#mapStudio .sec.fold.closed>h4{margin-bottom:0}
+#mapStudio .sec.fold.closed>:not(h4){display:none}
+#mapStudio .sec.fold>h4:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#msLeft .chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:8px 0 2px}
+#msLeft .chips .hint{font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+#msLeft .chip{border:1px solid var(--border-strong);background:var(--surface-raised);color:var(--ink);border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#msLeft .chip:hover{background:var(--surface-hover)}
+#msLeft .chip.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+#toast .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:6px;font-size:13px}
+#toast kbd{font:12px var(--font-mono);background:var(--surface-hover);border:1px solid var(--border-strong);border-radius:4px;padding:0 5px;white-space:nowrap;justify-self:start}
+#msStage>#msRight{position:absolute;top:8px;right:8px;bottom:8px;width:270px;z-index:4;border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:0 8px 24px rgba(0,0,0,.45)}
