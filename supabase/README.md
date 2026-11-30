@@ -154,3 +154,12 @@ The local stack applies `migrations/` automatically, and `supabase db reset` re-
 - **The audit log is append-only for clients** (no write grants). The service role and database owner can still alter it; restrict dashboard access accordingly.
 - **Single organisation.** There's one NWTT organisation, not multi-tenant.
 - **Not tested here:** the hosted Supabase project (only the local stack, CLI 2.122.1, Postgres 17), OBS's own Chromium (CEF) build (only Chromium via Playwright), real email delivery, and MFA.
+
+
+## Edge Function: model-render (shared HRRR / GFS tile cache)
+
+- Source: `functions/model-render/index.ts`; `grib2.js` and `modelcore.js` there are generated from `site/js/` by `tests/sync-model-render.sh` (run it, then redeploy, whenever those files change).
+- Deployed to `nwtt-graphics` with `verify_jwt = false`: it is a public endpoint (inputs validated to real NOAA hours of the last 4 days); its per-row step requires an internal token derived from the service key.
+- Creates and fills the public Storage bucket `model-cache` (`<model>/<field>/<run>/<fhr>.json` manifest + `<fhr>/<row>-<col>.png` tiles); deletes runs older than 2 days (HRRR) / 4 days (GFS) in the background.
+- Limits: each row request uses ~0.5 s CPU (Supabase: 2 s CPU, 256 MB per request); rows run 3 at a time with one retry.
+- Rollback: delete the function and the bucket in the dashboard; browsers fall back to drawing locally. Or set `"modelCache": false` in `site/config.json`.

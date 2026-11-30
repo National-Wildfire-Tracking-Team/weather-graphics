@@ -118,7 +118,8 @@
        values") are re-read from that hour's grid, so numbers never stay frozen at the first hour. */
     async modelHour(project, src, fhr) {
       const data = await src.provider.fetch({ run: src.meta.run, fhr });
-      const fld = await NS.Models.loadField(src.meta.model, src.meta.field, src.meta.run, fhr), F = NS.Models.FIELDS[src.meta.field];
+      const hasValues = (project.objects || []).some(m => m.type === 'MapFrame' && m.mapState && ((m.mapState.features && m.mapState.features.features) || []).some(f => f.properties && f.properties.kind === 'value' && f.properties.valueOf === src.id));
+      const fld = hasValues ? await NS.Models.loadField(src.meta.model, src.meta.field, src.meta.run, fhr) : null, F = NS.Models.FIELDS[src.meta.field];   // raw grid only when city values need it
       const p = JSON.parse(JSON.stringify(project));
       p.objects.forEach(m => {
         if (m.type !== 'MapFrame' || !m.mapState || !m.mapState.layerData[src.id]) return; const st = m.mapState;
