@@ -219,5 +219,7 @@
         NS.Models.runs(mid, lr).slice(1).map(r => h('option', { value: String(r), selected: String(selected) === String(r) }, lab(r))));
     },
     MODELS, FIELDS, SCALES, latestRun, loadField, value, render, lut, fmtRun, fmtValid,
+    /* Text of a model value label (city values and "Model value" labels): whole numbers, inches to 0.1; units optional. */
+    fmtValue: (fid, v, units) => { if (isNaN(v)) return ''; const F = FIELDS[fid], t = F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v)); return units ? t + (F.units === '°F' ? '°' : F.units === 'in' ? '"' : ' ' + F.units) : t; },
     runs(mid, latest) { const M = MODELS[mid]; return Array.from({ length: M.back }, (_, k) => latest - k * M.cycle * HOUR); } };
 })();

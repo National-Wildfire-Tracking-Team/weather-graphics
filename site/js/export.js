@@ -127,7 +127,7 @@
         ((st.features && st.features.features) || []).forEach(f => {
           const q = f.properties || {}; if (q.kind !== 'value' || q.valueOf !== src.id || !f.geometry) return;
           const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat);
-          q.label = isNaN(v) ? '' : F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
+          q.label = NS.Models.fmtValue(src.meta.field, v, q.valueUnits);
           q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + src.provider.describe(data);
         });
         NS.syncModelFields && NS.syncModelFields(p, st);

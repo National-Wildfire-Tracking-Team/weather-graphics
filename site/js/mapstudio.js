@@ -2,7 +2,7 @@
    in mapState.features; the graphic re-renders it at export resolution. */
 (function () {
   const { h, toast } = NS.ui;
-  const DRAW = { marker: 'Marker', label: 'Label', line: 'Line', route: 'Route', polygon: 'Polygon', circle: 'Circle', arrow: 'Arrow', track: 'Track points' };
+  const DRAW = { marker: 'Marker', label: 'Label', value: 'Model value', line: 'Line', route: 'Route', polygon: 'Polygon', circle: 'Circle', arrow: 'Arrow', track: 'Track points' };
   const PRESET_ROLES = {
     observed: { stroke: '#E8EDF3', lineStyle: 'solid', strokeWidth: 4, fill: '#E8EDF3' },
     forecast: { stroke: '#F2B53D', lineStyle: 'dashed', strokeWidth: 4, fill: '#F2B53D' },
@@ -115,6 +115,7 @@
         const ll = [e.lngLat.lng, e.lngLat.lat];
         if (tool === 'select') { if (dragging) return; const id = hit(e.point); selectFeature(id); return; }
         if (tool === 'marker') { addFeature('marker', { type: 'Point', coordinates: ll }, { label: '', size: defaults.size }); return; }
+        if (tool === 'value') { placeValue(ll); return; }
         if (tool === 'label') { addFeature('label', { type: 'Point', coordinates: ll }, { label: 'Label', size: 0, labelAnchor: 'center', labelSize: 22 }); return; }
         if (tool === 'circle') { if (!draft) { draft = { kind: 'circle', pts: [ll] }; drawDraft(); } else { const km = NS.geo.distKm(draft.pts[0], ll); if (km < 0.05) return; const c = draft.pts[0]; draft = null; drawDraft(); addFeature('circle', NS.geo.circlePolygon(c, km), { center: c, radiusKm: km }); setTool('select'); } return; }
         if (['line', 'route', 'polygon', 'arrow', 'track'].includes(tool)) { if (!draft) draft = { kind: tool, pts: [] }; draft.pts.push(ll); drawDraft(ll); }
@@ -129,7 +130,7 @@
       function setTool(t) { tool = t; draft = null; drawDraft(); mapEl.classList.toggle('draw', t !== 'select'); renderTools(); }
       function renderTools() {
         toolbar.innerHTML = ''; toolbar.append(h('button', { class: 'btn sm' + (tool === 'select' ? ' on' : ''), id: 'tool-select', onclick: () => setTool('select'), title: 'Select and edit features' }, 'Select'));
-        Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : ' — click on the map') }, l)));
+        Object.entries(DRAW).forEach(([k, l]) => toolbar.append(h('button', { class: 'btn sm' + (tool === k ? ' on' : ''), id: 'tool-' + k, onclick: () => setTool(k), title: l + (['line', 'route', 'polygon', 'arrow', 'track'].includes(k) ? ' — click points, double-click or Enter to finish' : k === 'circle' ? ' — click centre then radius' : k === 'value' ? ' — click the map to label the HRRR/GFS amount there (updates with the forecast hour)' : ' — click on the map') }, l)));
         toolbar.append(h('span', { class: 'sep', style: 'width:1px;height:20px;background:var(--border);margin:0 6px' }), h('button', { class: 'btn sm', onclick: undo, title: 'Undo (Ctrl+Z)', id: 'msUndo' }, 'Undo'), h('button', { class: 'btn sm', onclick: redo, title: 'Redo', id: 'msRedo' }, 'Redo'),
           h('span', { class: 'hint', style: 'margin-left:8px' }, tool === 'select' ? 'Click a feature to edit; drag handles to reshape.' : draft ? 'Enter/double-click to finish · Esc to cancel · Backspace removes last point' : 'Click the map to draw.'));
       }
@@ -270,7 +271,7 @@
       /* After a step is picked (not while dragging or playing): value labels follow it, the left panel shows it. */
       function settle(p) {
         if (scrub || loops[p.id]) return; renderLeft();
-        if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) labelCities(p, true);
+        refreshValues(p);
       }
       async function goTo(p, k) {
         const meta = metaOf(p); if (!meta || tlTarget[p.id] === k && tlShown[p.id] === k) return;
@@ -378,7 +379,7 @@
           stopLoop(p.id); delete state.layerData[p.id]; tlTarget[p.id] = tlShown[p.id] = undefined; changed = true; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft();
           // value labels from this layer must match the step shown: redo them, or remove them if the new run failed to load
           if (feats().some(f => f.properties.kind === 'value' && f.properties.valueOf === p.id)) {
-            if (state.layerData[p.id]) await labelCities(p, true); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
+            if (state.layerData[p.id]) await refreshValues(p); else { state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)); push(); }
           }
         };
         if (NS.Models.latestRunCached(p.model) == null) NS.Models.latestRun(p.model).then(() => renderLeft()).catch(() => {});
@@ -392,18 +393,39 @@
       }
       async function labelCities(p, quiet) {
         const d = state.layerData[p.id] && state.layerData[p.id].data; if (!d || !d.meta) return;
-        let fld; try { fld = await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        let fld; try { fld = await NS.Models.loadField(d.meta.model, d.meta.field, d.meta.run, d.meta.fhr, d.meta.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
         const ids = ((map.getStyle() || {}).layers || []).filter(l => l.type === 'symbol' && !/^ns-/.test(l.id) && /(city|settlement|place|town)/.test(l.id) && /label/.test(l.id) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
         const seen = new Set(), out = [];
         map.queryRenderedFeatures({ layers: ids }).forEach(f => {
           const nm = f.properties.name_en || f.properties.name; if (!nm || seen.has(nm) || f.geometry.type !== 'Point') return; seen.add(nm);
           const [lon, lat] = f.geometry.coordinates, v = NS.Models.value(fld, lon, lat); if (isNaN(v)) return;
-          const F = NS.Models.FIELDS[d.meta.field], txt = F.units === 'in' ? (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) : String(Math.round(v));
+          const txt = NS.Models.fmtValue(d.meta.field, v);
           out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: Object.assign({}, defaults, { id: NS.uid('f'), kind: 'value', label: txt, labelSize: 24, labelColor: '#FFFFFF', valueOf: p.id, valueNote: nm + ' · ' + p.describe(d) }) });
         });
         if (!out.length) { toast('No city labels are visible on the map to label. Turn on city labels or zoom in.', 'err'); return; }
-        state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id)).concat(out); push();
+        state.features.features = feats().filter(f => !(f.properties.kind === 'value' && f.properties.valueOf === p.id && !f.properties.pinned)).concat(out); push();
         if (!quiet) toast(out.length + ' value labels added (' + p.describe(d) + '). They are redone automatically when you change the hour or run.', 'ok', 7000);
+      }
+      /* "Model value" labels: the model amount at a clicked point (kind 'value', pinned, centred on the point). Like city values
+         they are redone for every forecast hour (here, after Apply, and per frame in GIF / Animation exports). */
+      const valueLayers = () => modelLayers().filter(p => metaOf(p));
+      async function placeValue(ll) {
+        const ps = valueLayers(), p = ps.find(x => x.id === tlId) || ps[0];
+        if (!p) { toast('Turn on an HRRR or GFS layer first (Data layers → NOAA Models), then click the map to label its amount.', 'err', 6000); return; }
+        const d = metaOf(p); let fld;
+        try { fld = await NS.Models.loadField(d.model, d.field, d.run, d.fhr, d.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        const v = NS.Models.value(fld, ll[0], ll[1]);
+        if (isNaN(v)) { toast('That point is outside the ' + NS.Models.MODELS[d.model].name + ' grid.', 'err'); return; }
+        addFeature('value', { type: 'Point', coordinates: ll }, { label: NS.Models.fmtValue(d.field, v, true), valueUnits: true, pinned: true, size: 0, labelSize: 26, labelColor: '#FFFFFF', valueOf: p.id, valueNote: 'Point · ' + p.describe(state.layerData[p.id].data) });
+      }
+      /* Re-read every value label of a layer (city values and Model value labels) at the step shown, in place. */
+      async function refreshValues(p) {
+        const vs = feats().filter(f => f.properties.kind === 'value' && f.properties.valueOf === p.id), d = metaOf(p); if (!vs.length || !d) return;
+        let fld; try { fld = await NS.Models.loadField(d.model, d.field, d.run, d.fhr, d.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
+        if (metaOf(p) !== d) return;   // a newer step was picked meanwhile
+        const desc = p.describe(state.layerData[p.id].data);
+        vs.forEach(f => { const q = f.properties, [lon, lat] = f.geometry.coordinates; q.label = NS.Models.fmtValue(d.field, NS.Models.value(fld, lon, lat), q.valueUnits); q.valueNote = String(q.valueNote || '').split(' · ')[0] + ' · ' + desc; });
+        push();
       }
       function moveLayer(id, dir) { const o = state.layerOrder, i = o.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; changed = true; scene.installOverlays(); }
       async function applyStyle() { try { await scene.setStyle(state); } catch (e) { toast('Could not load that style: ' + e.message, 'err'); } renderLeft(); }
@@ -451,7 +473,13 @@
         const col = (k, label) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(p[k] || '') ? p[k] : '#ffffff', 'aria-label': label, oninput: e => ch(k, e.target.value, true), onchange: () => f && push() });
         right.append(h('h4', { class: 'hint', style: 'text-transform:uppercase' }, f ? 'Selected: ' + (f.properties.kind) : 'Drawing style (new features)'));
         const kind = f ? f.properties.kind : null, isPoint = kind === 'marker' || kind === 'label', isLine = kind === 'line' || kind === 'route' || kind === 'arrow' || kind === 'track', isPoly = kind === 'polygon' || kind === 'circle';
-        if (f) right.append(row('Label', h('input', { type: 'text', id: 'featLabel', value: p.label || '', oninput: e => ch('label', e.target.value, true), onchange: () => push() })));
+        if (f && kind === 'value') {
+          const ps = valueLayers();
+          right.append(row('Model value', h('select', { 'aria-label': 'Model layer for this value', id: 'valueOf', onchange: e => { p.valueOf = e.target.value; const q = NS.Providers.find(x => x.id === p.valueOf); if (q) refreshValues(q); } },
+              ps.some(x => x.id === p.valueOf) ? [] : [h('option', { value: p.valueOf, selected: true }, 'Layer turned off')], ps.map(x => h('option', { value: x.id, selected: x.id === p.valueOf }, x.name)))),
+            row('Units', h('label', {}, h('input', { type: 'checkbox', id: 'valueUnits', checked: !!p.valueUnits, onchange: e => { p.valueUnits = e.target.checked; const q = NS.Providers.find(x => x.id === p.valueOf); if (q) refreshValues(q); } }), ' show (mph, °, ")')),
+            h('div', { class: 'hint', style: 'margin-bottom:6px' }, (p.valueNote || '') + '. The number is redone whenever the forecast hour or run changes; drag the label to move it.'));
+        } else if (f) right.append(row('Label', h('input', { type: 'text', id: 'featLabel', value: p.label || '', oninput: e => ch('label', e.target.value, true), onchange: () => push() })));
         if (!f || isLine || isPoly) right.append(row('Stroke', col('stroke', 'Stroke color'), h('input', { type: 'number', min: 0, max: 40, step: 0.5, value: p.strokeWidth, 'aria-label': 'Stroke width', onchange: e => ch('strokeWidth', +e.target.value) })));
         if (!f || isPoint) right.append(row('Marker', col('fill', 'Marker fill'), col('stroke', 'Marker outline'), h('input', { type: 'number', min: 0, max: 60, value: p.size, 'aria-label': 'Marker size', onchange: e => ch('size', +e.target.value) })));
         if (!f || isPoly) right.append(row('Fill', col('fill', 'Fill color')), row('Fill opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: p.fillOpacity == null ? 0.35 : p.fillOpacity, 'aria-label': 'Fill opacity', oninput: e => ch('fillOpacity', +e.target.value, true), onchange: () => f && push() })));
