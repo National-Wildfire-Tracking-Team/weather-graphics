@@ -90,6 +90,7 @@
     const enc = m.variables[v].encoding, F = FIELDS[fid], nat = fid === 'temp' ? x => x + 273.15 : x => x;
     const val = b => { const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo); return F.conv(nat(si)); };
     const out = { tiles, coordinates: [[w, n], [e, n], [e, s], [w, s]], raster: rasterColor(fid, enc), meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'AWS frame ' + v + ' (' + lvl + ')', source: 'aws' } };
+    Object.defineProperty(out, 'frame', { value: { bytes, W, H }, enumerable: false, configurable: true });   // raw values for the map's instant frame swap (mapscene canvas path)
     return withSample(out, (lon, lat) => {
       const x = (lon - w) / (e - w) * W - 0.5, y = (my(lat) - y0) / (y1 - y0) * H - 0.5, i0 = Math.floor(x), j0 = Math.floor(y), fx_ = x - i0, fy = y - j0;
       let sum = 0, wt = 0;

@@ -250,7 +250,7 @@
          step to last; Pause (or grabbing the strip) leaves the map on the step shown, as if it had been picked. Frames read once are
          kept for the run, so going back over them is instant. The bar is outside the frame, so it is never in an export. */
       const loops = {}, frameCache = {}, tlTarget = {}, tlShown = {};
-      let tlId = null, scrub = null;
+      let tlId = null, scrub = null, closed = false;
       function stopLoop(id, keep) {
         const L = loops[id]; if (!L) return; clearTimeout(L.timer); L.stopped = true; delete loops[id]; if (scene) scene.fadeMs = 220;
         if (keep) { changed = true; renderLeft(); const p = NS.Providers.find(x => x.id === id); if (p) settle(p); } else renderTimeline();
@@ -274,6 +274,17 @@
         if (C.frames.has(k)) return Promise.resolve(C.frames.get(k));
         if (!C.pending.has(k)) C.pending.set(k, p.fetch(Object.assign({ run: C.run, noAws: C.mode === 'q' }, stepOf(k))).then(d => { C.frames.set(k, d); return d; }).finally(() => C.pending.delete(k)));
         return C.pending.get(k);
+      }
+      /* Load every published step of the run up front (6 at a time, nearest the step shown first), like WeatherWise: scrubbing and
+         Play then only swap frames already in memory. Runs again for a new run / step size (a new frame cache). */
+      async function prefetch(p) {
+        const meta = metaOf(p); if (!meta) return; const C = cacheFor(p, meta.run); if (C.prefetch) return; C.prefetch = true;
+        try { await NS.Models.availableHours(p.model, meta.run); } catch (e) {}
+        if (frameCache[p.id] !== C) return;
+        const cur = curStep(state.layers[p.id]), ks = tlSteps(p, meta.run).filter(s => s.pub).map(s => s.k).sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur));
+        let i = 0; renderTimeline();
+        const worker = async () => { while (i < ks.length && frameCache[p.id] === C && !closed) { const k = ks[i++]; if (C.frames.has(k)) continue; try { await fetchStep(p, C, k); } catch (e) { C.failed = (C.failed || 0) + 1; } updateTimeline(p); } };
+        await Promise.all(Array.from({ length: 6 }, worker)); C.done = true; updateTimeline(p);
       }
       function showFrame(p, k, data) {
         const cfg = state.layers[p.id], st = stepOf(k); cfg.fhr = st.fhr; cfg.min = st.min; tlShown[p.id] = k;
@@ -366,9 +377,9 @@
         const strip = h('div', { class: 'tl-strip', role: 'slider', tabindex: 0, 'aria-label': p.name + ' forecast step', 'aria-valuemin': 0, 'aria-valuemax': Math.max(0, n - 1), 'data-tl-strip': p.id },
           steps.map(s => h('div', { class: 'tl-cell' + (s.pub ? '' : ' np') + (Math.abs(s.k - Math.round(s.k)) < 1e-6 ? ' hr' : ''), 'data-k': s.k, title: NS.Models.stepLabel(stepOf(s.k).fhr, stepOf(s.k).min) + ' · ' + NS.Models.fmtValid(run + s.k * 3600000) + (s.pub ? '' : ' · not published yet') })));
         const at = e => { const r = strip.getBoundingClientRect(); return Math.floor((e.clientX - r.left) / r.width * n); };
-        strip.addEventListener('pointerdown', e => { if (!meta || !n) return; e.preventDefault(); strip.focus(); strip.setPointerCapture(e.pointerId); if (loops[p.id]) stopLoop(p.id, false); scrub = p.id; go(at(e)); });
+        strip.addEventListener('pointerdown', e => { if (!meta || !n) return; e.preventDefault(); strip.focus(); strip.setPointerCapture(e.pointerId); if (loops[p.id]) stopLoop(p.id, false); scrub = p.id; scene.fadeMs = 0; go(at(e)); });   // dragging: frames swap instantly (no crossfade), like WeatherWise
         strip.addEventListener('pointermove', e => { if (scrub === p.id) go(at(e)); });
-        const up = () => { if (scrub !== p.id) return; scrub = null; if (tlShown[p.id] === tlTarget[p.id]) settle(p); };
+        const up = () => { if (scrub !== p.id) return; scrub = null; scene.fadeMs = 220; if (tlShown[p.id] === tlTarget[p.id]) settle(p); };
         strip.addEventListener('pointerup', up); strip.addEventListener('pointercancel', up); strip.addEventListener('lostpointercapture', up);
         strip.addEventListener('keydown', e => {
           const k = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
@@ -400,7 +411,7 @@
             (NS.Models.subhOk(p.model, p.field) ? [[0.25, '15 min']] : []).concat([[1, '1 h'], [3, '3 h'], [6, '6 h']]).map(([v, l]) => h('option', { value: v, selected: v === loopEvery(p) }, l))),
           h('select', { 'aria-label': 'Loop speed', 'data-loop-speed': p.id, title: 'Loop speed', onchange: e => { sessionStorage.setItem('nsgs.loopSpeed', e.target.value); if (loops[p.id]) loops[p.id].speed = +e.target.value; } },
             [[1200, 'Slow'], [700, 'Normal'], [350, 'Fast']].map(([v, l]) => h('option', { value: v, selected: v === +(sessionStorage.getItem('nsgs.loopSpeed') || 700) }, l))));
-        timeline._steps = steps; updateTimeline(p);
+        timeline._steps = steps; updateTimeline(p); if (meta) prefetch(p);
       }
       /* Cheap refresh while playing / scrubbing: shading, the step shown, the label. */
       function updateTimeline(p) {
@@ -411,8 +422,8 @@
         timeline.querySelectorAll('.tl-cell').forEach((c, i) => { c.classList.toggle('ld', !!C && C.frames.has(steps[i].k)); c.classList.toggle('cur', i === ci); });
         const strip = timeline.querySelector('.tl-strip'); if (strip) { strip.setAttribute('aria-valuenow', Math.max(0, ci)); strip.setAttribute('aria-valuetext', NS.Models.stepLabel(stepOf(k).fhr, stepOf(k).min)); }
         const lab = timeline.querySelector('.tl-label'); if (!lab || !meta) return;
-        const st = stepOf(k), loading = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] && !L, ready = L && C ? L.list.filter(x => C.frames.has(x)).length : 0;
-        lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (loading ? ' · loading…' : '') + (L && ready < L.list.length ? ' · loading ' + ready + '/' + L.list.length : '');
+        const st = stepOf(k), loading = tlTarget[p.id] != null && tlTarget[p.id] !== tlShown[p.id] && !L, ready = L && C ? L.list.filter(x => C.frames.has(x)).length : 0, pre = !L && C && C.prefetch && !C.done ? steps.filter(s => s.pub && C.frames.has(s.k)).length + '/' + steps.filter(s => s.pub).length : '';
+        lab.textContent = NS.Models.stepLabel(st.fhr, st.min) + ' · ' + NS.Models.fmtValid(meta.run + k * 3600000) + (loading ? ' · loading…' : '') + (L && ready < L.list.length ? ' · loading ' + ready + '/' + L.list.length : '') + (pre ? ' · loading run ' + pre : '');
         validPill.hidden = false; validPill.textContent = NS.Models.fmtValidLong(meta.run + k * 3600000, st.fhr, st.min);
       }
       async function reloadModel(p) {
@@ -547,7 +558,7 @@
           for (const p of NS.Providers) { const c = state.layers[p.id]; if (c && c.on && p.mode === 'geojson' && !state.layerData[p.id]) { toast('Layer "' + p.name + '" has no data, so it will be omitted until it loads.', 'err'); } }
           opts.onApply && opts.onApply(state);
         } else if (changed && !(await NS.ui.confirm('Discard map changes?', 'Close Map Studio without applying your changes?', 'Discard', true))) return;
-        Object.keys(loops).forEach(id => stopLoop(id)); window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
+        closed = true; Object.keys(loops).forEach(id => stopLoop(id)); window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
       }
       async function boot() {
       try { scene = new NS.MapScene(mapEl, { interactive: true, onError: m => { hud.title = m; } }); await scene.init(state); } catch (e) { toast(e.message, 'err'); root.remove(); window.removeEventListener('resize', fit); return false; }
