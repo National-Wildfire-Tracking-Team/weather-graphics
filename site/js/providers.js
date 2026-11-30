@@ -457,6 +457,25 @@
     }
   });
 
+  /* Burn scars: final wildfire perimeters of one calendar year from NIFC WFIGS Interagency Perimeters (all years, public, CORS-enabled).
+     Wildfires only (no prescribed burns), by fire discovery date; small fires are left out (cfg.minAcres, default 100 acres). */
+  const WFIGS_ALL = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0/query';
+  const burnScars = (year, col) => outlookLayer({
+    id: 'burn-' + year, group: 'Incidents', name: year + ' burn scars (wildfire perimeters)', style: { color: col, kind: 'poly', perFeatureColor: true },
+    attribution: 'NIFC / WFIGS Interagency Fire Perimeters', updateFreq: year + ' perimeters change rarely now; refresh manually', staleAfter: 30 * 24 * 3600000, minAcres: true,
+    supplies: 'Mapped perimeters of ' + year + ' wildfires (fire discovered in ' + year + '), from NIFC WFIGS Interagency Fire Perimeters. Useful for burn-scar flash flood and debris-flow risk.',
+    limitations: 'Wildfires only (prescribed burns excluded), dated by discovery date. Fires smaller than the minimum size (default 100 acres) are left out; only fires with a mapped perimeter appear. Perimeters are the final or last-reported mapped extent and are simplified for display. A perimeter is the outer edge of the fire, not a burn-severity map: unburned islands inside are not shown.',
+    async fetch(cfg) {
+      const min = Math.max(0, +(cfg && cfg.minAcres != null ? cfg.minAcres : 100)), out = [];
+      const where = encodeURIComponent("attr_IncidentTypeCategory='WF' AND attr_FireDiscoveryDateTime >= TIMESTAMP '" + year + "-01-01 00:00:00' AND attr_FireDiscoveryDateTime < TIMESTAMP '" + (year + 1) + "-01-01 00:00:00' AND poly_GISAcres >= " + min);
+      for (let off = 0; off < 20000; off += 2000) {
+        const d = await fetchJSON(WFIGS_ALL + '?where=' + where + '&outFields=poly_IncidentName,poly_GISAcres,attr_POOState&outSR=4326&maxAllowableOffset=0.003&geometryPrecision=4&orderByFields=poly_GISAcres%20DESC&resultOffset=' + off + '&resultRecordCount=2000&f=geojson', 60000);
+        const fs = (d.features || []).filter(f => f.geometry); out.push(...fs);
+        if (!(d.properties && d.properties.exceededTransferLimit) && !d.exceededTransferLimit && (d.features || []).length < 2000) break;
+      }
+      return FC(out.map(f => lg(f, year + ' BURN SCARS', 'wildfires ' + (min ? min.toLocaleString() + '+ acres' : 'of all sizes') + ' · NIFC', -year, col)));
+    }
+  });
   window.NS.Providers = [
     nwsAlert('nws-tornado', 'Tornado warnings', 'Tornado Warning', '#F2453D'),
     nwsAlert('nws-svr', 'Severe thunderstorm warnings', 'Severe Thunderstorm Warning', '#F2B53D'),
@@ -502,6 +521,7 @@
         return FC(d.features || []);
       }
     },
+    ...[[2025, '#FF7A3D'], [2024, '#C9A227']].map(([y, col]) => burnScars(y, col)),
     {
       id: 'radar-nexrad', group: 'Radar', name: 'NEXRAD radar mosaic (current)', mode: 'raster', style: {},
       tiles: ['https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 9,
@@ -603,7 +623,7 @@
     ['NOAA Models (AWS)', [['HRRR', /^model-hrrr-/], ['GFS', /^model-gfs-/]]],
     ['NWS Alerts', [['Warnings', /^nws-(tornado|svr|ffw|flood)$/], ['Any alert type', /^nws-custom$/]]],
     ['Radar', [['Radar', /^radar-/]]],
-    ['Fire incidents', [['Perimeters', /^nifc-/]]],
+    ['Fire incidents', [['Perimeters', /^nifc-/], ['Burn scars', /^burn-\d{4}$/]]],
     ['Boundaries', [['Counties', /^us-counties$/]]]
   ];
   {
