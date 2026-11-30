@@ -31,7 +31,7 @@ check('back to Graphics Studio shows the sidebar and dashboard', await page.eval
 await page.click('#nav a[data-r=templates]'); await page.waitForTimeout(300);
 check('studio sub-pages keep the Graphics Studio tab active', await page.evaluate(() => document.querySelector('#tab-studio-home').classList.contains('active')));
 console.log('Sidebar sections and find box');
-check('sidebar is one entry per section', (await page.$$eval('#nav a', e => e.map(x => x.dataset.r))).join() === 'dashboard,new,data,templates,projects,assets,exports,brand,team,obs,ext:plate-builder.html');
+check('sidebar is one entry per section', (await page.$$eval('#nav a', e => e.map(x => x.dataset.r))).join() === 'dashboard,new,data,templates,animate,projects,assets,exports,brand,team,obs,ext:plate-builder.html');
 await page.click('#nav a[data-r=data]'); await page.waitForSelector('.subtabs a[data-sub=today].on');
 check('Weather data has today / alerts / hazards / models sub-tabs', (await page.$$eval('.subtabs a', e => e.map(x => x.dataset.sub))).join() === 'today,alerts,hazards,models');
 for (const [old, sec, sub] of [['models', 'data', 'models'], ['hazards', 'data', 'hazards'], ['social', 'templates', 'social'], ['map', 'new', 'map'], ['studio', 'new', 'blank']]) {

@@ -6,6 +6,7 @@
     ['dashboard', 'Dashboard', 'home start recent favorites'], ['new', 'New graphic', 'blank canvas size map graphic interactive map studio create'],
     ['data', 'Weather data', 'today risks nws alerts warnings watches advisories week ahead hazards outlook spc wpc cpc model hrrr gfs forecast gusts temperature radar precipitation snowfall'],
     ['templates', 'Templates', 'template library weather breaking news broadcast lower third social instagram youtube'],
+    ['animate', 'Animations', 'animation animate video mp4 gif sequence combine scenes loop story timeline model loop'],
     ['sep', 'Library'], ['projects', 'Projects', 'saved projects shared cloud import'], ['assets', 'Assets', 'asset library images logos photos upload'], ['exports', 'Export Center', 'export png jpeg history obs streamyard'],
     ['sep', 'Settings'], ['brand', 'Brand Settings', 'brand colors fonts logos mapbox token'], ['team', 'Team and permissions', 'team roles users approve cloud'],
     ['sep', 'Help and tools'], ['obs', 'OBS Setup Guide', 'obs live production broadcaster onboarding browser source'], ['ext:plate-builder.html', 'Plate Builder (counties)', 'plate builder counties paint risk']
@@ -72,7 +73,7 @@
     const projects = (await NS.Store.all('projects').catch(() => [])).sort((a, b) => b.updated - a.updated);
     const usage = await settings('usage', { counts: {} }); const f = await settings('favorites', { ids: [] });
     root.append(h('h2', {}, 'Create new'), h('div', { class: 'row' }, [['Blank 1920×1080', () => App.newBlank(1920, 1080)], ['Map graphic', () => location.hash = '#/new/map'], ["Today's risks", () => location.hash = '#/data/today'], ['NWS alert graphic', () => location.hash = '#/data/alerts'], ['HRRR / GFS forecast map', () => location.hash = '#/data/models'], ['Week-ahead hazards', () => location.hash = '#/data/hazards'], ['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')]].map(([l, fn]) => h('button', { class: 'btn', onclick: fn }, l))));
-    const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'Today\'s risks, NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
+    const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'Today\'s risks, NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/animate', 'Animations', 'Combine graphics and model loops into an MP4 video or GIF.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
       ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Broadcast Control', 'Take graphics live to OBS.']];
     root.append(h('h2', {}, 'Where things are'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
       h('p', { class: 'hint' }, 'Tip: type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). HRRR and GFS data can be added to any graphic in the editor: Add → Weather data.'));
@@ -151,6 +152,7 @@
   views.new = sub => section('new', sub, { blank: () => blankView(), map: () => mapView() });
   views.projects = sub => section('projects', sub, { local: () => projectsView(), shared: () => NS.CloudProjects.view() });
   views.obs = arg => NS.Broadcast.guideView(arg);
+  views.animate = arg => NS.Sequence.view(arg);
 
   async function blankView() {
     const root = h('div', {}, h('h1', {}, 'Blank canvas'), h('p', { class: 'sub' }, 'Start a blank graphic at a preset size, or choose custom dimensions. For a map, use the Map graphic tab.'));
