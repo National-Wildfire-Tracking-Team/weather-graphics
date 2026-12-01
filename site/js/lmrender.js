@@ -43,7 +43,7 @@
       this.map.on('error', e => { this.lastError = (e && e.error && e.error.message) || String(e); });
       await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
       this.map.on('style.load', () => this._installAll());
-      this.map.on('moveend', e => { if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); });
+      this.map.on('moveend', e => { this._resub(); if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); });
       this.map.on('styleimagemissing', e => barbImage(this.map, e.id));
       this.map.on('zoom', () => { if (this.ov) this.ov.scaleBar(); });
       if (this.opts.onPick) this.map.on('click', e => this._pick(e));
@@ -92,7 +92,14 @@
     _subscribe() {
       const want = new Map(this.wanted().map(([k, f]) => [f.id, f]));
       for (const [id, un] of this.unsubs) if (!want.has(id)) { un(); this.unsubs.delete(id); }
-      for (const [id, f] of want) if (!this.unsubs.has(id)) this.unsubs.set(id, f.use(() => { this._applyData(); if (this.ov) this.ov.update(); }));
+      for (const [id, f] of want) if (!this.unsubs.has(id)) this.unsubs.set(id, f.use(() => { this._resub(); this._applyData(); if (this.ov) this.ov.update(); }));
+    }
+    /* What a screen needs can change without a state change: the mosaic's radars depend on the station list and on the
+       view. Re-check (deferred, once per tick) whenever a feed updates or the map stops moving, so an OBS output that only
+       ever receives one state still subscribes to every radar it draws. */
+    _resub() {
+      if (this._resubQ || this.destroyed) return; this._resubQ = true;
+      setTimeout(() => { this._resubQ = false; if (this.destroyed || !this.state) return; const n = this.unsubs.size, keys = [...this.unsubs.keys()].join(); this._subscribe(); if (n !== this.unsubs.size || keys !== [...this.unsubs.keys()].join()) this._radar(false); }, 0);
     }
     siteId() {
       const s = this.state; if (s.radar.source !== 'site') return null;
