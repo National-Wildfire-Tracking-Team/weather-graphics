@@ -89,9 +89,9 @@ The site has **no server environment variables**. The browser reads `site/config
 
 Test-only variables (`tests/cloud`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_CLI`, `SITE`, `ALLOW_REMOTE_TEST_DB`. The tests refuse non-local URLs unless `ALLOW_REMOTE_TEST_DB` is set; never set it for production.
 
-## Phase 4: Live Map and Producer Deck (`20261201120000_live_map_operator_role.sql`, `20261201120500_live_map_deck.sql`)
+## Phase 4: Live Map and Producer Deck (`20261201202448_live_map_operator_role.sql`, `20261201202621_live_map_deck.sql`)
 
-**Not yet applied to the hosted project** (needs the owner's authorization). Two files because Postgres does not allow a new enum value in the transaction that adds it.
+**Applied to `nwtt-graphics` on 2026-12-01** with the owner's authorization (versions `20261201202448`, `20261201202621`, plus `20261201202638` fixing `bc_presence_timeout`'s search_path). Verified: `operator` in `gs_role`; the new functions exist; RLS on `session_presence` and `deck_profiles`; `anon` can still execute only the three output functions; security advisors show no new findings beyond the by-design SECURITY DEFINER notes. Two files because Postgres does not allow a new enum value in the transaction that adds it.
 
 - **Role `operator` (Map Operator)** in `gs_role`, and as a session role. Operators assigned to a session can prepare its map, hold control and take the map live; `bc_lock` refuses them for graphics, members and session status (so `bc_publish`, `bc_clear`, `bc_add_member`, `bc_set_status` stay producer-only). `bc_transfer_control` accepts assigned operators; `bc_add_member` accepts `operator` and lets administrators assign without holding control; new `bc_remove_member`, `bc_rename_session`.
 - **Shared preview** on `broadcast_map_state`: `preview_state`, `preview_version`, `preview_updated_*`; `bc_map_preview_save(session, state, expected_version)` (assigned producers / operators, version-checked, validated, not audited per edit). **`bc_map_take_live(session, expected_preview_version, expected_live_version)`**: controller only, copies exactly the preview version the producer saw, audited `map.take`, Realtime nudge.
