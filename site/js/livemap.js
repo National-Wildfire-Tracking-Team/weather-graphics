@@ -128,6 +128,16 @@
       if (/^lm-ann/.test(f.layer) && !ro) { if (await NS.ui.confirm('Remove annotation', 'Remove this ' + (f.props.kind || 'annotation') + ' from the preview?', 'Remove', true)) edit(s => { s.annotations.features = s.annotations.features.filter(x => x.properties.id !== f.props.id); return s; }, { ann: true }); return; }
       if (f.layer === 'lm-alerts-fill') { const a = D().activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) selectAlert(a, false); }
       if (f.layer === 'lm-fires') selectFire(f.props, f.geometry.coordinates, false);
+      if (f.layer === 'lm-lsr') pv.showReport(f.props, f.geometry.coordinates);
+      if (f.layer === 'lm-sites') selectSite(f.props);
+    }
+    /* Clicked radar site → single-site radar from that station (a TDWR has no CC / ZDR: falls back to reflectivity). */
+    function selectSite(p) {
+      if (ro) return;
+      if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
+      edit(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null;
+        if (p.type === 'tdwr' && ['cc', 'zdr'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
+      toast('Radar: ' + p.id + ' ' + p.name + ' (preview)', 'ok');
     }
     async function selectAlert(a, frameIt) {
       const b = await D().alertBounds(a);
@@ -149,9 +159,9 @@
         h('h3', {}, 'Basemap'), h('select', { id: 'lmsStyle', disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.style = e.target.value; return s2; }) }, S().STYLES.filter(([k]) => k !== 'broadcast' || NS.config.style).map(([k, l]) => opt(k, l, s.style))),
         h('h3', {}, 'Radar'),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' National mosaic (MRMS)')),
-        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } return s2; }) }), ' Single NEXRAD station')),
+        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } s2.layers.radarSites.on = true; return s2; }) }), ' Single NEXRAD station')),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsProduct', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.product = e.target.value; s2.radar.frameTime = null; return s2; }) }, prods.map(p => opt(p[0], p[1], r.product)))),
-        r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
+        r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', title: 'Or turn on Radar sites and click a station on the map', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
           opt('', st.length ? '— station —' : 'Loading stations…', r.site || ''), st.map(x => opt(x.id, x.id + ' ' + x.name + (x.type === 'tdwr' ? ' (TDWR)' : '') + (x.down ? ' · DOWN' : ''), r.site))),
           h('label', { title: 'Pick the nearest operating station to the map centre' }, h('input', { type: 'checkbox', checked: r.autoSite, disabled: dis, id: 'lmsAutoSite', onchange: e => edit(s2 => { s2.radar.autoSite = e.target.checked; if (e.target.checked) s2.radar.site = nearest(s2) || s2.radar.site; return s2; }) }), ' Auto')) : null,
         h('div', { class: 'lms-row' }, ...[['radar.prev', '⏮'], ['radar.playToggle', r.playing ? '⏸ Pause' : '▶ Play'], ['radar.next', '⏭'], ['radar.latest', 'Latest']].map(([a, l]) => h('button', { class: 'btn sm', disabled: dis, 'data-act': a, onclick: e => act({ action: a }, e.target) }, l)),

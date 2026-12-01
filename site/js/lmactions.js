@@ -181,7 +181,7 @@
     zdr: 'M5 18V6M5 18h14M9 14l3-5 3 3 3-6', bolt: 'M13 2L4 14h7l-1 8 9-12h-7z', report: 'M5 3h10l4 4v14H5zM9 12h6M9 16h6M9 8h3', obs: 'M12 3v10M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 5h3M15 8h3', hurricane: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3c-5 0-8 4-8 7M12 21c5 0 8-4 8-7',
     county: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z', road: 'M8 3L4 21M16 3l4 18M12 5v3M12 11v3M12 17v3', city: 'M3 21V9l6-3v15M9 21V3l9 4v14M13 8v1M13 12v1M13 16v1', snow: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9'
   };
-  A.LAYER_ICONS = { radar: 'radar', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
+  A.LAYER_ICONS = { radar: 'radar', radarSites: 'tower', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
   /* Default label / icon / colour for a button spec. */
   A.describe = function (spec) {
     const d = REG.get(spec.action) || { label: '?', group: 'nav', icon: 'clear' }, p = spec.params || {}, S = LMS();
@@ -206,7 +206,7 @@
   let bid = 0; const B = (action, params, extra) => Object.assign({ id: 'b' + (++bid).toString(36), action, params: params || {} }, extra || {});
   const lt = k => B('layer.toggle', { layer: k }), rg = r => B('region.go', { region: r });
   const radarPage = () => ({ id: 'radar', name: 'Radar', buttons: [B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.product', { product: 'zdr' }), B('radar.mosaic', {}),
-    B('radar.site', {}), B('radar.autoSite'), B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), B('radar.slower'), B('radar.faster'), lt('radar'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' })] });
+    B('radar.site', {}), lt('radarSites'), B('radar.autoSite'), B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), B('radar.slower'), B('radar.faster'), lt('radar'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' })] });
   const navPage = () => ({ id: 'nav', name: 'Navigate', buttons: [B('nav.zoom', { delta: 1 }), B('nav.pan', { dir: 'north' }), B('nav.zoom', { delta: -1 }), B('nav.search'), B('nav.resetView'),
     B('nav.pan', { dir: 'west' }), B('nav.resetBearing'), B('nav.pan', { dir: 'east' }), B('nav.gotoWarning'), B('nav.gotoIncident'), B('select.clear'), B('nav.pan', { dir: 'south' }), B('nav.follow'), B('select.nextWarning', { event: 'tornado' }), B('select.nextWarning', { event: 'any' })] });
   const regionsPage = () => ({ id: 'regions', name: 'Regions', buttons: LMS().REGIONS.map(r => rg(r.id)) });

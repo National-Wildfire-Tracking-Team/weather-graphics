@@ -34,7 +34,7 @@ One person **controls** the session at a time; only the controller can take the 
 ## Radar
 
 - **National mosaic (MRMS):** composite reflectivity, precipitation rate, 1-hour rainfall, hail size, rotation and echo tops from NOAA MRMS, built every 2 minutes by Project Sentinel's MRMS builder (`mrmsFrames` in `config.json`).
-- **Single NEXRAD station:** base reflectivity (super-res), base velocity, correlation coefficient and differential reflectivity from NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS), decoded in the browser with the decoder ported from Sentinel. TDWR stations have reflectivity and velocity only. Pick a station from the list or tick **Auto** to use the nearest operating station to the map centre. Stations NWS reports as down are marked.
+- **Single NEXRAD station:** base reflectivity (super-res), base velocity, correlation coefficient and differential reflectivity from NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS), decoded in the browser with the decoder ported from Sentinel. TDWR stations have reflectivity and velocity only. Pick a station from the list, tick **Auto** to use the nearest operating station to the map centre, or turn on **Radar sites** and **click a station on the map** (Studio preview or the Deck's preview). Sites are green (WSR-88D), teal (TDWR) or grey (reported down by NWS); the selected one is ringed and labelled. Choosing *Single NEXRAD station* switches the sites on. A clicked TDWR falls back to reflectivity if CC or ZDR was selected. The Deck's Radar page has a **Sites** button.
 - **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
 
 ## Layers and data sources
@@ -46,7 +46,8 @@ One person **controls** the session at a time; only the controller can take the 
 | Wildfire perimeters | NIFC WFIGS perimeters | 15 min |
 | Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time) or NASA GIBS GeoColor | 5 min |
 | Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
-| Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet | 5 min |
+| Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet; click a report on the preview for its type, magnitude, place, time, source and remarks (operator screens only, never on air) | 5 min |
+| Radar sites | NWS radar station list (api.weather.gov), click to select | 10 min |
 | Observations | Aviation Weather Center METARs (temperature, wind), shown from zoom 5.5 | 10 min |
 | Tropical cyclones | NHC forecast cone, track and points | 15 min |
 | County lines | US Census via us-atlas | static |

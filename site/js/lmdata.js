@@ -188,7 +188,7 @@
       const d = await getJSON('https://mesonet.agron.iastate.edu/geojson/lsr.php?hours=24', 30000);
       const typ = t => /TORNADO|FUNNEL/i.test(t) ? 'tornado' : /HAIL/i.test(t) ? 'hail' : /WIND|TSTM WND|GUST/i.test(t) ? 'wind' : /FLOOD|RAIN/i.test(t) ? 'flood' : /SNOW|ICE|SLEET|BLIZZARD/i.test(t) ? 'winter' : 'other';
       const col = { tornado: '#FF2D2D', hail: '#3FD47A', wind: '#4C9BFF', flood: '#2BB5A0', winter: '#C9B6FF', other: '#C8CDD6' };
-      return { data: FC((d.features || []).filter(f => f.geometry).map(f => { const p = f.properties || {}, t = typ(p.typetext || p.type || ''); return { type: 'Feature', geometry: f.geometry, properties: { kind: t, color: col[t], text: p.typetext, mag: p.magnitude, valid: p.valid, city: p.city } }; })) };
+      return { data: FC((d.features || []).filter(f => f.geometry).map(f => { const p = f.properties || {}, t = typ(p.typetext || p.type || ''); return { type: 'Feature', geometry: f.geometry, properties: { kind: t, color: col[t], text: p.typetext, mag: p.magnitude, unit: p.unit, valid: p.valid, city: p.city, county: p.county, st: p.st || p.state, remark: p.remark, source: p.source, wfo: p.wfo } }; })) };
     } });
   feed('lightning', { label: 'Lightning', attribution: 'NOAA GOES GLM (Sentinel lightning builder)', refreshMs: MIN, staleMs: 6 * MIN,
     get unconfigured() { return !(NS.config && NS.config.lightningUrl); },

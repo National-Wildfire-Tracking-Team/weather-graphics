@@ -79,6 +79,7 @@
       const s = this.state, L = k => s.layers[k].on, w = [];
       if (L('radar')) { if (s.radar.source === 'mosaic') w.push(['mrms', D().feeds.mrms]); else { w.push(['stations', D().feeds.stations]); const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product)]); } }
       if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
+      if (L('radarSites') && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
       [['fires', 'fires'], ['perimeters', 'perimeters'], ['tropical', 'tropical'], ['counties', 'counties'], ['lsr', 'lsr'], ['lightning', 'lightning'], ['obs', 'obs']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
       if (s.selected.incident && !L('fires')) w.push(['fires', D().feeds.fires]);
       if (L('satellite')) w.push(['sat', D().satFeed(s.satellite.product)]);
@@ -103,7 +104,7 @@
       const m = this.map; if (!m || !m.getStyle()) return;
       const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
       const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
-      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
@@ -117,6 +118,11 @@
       add({ id: 'lm-trop-line', type: 'line', source: 'lm-trop', filter: ['in', ['get', 'nhcKind'], ['literal', ['cone', 'forecastTrack', 'pastTrack']]], layout: { visibility: 'none' },
         paint: { 'line-color': ['match', ['get', 'nhcKind'], 'forecastTrack', '#F2B53D', '#E8EDF3'], 'line-width': ['match', ['get', 'nhcKind'], 'cone', 1.4, 3], 'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } });
       add({ id: 'lm-trop-pts', type: 'circle', source: 'lm-trop', filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]], layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1.2 } });
+      // Radar sites: operating stations green, NWS-reported down grey, the selected one ringed and labelled.
+      add({ id: 'lm-sites', type: 'circle', source: 'lm-sites', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['case', ['==', ['get', 'sel'], 1], 7, 4], 8, ['case', ['==', ['get', 'sel'], 1], 11, 7]],
+        'circle-color': ['case', ['==', ['get', 'down'], 1], '#6B7A90', ['==', ['get', 'tdwr'], 1], '#2BB5A0', '#3FD47A'], 'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], '#FFFFFF', '#05080C'], 'circle-stroke-width': ['case', ['==', ['get', 'sel'], 1], 3, 1.2] } });
+      add({ id: 'lm-sites-lbl', type: 'symbol', source: 'lm-sites', layout: { visibility: 'none', 'text-field': ['get', 'id'], 'text-font': FONT, 'text-size': ['case', ['==', ['get', 'sel'], 1], 15, 11], 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'symbol-sort-key': ['-', 1, ['get', 'sel']] },
+        paint: { 'text-color': ['case', ['==', ['get', 'sel'], 1], '#FFFFFF', '#C8D1DC'], 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.5 } });
       add({ id: 'lm-lsr', type: 'circle', source: 'lm-lsr', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 8, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.2 } });
       add({ id: 'lm-ltg', type: 'circle', source: 'lm-ltg', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 3.5], 'circle-color': ['get', 'color'], 'circle-opacity': 0.95 } });
       add({ id: 'lm-obs', type: 'symbol', source: 'lm-obs', minzoom: 5.5, layout: { visibility: 'none', 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 13, 'text-padding': 6 }, paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.6 } });
@@ -155,6 +161,10 @@
       this._vis(['lm-counties-line'], L('counties')); if (L('counties') && F.counties.data) this._set('lm-counties', F.counties.fetchedAt, F.counties.data);
       this._vis(['lm-perim-fill', 'lm-perim-line'], L('perimeters')); if (L('perimeters') && F.perimeters.data) { this._set('lm-perim', F.perimeters.fetchedAt, F.perimeters.data); m.setPaintProperty('lm-perim-fill', 'fill-opacity', 0.45 * s.layers.perimeters.opacity); }
       this._vis(['lm-trop-fill', 'lm-trop-line', 'lm-trop-pts'], L('tropical')); if (L('tropical') && F.tropical.data) this._set('lm-trop', F.tropical.fetchedAt, F.tropical.data);
+      this._vis(['lm-sites', 'lm-sites-lbl'], L('radarSites'));
+      if (L('radarSites') && F.stations.data) { const sel = s.radar.source === 'site' ? this.siteId() : null;
+        this._set('lm-sites', F.stations.fetchedAt + '|' + sel, { type: 'FeatureCollection', features: F.stations.data.map(x => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lon, x.lat] },
+          properties: { id: x.id, name: x.name, type: x.type, tdwr: x.type === 'tdwr' ? 1 : 0, down: x.down ? 1 : 0, sel: x.id === sel ? 1 : 0 } })) }); }
       this._vis(['lm-lsr'], L('lsr')); if (L('lsr') && F.lsr.data) this._set('lm-lsr', F.lsr.fetchedAt, F.lsr.data);
       this._vis(['lm-obs'], L('obs')); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
       this._vis(['lm-fires', 'lm-fires-lbl'], L('fires')); if (F.fires.data) { this._set('lm-fires', F.fires.fetchedAt, F.fires.data); this._follow(); }
@@ -256,11 +266,19 @@
 
     /* ---------- picking ---------- */
     _pick(e) {
-      const m = this.map, ls = ['lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+      const m = this.map, ls = ['lm-sites', 'lm-lsr', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
       const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ls })[0];
       this.opts.onPick(f ? { layer: f.layer.id, props: f.properties, geometry: f.geometry } : null, e.lngLat);
     }
-    destroy() { this.destroyed = true; if (this._ro) this._ro.disconnect(); clearInterval(this.tick); clearInterval(this.slow); this.unsubs.forEach(u => u()); this.unsubs.clear(); try { this.map && this.map.remove(); } catch (e) {} this.map = null; this.wrap.remove(); }
+    /* Details of a storm report in a popup on this map (operator screens only; never on the output). */
+    showReport(p, ll) {
+      if (this._popup) this._popup.remove();
+      const t = p.valid ? new Date(p.valid).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '';
+      const mag = p.mag ? ' · ' + esc(p.mag) + (p.unit ? ' ' + esc(p.unit) : '') : '';
+      const html = '<div class="lm-pop"><b style="color:' + esc(p.color || '#fff') + '">' + esc(p.text || 'Report') + '</b>' + mag + '<div>' + esc([p.city, p.county && p.county + ' Co.', p.st].filter(Boolean).join(', ')) + '</div><div class="lm-pop-t">' + esc(t) + (p.source ? ' · ' + esc(p.source) : '') + (p.wfo ? ' · NWS ' + esc(p.wfo) : '') + '</div>' + (p.remark ? '<div class="lm-pop-r">' + esc(p.remark) + '</div>' : '') + '<div class="lm-pop-t">NWS Local Storm Report (preliminary)</div></div>';
+      this._popup = new mapboxgl.Popup({ closeButton: true, maxWidth: '320px', className: 'lm-popup' }).setLngLat(ll).setHTML(html).addTo(this.map);
+    }
+    destroy() { this.destroyed = true; if (this._popup) this._popup.remove(); if (this._ro) this._ro.disconnect(); clearInterval(this.tick); clearInterval(this.slow); this.unsubs.forEach(u => u()); this.unsubs.clear(); try { this.map && this.map.remove(); } catch (e) {} this.map = null; this.wrap.remove(); }
   }
 
   /* ---------- on-air overlays (DOM, scaled to the output: 1 em = 16 px at 1920 wide × overlay size) ---------- */

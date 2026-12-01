@@ -20,6 +20,7 @@
      kind drives on-air labelling: official | observed | forecast. base: basemap style-layer group (NS.STYLE_TOGGLES). */
   LM.LAYERS = [
     { key: 'radar', label: 'Weather radar', short: 'Radar', group: 'Radar', kind: 'observed', opacity: true },
+    { key: 'radarSites', label: 'Radar sites (click one to select it)', short: 'Sites', group: 'Radar', kind: 'base' },
     { key: 'warnTor', label: 'Tornado warnings', short: 'TOR', group: 'NWS alerts', kind: 'official', events: ['Tornado Warning'] },
     { key: 'warnSvr', label: 'Severe thunderstorm warnings', short: 'SVR', group: 'NWS alerts', kind: 'official', events: ['Severe Thunderstorm Warning'] },
     { key: 'warnFfw', label: 'Flash flood warnings', short: 'FFW', group: 'NWS alerts', kind: 'official', events: ['Flash Flood Warning', 'Flash Flood Emergency'] },
