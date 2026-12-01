@@ -24,7 +24,9 @@ check('radar sites drawn on the preview (operating stations, selected one ringed
 // click a station that is not the current one
 const target = await p.evaluate(() => { const r = NS.LiveMap.debug.pv, m = r.map, cur = NS.LiveMap.debug.sync.preview.radar.site, b = m.getCanvas().getBoundingClientRect();
   const fs = m.queryRenderedFeatures({ layers: ['lm-sites'] }).filter(f => f.properties.id !== cur && !f.properties.down && f.properties.type === 'wsr88d');
-  const f = fs[Math.floor(fs.length / 2)], pt = m.project(f.geometry.coordinates); return { id: f.properties.id, x: b.left + pt.x, y: b.top + pt.y }; });
+  // a dot the on-air overlay chips (title, legend…) do not cover, so the click reaches the map
+  const free = fs.map(f => { const pt = m.project(f.geometry.coordinates); return { f, x: b.left + pt.x, y: b.top + pt.y }; }).filter(o => document.elementFromPoint(o.x, o.y) === m.getCanvas());
+  const o = free[Math.floor(free.length / 2)]; return { id: o.f.properties.id, x: o.x, y: o.y }; });
 await p.mouse.click(target.x, target.y);
 check('clicking a radar site selects it for the preview (' + target.id + ')', await until(id => { const r = NS.LiveMap.debug.sync.preview.radar; return r.site === id && !r.autoSite && r.source === 'site'; }, target.id));
 check('the clicked site is the highlighted one on the map', await until(id => NS.LiveMap.debug.pv.map.queryRenderedFeatures({ layers: ['lm-sites'] }).some(f => f.properties.id === id && f.properties.sel === 1), target.id));
