@@ -60,7 +60,7 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - Hour-to-hour transitions: `modelloop` 11/11 (map crossfade: old hour fades to 0 with a transition, Play fade = 75% of speed), `gif` 13/13 (3 hours + 2 blends each = 7 frames, 300/220/220 ms timing, blend frames lie between the hours).
 
 ## Phase 4: Live Map, Producer Deck, OBS map output (2026-12-01)
-Local Supabase stack (CLI 2.122.1) with all migrations including `20261201120000` / `20261201120500`, headless Chromium (software WebGL), real public data (MRMS via Sentinel's CDN, NEXRAD Level 3 from the Unidata bucket, NWS, NIFC).
+Local Supabase stack (CLI 2.122.1) with all migrations including `20261201202448` / `20261201202621`, headless Chromium (software WebGL), real public data (MRMS via Sentinel's CDN, NEXRAD Level 3 from the Unidata bucket, NWS, NIFC).
 - `tests/livemap-unit.test.mjs`: 37 passed, 0 failed (state schema, Sentinel wire round-trip, shared-clock frame timing, annotations, action validation, macros, live-mode guard, default profiles, import validation).
 - `tests/cloud/livemap.test.mjs`: 73 passed, 0 failed. Found and fixed while writing it: a preview save created the map row with an empty live state at version 0, which `bc_map_output_state` handed to OBS outputs (Sentinel's output would have drawn a default map instead of standing by).
 - `tests/cloud/livemap.e2e.mjs`: 62 passed, 0 failed (Studio A → Deck C → OBS output B at 1920×1080 and 3840×2160; Take Live reached the output in ~0.1 s locally). Found and fixed: the output's standby card stayed visible after Take Live (CSS `display:flex` overrode `hidden` on the output page).
