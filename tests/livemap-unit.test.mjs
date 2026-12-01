@@ -1,0 +1,88 @@
+/* Live Map pure-logic tests (no browser, no network): state schema + Sentinel wire compatibility, radar frame timing,
+   annotations, the action registry (validation, macros, live-mode guard) and default Producer Deck profiles. */
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const S = require('../site/js/lmstate.js'); globalThis.__LMState = S;
+const A = require('../site/js/lmactions.js');
+let pass = 0, fail = 0;
+const check = (n, c, x) => { if (c) { pass++; console.log('  ✓', n); } else { fail++; console.log('  ✗', n, x !== undefined ? JSON.stringify(x).slice(0, 300) : ''); } };
+
+// ---- state
+const d = S.defaultState();
+check('default state normalizes to itself', JSON.stringify(S.normalize(d)) === JSON.stringify(d));
+const bad = S.normalize({ camera: { center: [500, 'x'], zoom: 99, pitch: 200 }, style: 'evil', radar: { source: 'site', product: 'nope', site: '<script>' }, overlays: { clock: { on: false, pos: 'zz' } }, annotations: { features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { kind: 'bogus' } }] } });
+check('normalize clamps camera, rejects unknown style / product / station / annotation kinds', bad.camera.center[0] === 180 && bad.camera.zoom === 20 && bad.camera.pitch === 60 && bad.style === 'broadcast' && bad.radar.product === 'reflectivity' && bad.radar.site === null && bad.overlays.clock.on === false && bad.overlays.clock.pos === 'tr' && bad.annotations.features.length === 0, bad);
+const cam = S.fitCamera([-125, 24, -66.5, 49.5]);
+check('fitCamera frames the U.S. at ~zoom 4.4 for 1920×1080 (512 px tiles)', cam.zoom > 4.2 && cam.zoom < 4.6 && Math.abs(cam.center[0] + 95.75) < 0.01, cam);
+// wire / Sentinel compatibility
+const s1 = S.normalize(d); s1.radar.source = 'site'; s1.radar.product = 'velocity'; s1.radar.site = 'KTLX'; s1.layers.fires.on = true; s1.selected.warning = { id: 'urn:x', label: 'Tornado Warning for Cleveland County', event: 'Tornado Warning', bounds: [-98, 35, -97, 36] };
+s1.annotations.features.push(S.annotation('arrow', [[-98, 35], [-97, 35.5]], { color: '#FFFFFF', width: 5 }), S.annotation('freehand', [[-98, 35], [-97.5, 35.2], [-97, 35.1]], {}));
+const w = S.toWire(s1);
+check('wire has Sentinel fields (camera, layers, radar, focus, chrome) and the gs namespace', w.camera && w.layers.radarSites === true && w.layers.mrms === false && w.layers.weatherAlerts && w.layers.incidentLocations && w.focus.kind === 'warning' && w.chrome && w.gs.radar.site === 'KTLX', w.layers);
+check('wire round-trips exactly through fromWire', JSON.stringify(S.fromWire(JSON.parse(JSON.stringify(w)))) === JSON.stringify(S.normalize(s1)));
+const sentinel = { v: 1, camera: { center: [-120, 38], zoom: 6, bearing: 0, pitch: 0 }, tab: 'wildfire', basemap: 'satellite', layers: { incidentLocations: true, weatherAlerts: true, mrms: false }, alerts: { categories: ['warning', 'watch'] }, radar: { product: 'reflectivity', playing: false, opacity: 0.7 }, annotations: { type: 'FeatureCollection', features: [] } };
+const fs = S.fromWire(sentinel);
+check('a Sentinel-published state renders here (fires, alerts + watches, satellite basemap, radar off)', fs.layers.fires.on && fs.layers.perimeters.on && fs.layers.warnTor.on && fs.layers.watches.on && !fs.layers.radar.on && fs.style === 'satellite-labels', fs.layers);
+check('fromWire refuses a state without camera', S.fromWire({ layers: {} }) === null);
+check('diff: identical → none; moved camera → camera', S.diff(s1, s1).length === 0 && S.diff(s1, Object.assign(S.clone(s1), { camera: { center: [-90, 35], zoom: 6, bearing: 0, pitch: 0 } }))[0] === 'camera');
+// presets
+const pr = S.presetFromState(s1), applied = S.applyPreset(S.defaultState(), pr);
+check('preset keeps camera, radar station/product and layers but not annotations or selection', applied.radar.site === 'KTLX' && applied.radar.product === 'velocity' && applied.layers.fires.on && applied.annotations.features.length === 0 && !applied.selected.warning);
+
+// ---- radar frame timing (shared timestamps)
+const times = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 11, 1, 18, i * 5)).toISOString());
+check('paused, no frame pinned → newest frame', S.frameIndex({ playing: false, frameTime: null }, times, 0) === 11);
+check('paused on a pinned time → nearest frame', S.frameIndex({ playing: false, frameTime: '2026-12-01T18:21:00Z' }, times, 0) === 4);
+const r = { playing: true, frames: 6, frameMs: 500, playEpoch: 1000 };
+const seq = [1000, 1499, 1500, 3999, 4000, 5499, 5500].map(t => S.frameIndex(r, times, t));
+check('playing: frame from (serverNow − playEpoch) / frameMs over the last N frames, newest dwells', JSON.stringify(seq) === JSON.stringify([6, 6, 7, 11, 11, 11, 6]), seq);
+check('two screens with the same server time show the same frame', S.frameIndex(r, times, 123456) === S.frameIndex(Object.assign({}, r), times.slice(), 123456));
+
+// ---- annotations
+const c = S.annotation('circle', [[-97, 35], [-96, 35]], { color: '#4C9BFF', width: 3 });
+check('circle: 65-point polygon with radius in km', c.geometry.coordinates[0].length === 65 && Math.abs(c.properties.radiusKm - 91.1) < 1, c.properties.radiusKm);
+const m = S.annotation('measure', [[-97, 35], [-96, 35]]);
+check('measure: distance label in miles and km', /mi \(\d+ km\)/.test(m.properties.text), m.properties.text);
+const a = S.annotation('arrow', [[-97, 35], [-97, 36]]);
+check('arrow: heading north ≈ 0°', Math.abs(a.properties.heading) < 0.5 || Math.abs(a.properties.heading - 360) < 0.5);
+check('colors and widths are sanitized', S.annotation('line', [[0, 0], [1, 1]], { color: 'javascript:x', width: 999 }).properties.color === '#F2453D');
+
+// ---- actions
+const ctx = (st, extra) => { const o = Object.assign({ state: () => st, now: () => 5000, target: 'preview', session: { controller: true }, frameTimes: () => times }, extra || {}); o.commit = async n => { o.last = n; }; return o; };
+check('unknown action refused', A.validate({ action: 'eval', params: { code: 'x' } })[0].startsWith('Unknown action'));
+check('unknown parameter refused', A.validate({ action: 'radar.toggle', params: { x: 1 } }).length === 1);
+check('enum parameter checked', A.validate({ action: 'radar.product', params: { product: 'rm -rf' } }).length === 1 && A.validate({ action: 'radar.product', params: { product: 'cc' } }).length === 0);
+check('number range checked', A.validate({ action: 'nav.zoom', params: { delta: 100 } }).length === 1);
+check('nested macros refused', A.validate({ action: 'macro', params: { steps: [{ action: 'macro', params: { steps: [{ action: 'radar.toggle' }] } }] } }).length > 0);
+check('macro of 21 steps refused', A.validate({ action: 'macro', params: { steps: Array.from({ length: 21 }, () => ({ action: 'radar.toggle' })) } }).length > 0);
+let st = S.defaultState(), cx = ctx(st);
+let res = await A.execute(A.MACROS.tornado(), cx);
+check('tornado macro: warnings, single-site reflectivity, counties, cities, radar info on — one commit', res.changed && cx.last.layers.warnTor.on && cx.last.radar.source === 'site' && cx.last.radar.product === 'reflectivity' && cx.last.layers.counties.on && cx.last.overlays.station.on, cx.last.radar);
+st = S.defaultState(); cx = ctx(st); res = await A.execute(A.MACROS.wildfire(), cx);
+check('wildfire macro: radar off, fires + perimeters + fire weather on, satellite basemap', !cx.last.layers.radar.on && cx.last.layers.fires.on && cx.last.layers.perimeters.on && cx.last.layers.fireWx.on && cx.last.style === 'satellite-labels');
+st = S.defaultState(); cx = ctx(st); await A.execute(A.MACROS.hurricane(), cx);
+check('hurricane macro: tropical, satellite, tropical alerts, Gulf Coast view', cx.last.layers.tropical.on && cx.last.layers.satellite.on && cx.last.layers.tropicalAlerts.on && cx.last.region === 'Gulf Coast');
+st = S.defaultState(); cx = ctx(st); await A.execute({ action: 'radar.play' }, cx);
+check('play sets the shared play epoch from the server clock', cx.last.radar.playing && cx.last.radar.playEpoch === 5000);
+st = S.normalize(Object.assign(S.defaultState(), { radar: { playing: false, frameTime: null } })); cx = ctx(st); await A.execute({ action: 'radar.prev' }, cx);
+check('previous frame pins the frame before the newest', cx.last.radar.frameTime === times[10] && !cx.last.radar.playing);
+st = S.defaultState(); cx = ctx(st); const before = st.camera.center[1]; await A.execute({ action: 'nav.pan', params: { dir: 'north' } }, cx);
+check('pan north moves the camera north', cx.last.camera.center[1] > before);
+st = S.defaultState(); cx = ctx(st, { target: 'live', session: { controller: false } });
+let err = null; try { await A.execute({ action: 'radar.toggle' }, cx); } catch (e) { err = e.message; }
+check('live mode without control: state actions refused before anything is sent', /control/.test(err || ''), err);
+check('button status shows disabled reason in live mode without control', /control/.test(A.status({ action: 'layer.toggle', params: { layer: 'fires' } }, st, cx).disabled || ''));
+check('button status: active state reflects the synchronized state', A.status({ action: 'layer.toggle', params: { layer: 'warnTor' } }, S.defaultState(), ctx(S.defaultState())).active === true);
+let ran = null; cx = ctx(S.defaultState(), { takeLive: async () => { ran = 'take'; }, session: { controller: true, hasPreview: true } });
+await A.execute({ action: 'bc.takeLive' }, cx); check('side-effect action runs (Take Live)', ran === 'take');
+
+// ---- profiles
+const P = A.defaultProfiles();
+check('five default profiles', P.length === 5 && P.map(p => p.name).join('|') === 'Severe Weather Coverage|Wildfire Coverage|Hurricane Coverage|Winter Weather Coverage|General Disaster Coverage');
+const allOk = P.every(p => { const v = A.validateProfile(p); return v.ok && !v.errors.length && v.profile.pages.length === p.pages.length; });
+check('every default button validates', allOk, P.map(p => A.validateProfile(p).errors).flat().slice(0, 3));
+const imp = A.validateProfile({ name: 'x', grid: { cols: 99 }, pages: [{ id: 'a', buttons: [{ action: 'layer.toggle', params: { layer: 'fires' }, color: 'red;}', key: 'F5' }, { action: 'nope' }, { action: 'folder', params: { page: 'zzz' } }] }] });
+check('import: invalid buttons dropped, colours sanitized, grid clamped, missing folder target reported', imp.profile.pages[0].buttons.length === 2 && !imp.profile.pages[0].buttons[0].color && imp.profile.pages[0].buttons[0].key === 'F5' && imp.profile.grid.cols === 10 && imp.errors.length === 2, imp);
+check('describe gives every action a label, icon and category colour', A.list().every(d => { const x = A.describe({ action: d.id, params: {} }); return x.label && A.ICONS[x.icon] && /^#/.test(x.color); }));
+
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

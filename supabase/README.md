@@ -89,6 +89,22 @@ The site has **no server environment variables**. The browser reads `site/config
 
 Test-only variables (`tests/cloud`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_CLI`, `SITE`, `ALLOW_REMOTE_TEST_DB`. The tests refuse non-local URLs unless `ALLOW_REMOTE_TEST_DB` is set; never set it for production.
 
+## Phase 4: Live Map and Producer Deck (`20261201120000_live_map_operator_role.sql`, `20261201120500_live_map_deck.sql`)
+
+**Not yet applied to the hosted project** (needs the owner's authorization). Two files because Postgres does not allow a new enum value in the transaction that adds it.
+
+- **Role `operator` (Map Operator)** in `gs_role`, and as a session role. Operators assigned to a session can prepare its map, hold control and take the map live; `bc_lock` refuses them for graphics, members and session status (so `bc_publish`, `bc_clear`, `bc_add_member`, `bc_set_status` stay producer-only). `bc_transfer_control` accepts assigned operators; `bc_add_member` accepts `operator` and lets administrators assign without holding control; new `bc_remove_member`, `bc_rename_session`.
+- **Shared preview** on `broadcast_map_state`: `preview_state`, `preview_version`, `preview_updated_*`; `bc_map_preview_save(session, state, expected_version)` (assigned producers / operators, version-checked, validated, not audited per edit). **`bc_map_take_live(session, expected_preview_version, expected_live_version)`**: controller only, copies exactly the preview version the producer saw, audited `map.take`, Realtime nudge.
+- **Lock:** `locked`, `locked_by`, `locked_at`; `bc_map_set_lock` (controller or admin, audited). `bc_map_publish` (also used by Sentinel) is refused while locked and accepts the actions `deck` and `reset`. `bc_map_set_live_control` now allows operator controllers.
+- **Presence and control:** table `session_presence` (read: session members; write: only `bc_heartbeat`). `bc_heartbeat(session, client, kind, label)` returns server time (radar timing), controller online/offline, connected people, map output health and versions. `bc_acquire_control` (free, controller disconnected > 60 s, or admin override; audited with the reason, switches automatic sync off) and `bc_release_control`.
+- **`bc_map_output_state`**: a map row created by a preview save (live version 0) counts as "nothing live" (outputs keep standing by).
+- **`deck_profiles`**: per-user Producer Deck layouts (owner read/write; `shared` ones readable by members; ≤ 50 per user, ≤ 256 KB each).
+- `output_tokens_read` now includes map operators (health only; tokens are hashes).
+
+Apply (after authorization), from the repo root, linked to `meqtsuapaxydmcyjoshn` (never Sentinel's `hmtavsjepgefjhwcqqhd`): `npx supabase@2.122.1 db push`, or through the Supabase MCP `apply_migration` one file at a time in order (then rename the local files to the hosted versions). Verify: `select unnest(enum_range(null::gs_role));` lists `operator`; RLS is on for `session_presence` and `deck_profiles`; `anon` can still execute only the three output functions; run the security advisors.
+
+**Rollback (Phase 4 only)**, in *this* project's SQL editor: `drop table public.deck_profiles, public.session_presence; drop function public.bc_acquire_control(uuid), public.bc_release_control(uuid), public.bc_heartbeat(uuid,text,text,text), public.bc_presence_timeout(), public.bc_map_set_lock(uuid,boolean), public.bc_map_take_live(uuid,int,int), public.bc_map_preview_save(uuid,jsonb,int), public.bc_rename_session(uuid,text,int), public.bc_remove_member(uuid,uuid,int), public.bc_map_lock(uuid,boolean,text,int), public.bc_map_can_prepare(public.broadcast_sessions), public.gs_deck_profiles_write(); alter table public.broadcast_map_state drop column preview_state, drop column preview_version, drop column preview_updated_at, drop column preview_updated_by, drop column locked, drop column locked_by, drop column locked_at;` then re-run the Phase 2/3 definitions of `bc_lock`, `bc_transfer_control`, `bc_add_member`, `bc_map_publish`, `bc_map_set_live_control`, `bc_map_output_state` and the `output_tokens_read` policy. The `operator` enum value cannot be dropped; demote operators to another role first. The front end without these functions shows the Live Map errors but graphics and Sentinel keep working.
+
 ## Deploy (after authorization)
 
 1. **Create the project.** Supabase dashboard → New project (for example `nwtt-graphics`, region `us-west-2` or close to the team). Keep the database password in your password manager.

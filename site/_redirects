@@ -1,6 +1,14 @@
+# Live Map (Phase 4): Producer Deck at /studio/live-map/control/<session> (also /live-map/control/<session>). Must come
+# before the /studio/* redirect below (first match wins).
+/studio/live-map/control/*  /deck.html  200
+/live-map/control/*  /deck.html  200
 /studio    /    301
 /studio/*  /:splat  301
 # Incident Detection: CAL FIRE's API sends no CORS headers, so proxy it same-origin (status 200 = rewrite).
 /proxy/calfire/*  https://incidents.fire.ca.gov/:splat  200
+# Live Map observations: the Aviation Weather Center API sends no CORS headers either.
+/proxy/awc/*  https://aviationweather.gov/:splat  200
 # Phase 2: OBS Browser Source output. The token is in the URL fragment (#t=…), which never reaches the server.
 /broadcast/output/*  /broadcast/output.html  200
+# Phase 4: Live Map OBS Browser Source output (map-scoped token in the fragment).
+/broadcast/live-map/*  /broadcast/live-map.html  200

@@ -170,7 +170,7 @@
     const sel = h('select', { 'aria-label': 'Session', id: 'sendSession' }, r.data.map(s => h('option', { value: s.id }, s.title + ' · ' + STATUS[s.status][0])));
     const go = await NS.ui.dialog('Send to Live Broadcast Control', h('div', {}, h('p', {}, 'Choose the broadcast session.'), sel, p.cloud ? null : h('p', { class: 'hint' }, 'This project is only in this browser. Producers can preview it; Graphics Editors must share it and get it approved first.')), [{ label: 'Cancel', value: false }, { label: 'Continue', value: true, primary: true }]);
     if (!go) return;
-    try { const s = r.data.find(x => x.id === sel.value); const rev = await L.previewDialog(p, s, p.cloud ? { id: p.cloud.id, version: p.cloud.version } : null); if (rev) location.hash = '#/live/' + s.id; } catch (e) { toast(C.msg(e), 'err', 9000); }
+    try { const s = r.data.find(x => x.id === sel.value); const rev = await L.previewDialog(p, s, p.cloud ? { id: p.cloud.id, version: p.cloud.version } : null); if (rev) location.hash = '#/live/' + s.id + '/graphics'; } catch (e) { toast(C.msg(e), 'err', 9000); }
   };
 
   /* ---------- incident → graphic (verified sources only) ---------- */
@@ -217,8 +217,8 @@
   /* ---------- views ---------- */
   L.view = async function (arg) {
     if (arg) return sessionView(arg);
-    const root = h('div', { class: 'live' }, h('h1', {}, 'Live Broadcast Control'), h('p', { class: 'sub' }, 'Run graphics for a live broadcast: choose a graphic, preview it, then take it live to the OBS Browser Source outputs of the session. OBS still does the scene switching and streaming.'));
-    if (!C.signedIn()) { root.append(h('div', { class: 'empty', id: 'liveSignin' }, C.status === 'off' ? 'Live Broadcast Control needs the shared cloud (config.json → supabase). Until then, use Export → OBS Studio (Phase 1 PNG workflow).' : C.status === 'offline' ? 'The shared cloud is unreachable. OBS outputs keep showing the last approved graphic unless it is time-sensitive and goes stale. Use the PNG fallback if needed.' : 'Sign in to run or watch broadcast sessions.', ' ', C.status === 'signedout' ? h('button', { class: 'btn primary', onclick: () => C.signInDialog() }, 'Sign in') : null)); root.append(h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)'))); return root; }
+    const root = h('div', { class: 'live' }, h('h1', {}, 'Live Map'), h('p', { class: 'sub' }, 'Broadcast sessions. Open a session\'s Live Map to prepare and take the live broadcast map to air, run it from the Producer Deck and give OBS its map Browser Source. Each session also has its graphics console (Preview → Take Live of Graphics Studio graphics). OBS still does the scene switching and streaming.'));
+    if (!C.signedIn()) { root.append(h('div', { class: 'empty', id: 'liveSignin' }, C.status === 'off' ? 'The Live Map and Live Broadcast Control need the shared cloud (config.json → supabase). Until then, use Export → OBS Studio (Phase 1 PNG workflow).' : C.status === 'offline' ? 'The shared cloud is unreachable. OBS outputs keep showing the last approved graphic unless it is time-sensitive and goes stale. Use the PNG fallback if needed.' : 'Sign in to run or watch broadcast sessions.', ' ', C.status === 'signedout' ? h('button', { class: 'btn primary', onclick: () => C.signInDialog() }, 'Sign in') : null)); root.append(h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)'))); return root; }
     const r = await C.client.from('broadcast_sessions').select('*').order('updated_at', { ascending: false }).limit(100);
     if (r.error) { root.append(h('div', { class: 'tag err' }, C.msg(r.error))); return root; }
     if (C.can('admin', 'producer')) {
@@ -232,7 +232,7 @@
     root.append(h('h2', {}, 'Sessions'), r.data.length ? h('table', { class: 't', id: 'sessionList' }, h('thead', {}, h('tr', {}, ['Session', 'Type', 'Status', 'Controller', 'On air', 'Updated', ''].map(x => h('th', {}, x)))),
       h('tbody', {}, r.data.map(s => h('tr', {}, h('td', {}, h('b', {}, s.title), s.incident_name ? h('div', { class: 'hint' }, s.incident_name) : null), h('td', {}, (TYPES.find(t => t[0] === s.broadcast_type) || [0, s.broadcast_type])[1]),
         h('td', {}, h('span', { class: 'tag ' + STATUS[s.status][1] }, STATUS[s.status][0])), h('td', {}, NS.CloudProjects.who(s.controller_id)), h('td', {}, s.live_revision_id ? 'graphic live' : '—'), h('td', {}, NS.ui.fmtDate(Date.parse(s.updated_at))),
-        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id }, 'Open')))))) : h('div', { class: 'empty' }, 'No sessions yet.'),
+        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics')))))) : h('div', { class: 'empty' }, 'No sessions yet.'),
       h('div', { class: 'btnrow', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)')));
     return root;
   };
@@ -284,7 +284,7 @@
       const liveUrl = await img(s.live_revision_id), pvUrl = await img(s.preview_revision_id);
       const lastEv = state.events[0];
       // header
-      const head = h('div', { class: 'livehead' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('h1', { style: 'margin:0' }, s.title), h('span', { class: 'tag ' + STATUS[s.status][1], id: 'liveStatus' }, STATUS[s.status][0]), conn,
+      const head = h('div', { class: 'livehead' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('a', { class: 'btn sm primary', href: '#/live/' + id, id: 'openLiveMap' }, 'Live Map'), h('h1', { style: 'margin:0' }, s.title + ' — graphics'), h('span', { class: 'tag ' + STATUS[s.status][1], id: 'liveStatus' }, STATUS[s.status][0]), conn,
         h('span', { class: 'hint' }, 'Controller: ', h('b', { id: 'liveController' }, CP().who(s.controller_id)), isCtl() ? ' (you)' : ''), h('span', { class: 'hint', id: 'liveVersion' }, 'v' + s.version + ' · seq ' + s.live_seq));
       if (s.incident_name) head.append(h('span', { class: 'tag' }, 'Incident: ' + s.incident_name));
       // three states
@@ -374,7 +374,7 @@
 
     try { if (!CP().members.size) await CP().loadMembers(); await load(); await draw(); }
     catch (e) { root.replaceChildren(h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('div', { class: 'empty' }, C.msg(e))); return h('div', { class: 'live', id: 'liveSession' }, root); }
-    const map = NS.config.sentinelUrl === 'off' ? null : L.mapPanel(id);
+    const map = NS.config.sentinelUrl && NS.config.sentinelUrl !== 'off' ? L.mapPanel(id) : null;   // Sentinel's embedded map control: only when config.json sets sentinelUrl (the Live Map tab replaces it)
     const field = typeof RTCPeerConnection === 'function' ? L.reportersPanel() : null;
     const page = h('div', { class: 'live', id: 'liveSession' }, root, map ? map.box : null, field ? field.box : null, lower);
     /* Lifecycle. The router can build a view and then discard it (a newer navigation won), so a console only starts

@@ -1,0 +1,112 @@
+# Live Map and Producer Deck
+
+The **Live Map** tab is NWTT's live broadcast map: a producer prepares the map in a private **preview**, takes it **live**, and OBS shows the live map through a **Browser Source**. A **Producer Deck** (a web Stream Deck) lets producers run the map from another computer, a tablet or a touchscreen.
+
+There are three screens, all tied to one broadcast session on the server:
+
+| Screen | Where | Who |
+|---|---|---|
+| **Live Map Studio** | Graphics Studio → **Live Map** → a session (`#/live/<session>`) | Producers and map operators |
+| **Producer Deck** | **Open Producer Deck** in the Studio, or its URL: `/studio/live-map/control/<session>` | Producers and map operators, any device |
+| **Broadcast output** | `/broadcast/live-map/<session>#t=<token>` in an OBS Browser Source | OBS, no account |
+
+Each session's graphics console (Preview → Take Live of Graphics Studio graphics) is still there: **Graphics & OBS** in the Studio header, or `#/live/<session>/graphics`.
+
+## Before a broadcast (once)
+
+1. An administrator gives each person a role in **Team and permissions**: *Producer* (creates and runs sessions), *Map Operator* (prepares and, with control, runs the map of sessions they are assigned to), *Broadcaster* (creates OBS outputs for assigned sessions), *Viewer*.
+2. A producer creates a session in **Live Map** (title, type, optional incident). The creator controls it.
+3. In the Studio, open **Session, people and control** and assign the other producers and map operators.
+
+## Running the map
+
+1. **Prepare in the preview** (yellow frame, "PREVIEW — NOT ON AIR"). Pan and zoom the map, search a place (city, address or `lat, lon`), pick a region, switch the radar product or station, toggle layers, adjust opacity, choose the basemap and overlays, select a warning or a fire, and draw annotations. Every change is saved to the server as the session's shared preview; other producers see it, nothing goes on air.
+2. **Check what is on air** in the red **ON AIR** monitor (right panel). It is exactly what the OBS outputs show. The line under it says whether the preview differs from air, and how.
+3. **Take Live.** The exact preview version you were looking at becomes the live map. If someone changed the preview a moment earlier, Take Live is refused and the latest preview is shown, so you never send something you did not see.
+4. **Automatic sync** (optional, confirmed) streams every preview change straight to air, camera moves included. Use it for a moving segment and switch it off afterwards.
+5. **Lock live map** freezes what is on air: Take Live, automatic sync, the Deck in Live mode and Sentinel's panel are all refused until it is unlocked (by the controller or an administrator). The preview can still be prepared.
+6. **Copy on-air map to preview** starts the next shot from what is live. **Reset preview** returns to the national default.
+
+### Control
+
+One person **controls** the session at a time; only the controller can take the map live or change it directly. Use **Take control** / **Release control** in the Studio or Deck header, or **Transfer control** under *Session, people and control*. If the controller's Studio or Deck has not been seen for a minute (closed laptop, lost network), another assigned producer or map operator can take control; the live map keeps its last state meanwhile. Administrators can override (audited). Every control action is in the session's **Activity** log.
+
+## Radar
+
+- **National mosaic (MRMS):** composite reflectivity, precipitation rate, 1-hour rainfall, hail size, rotation and echo tops from NOAA MRMS, built every 2 minutes by Project Sentinel's MRMS builder (`mrmsFrames` in `config.json`).
+- **Single NEXRAD station:** base reflectivity (super-res), base velocity, correlation coefficient and differential reflectivity from NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS), decoded in the browser with the decoder ported from Sentinel. TDWR stations have reflectivity and velocity only. Pick a station from the list or tick **Auto** to use the nearest operating station to the map centre. Stations NWS reports as down are marked.
+- **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
+
+## Layers and data sources
+
+| Layer | Source | Refresh |
+|---|---|---|
+| NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; zone-based alerts drawn from NWS zone shapes; official NWS hazard colours | 1 min; expired alerts are removed |
+| Wildfire incidents | NIFC WFIGS incident locations | 5 min |
+| Wildfire perimeters | NIFC WFIGS perimeters | 15 min |
+| Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time) or NASA GIBS GeoColor | 5 min |
+| Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
+| Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet | 5 min |
+| Observations | Aviation Weather Center METARs (temperature, wind), shown from zoom 5.5 | 10 min |
+| Tropical cyclones | NHC forecast cone, track and points | 15 min |
+| County lines | US Census via us-atlas | static |
+| Highways, city labels, state lines, water | the basemap style | — |
+
+If a source fails, its last good data stays up and is labelled **DELAYED** (freshness overlay); a source with no data is labelled **UNAVAILABLE**. Nothing is ever replaced with sample data. *Data sources and freshness* in the Studio lists each source's status.
+
+## On-air overlays
+
+Product title, colour legend, frame time, latest scan, radar station, region, zoom level, clock and date, NWTT branding, map scale, data attribution, freshness warnings, connection-interruption indicator, and the selected warning / incident label. Each can be switched on or off and placed in any corner (or top / bottom centre); **Overlay size** scales them all. Overlays never show expired warnings as current. The Mapbox logo and the attribution line are required by the data and map providers; keep attribution on.
+
+## Annotations
+
+Freehand, arrow, circle (drag from the centre), line, polygon, text label, distance measurement (miles and km) and marker, in eight colours and six thicknesses. Lines, polygons and measurements: click points, double-click (or Enter) to finish. In **Select** mode, click an annotation to remove it. Undo / Redo, Clear all. Annotations are geographic (they stay put when the map moves), are prepared in the preview and go on air with Take Live. They live only in the broadcast state, never in alert or incident data.
+
+## Presets
+
+**Regions** (Continental U.S., Northeast, Southeast, Midwest, Great Plains, Northern and Southern Plains, Gulf Coast, Florida, California, Pacific Northwest, Rocky Mountains, Southwest, Alaska, Hawaii) frame the map with a smooth transition. **Save preview as preset** stores the current view (centre, zoom, bearing, pitch), radar product and station, layers and opacity, basemap and overlays for the whole team; update, rename or delete your own presets. Transition style (fly, ease, cut) and duration are under *Transitions*.
+
+## Producer Deck
+
+Open it from the Studio (**Open Producer Deck**, or **Copy Deck URL** for another device) and sign in with your own account. It shows large, colour-coded buttons:
+
+- **Preview / Live switch:** in Preview mode buttons change the shared preview; in Live mode they change the live map directly (controller only, refused while locked).
+- Buttons show the **actual synchronized state** (ring and green dot = active), grey out with the reason when unavailable (no control, locked, nothing selected, unsupported product), and show small status badges (station, speed, counts).
+- **Show preview** opens a side panel with the ON AIR and PREVIEW maps, location search, warnings and the largest fires; pan and zoom the preview there. **Larger** enlarges it. **⛶** goes fullscreen.
+- **OBS URL…** creates an OBS output URL, lists outputs with their connection status and revokes them.
+- Keyboard shortcuts: any button can have one (set in Edit layout).
+
+### Customizing
+
+**Edit layout** lets you: tap a button to change its action, label, icon, colour or shortcut; tap an empty slot to add one; drag a button onto another slot to swap; duplicate or delete; add, rename and delete pages; add **folder** buttons that open another page (with a Back button); set the grid (columns, rows, button size). **Macro** buttons run several validated actions as one change (e.g. *Tornado coverage*: tornado warnings, single-site reflectivity, counties, city labels, radar info and legend). Macros can only contain registered actions; no code is ever run.
+
+Layouts are **profiles** saved to your account, so they are the same on every device. **Profiles…** → Save as new, Rename, Share with team, Export JSON, Import JSON (validated; invalid buttons are skipped), Restore default, Delete. Five default profiles: **Severe Weather**, **Wildfire**, **Hurricane**, **Winter Weather** and **General Disaster Coverage**; editing a default saves your own copy.
+
+## OBS setup
+
+1. In the Studio, **OBS map outputs** → label (e.g. "Studio B OBS") → **Create OBS URL**. The full URL is shown **once**: **Copy OBS URL**. Treat it like a password.
+2. In OBS: **Sources → + → Browser**. Paste the URL. Width **1920**, height **1080** (or **3840 × 2160** for 4K; 1280 × 720 and other sizes and aspect ratios scale automatically and frame the same area). Leave **Shutdown source when not visible** and **Refresh browser when scene becomes active** off. In OBS Settings → Advanced, keep **Browser Source Hardware Acceleration** on (the map needs WebGL).
+3. Put graphics overlays (the Graphics Studio graphics Browser Source) **above** the map source. For a map layered over other sources, choose the **Transparent (data only)** basemap: the output then has a transparent background with only the data and overlays.
+4. Before anything is taken live the output shows **NWTT LIVE MAP · STANDING BY**. It updates within about a second of Take Live, keeps the last map through a network outage (and catches up afterwards), and restores the latest live map after a refresh. After revocation, expiry or the end of the session it goes blank and stays blank.
+5. Each output reports its health to the Studio (*connected*, *updating*, *unstable*, *not connected*). **Renew 12 h**, **Regenerate** (new URL, old one stops) or **Revoke** there.
+
+**A connected output is not a public stream.** The Studio and Deck show whether OBS has the map loaded; whether the stream is live on Restream / YouTube / X is shown only in those services.
+
+## Two-computer check before a broadcast
+
+1. Computer A: the Studio. Computer B: OBS with the map output. Tablet C: the Producer Deck (another producer, signed in).
+2. Prepare a region in the preview; B does not change. Take Live; B changes within seconds and shows *connected* in A.
+3. On C, switch a radar product in Preview mode; A's preview changes, B does not. Take control on C (after A releases), Live mode, toggle a layer; B changes.
+4. Draw a circle on A, Take Live; it appears on B.
+5. Close C; B keeps running. Unplug B's network for 30 s, change the map, reconnect; B catches up. Refresh B; it comes back with the latest map.
+6. Revoke a spare output; it goes blank.
+
+## Limitations
+
+- Tested in headless Chromium (Playwright) at 1920 × 1080 and 3840 × 2160, the engine OBS's Browser Source is built on — **not yet in OBS itself**. Run the check above in OBS before the first real broadcast.
+- Each screen fetches the data itself from the public sources, so OBS machines need internet access to them, and two screens can refresh a source a few seconds apart. Radar loops use the same frame list and clock, but a screen that refreshed the radar list a moment later can briefly have one more frame.
+- Single-site radar is decoded and drawn on the CPU (about 0.1 s per scan); a 30-frame loop takes a few seconds to prepare on a slow machine. Only the lowest elevation (0.5°) Level 3 products are available.
+- Observations need the site's `/proxy/awc` rewrite (Netlify); on a plain local server they show as unavailable.
+- Lightning depends on Sentinel's GLM builder and radar mosaic on its MRMS builder; if those pipelines stop, the layers are labelled delayed / unavailable.
+- The map uses the Web Mercator projection (radar and satellite imagery are exact in it).
+- Physical Elgato Stream Deck, OBS WebSocket scene switching, Restream automation and camera feeds are not part of this release; the action system is built so they can call the same actions later.

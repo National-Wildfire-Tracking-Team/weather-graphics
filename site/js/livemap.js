@@ -1,0 +1,303 @@
+/* Live Map Studio (Phase 4) — the "Live Map" tab, #/live/<session>.
+   One broadcast session's live map workspace: a large interactive PREVIEW (shared, server-side, never on air) and an
+   ON AIR monitor (exactly what the OBS output shows), Take Live, automatic sync, lock, layers / radar / overlays,
+   presets, warnings and incidents, annotations, OBS map outputs, the Producer Deck links, control and members.
+   The session list (#/live) and the graphics console (#/live/<session>/graphics) stay in live.js. */
+(function () {
+  const { h, toast } = NS.ui, C = NS.Cloud;
+  const put = (el, ...k) => el.replaceChildren(...k.flat(9).filter(x => x != null && x !== false));   // replaceChildren would print null as text
+  const LM = () => NS.LiveMap, S = () => NS.LiveMap.State, D = () => NS.LiveMap.Data;
+  const local = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  /* Producer Deck and OBS output URLs. On Netlify the pretty routes are rewrites (_redirects); a local static server
+     has no rewrites, so the plain file with ?session= is used there. */
+  LM().deckUrl = id => location.origin + (local() ? '/deck.html?session=' + encodeURIComponent(id) : '/studio/live-map/control/' + encodeURIComponent(id));
+  LM().outputUrl = (id, token) => location.origin + (local() ? '/broadcast/live-map.html?session=' + encodeURIComponent(id) : '/broadcast/live-map/' + encodeURIComponent(id)) + '#t=' + token;
+  const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast((what || 'Copied') + ' to the clipboard.', 'ok'); } catch (e) { await NS.ui.dialog(what || 'Copy', h('input', { type: 'text', value: text, readonly: true, class: 'lms-url', onfocus: e2 => e2.target.select() })); } };
+  const who = id => id ? NS.CloudProjects.who(id) : 'nobody';
+  const fmtT = t => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '—';
+  const ago = t => LM().ago(typeof t === 'string' ? Date.parse(t) : t) + ' ago';
+  const opt = (v, l, sel) => h('option', { value: v, selected: v === sel }, l);
+  const ROLE_OK = () => C.can('admin', 'producer', 'operator');
+
+  LM().studioView = async function (id) {
+    document.getElementById('main').className = 'view lmview';
+    const root = h('div', { class: 'lms', id: 'liveMapStudio', style: 'display:flex;flex-direction:column;height:100%' });
+    if (!C.signedIn()) { root.append(h('div', { class: 'empty', style: 'margin:24px' }, C.status === 'off' ? 'The Live Map needs the shared cloud (config.json → supabase).' : 'Sign in to open this Live Map session.', ' ', C.status === 'signedout' ? h('button', { class: 'btn primary', onclick: () => C.signInDialog() }, 'Sign in') : null)); return root; }
+    if (!NS.config.token) { root.append(h('div', { class: 'empty', style: 'margin:24px' }, 'No Mapbox token is configured (config.json → token).')); return root; }
+    if (!NS.CloudProjects.members.size) await NS.CloudProjects.loadMembers().catch(() => {});
+    const sync = new (LM().SessionSync)(id, { kind: 'studio', label: 'Live Map Studio' });
+    try { await sync.load(); } catch (e) { root.append(h('div', { class: 'empty', style: 'margin:24px' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), ' ', C.msg(e))); return root; }
+
+    // ---------- skeleton ----------
+    const head = h('div', { class: 'lms-head' }), left = h('div', { class: 'lms-panel left', id: 'lmsLeft' }), right = h('div', { class: 'lms-panel right', id: 'lmsRight' });
+    const tools = h('div', { class: 'lms-tools' }), stage = h('div', { class: 'lms-stage' }), frame = h('div', { class: 'lms-frame pv', id: 'lmsPreview' }, h('div', { class: 'lms-badge' }, 'PREVIEW — NOT ON AIR'));
+    stage.append(frame);
+    const body = h('div', { class: 'lms-body' }, left, h('div', { class: 'lms-center' }, tools, stage), right);
+    root.append(head, body);
+    const ro = !sync.canPrepare();   // viewers, broadcasters, editors and unassigned producers watch only
+    let disposed = false;
+
+    // ---------- renderers ----------
+    const pv = new (LM().Renderer)(frame, { interactive: true, mode: 'preview', now: () => sync.now(), follow: true,
+      onCamera: cam => { if (ro || drawing()) return; edit(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; if (s.radar.source === 'site' && s.radar.autoSite) { const n = nearest(s); if (n) s.radar.site = n; } return s; }, { camera: true }); },
+      onPick: (f, ll) => pick(f, ll) });
+    const liveBox = h('div', { class: 'lms-mini', id: 'lmsOnAir' }, h('div', { class: 'lms-badge', style: 'position:absolute;left:6px;top:6px;z-index:5;background:#C8322B;color:#fff;font:700 12px/18px var(--font-display);letter-spacing:.1em;padding:0 8px;border-radius:3px' }, 'ON AIR'));
+    const live = new (LM().Renderer)(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
+    pv.ready.catch(e => { stage.prepend(h('div', { class: 'tag err' }, 'Map: ' + e.message)); });
+    const draw = new (LM().Draw)(pv, f => edit(s => { s.annotations.features.push(f); return s; }, { ann: true }));
+    draw.askText = label => NS.ui.prompt(label, '');
+    const drawing = () => draw.tool && draw.tool !== 'select';
+    const nearest = s => { const st = D().feeds.stations.data || []; const n = NS.Nexrad.nearestStation(st, s.camera.center[0], s.camera.center[1], ['reflectivity', 'velocity'].includes(s.radar.product)); return n && n.id; };
+
+    // ---------- editing the preview ----------
+    const undo = [], redo = [];
+    const cur = () => sync.preview || sync.live || S().defaultState();
+    function edit(fn, o) {
+      if (ro) { toast('You can watch this session but not change its map.', 'err'); return; }
+      o = o || {}; const before = cur(), s = fn(S().clone(before)); if (!s) return;
+      if (o.ann) { undo.push(before.annotations); if (undo.length > 100) undo.shift(); redo.length = 0; }
+      try { sync.setPreview(s); } catch (e) { toast(e.message, 'err'); }
+    }
+    const hooks = { target: () => 'preview', renderer: () => pv, search: () => searchDialog(), pickSite: () => stationDialog(), confirm: t => NS.ui.confirm('Confirm', t, 'OK') };
+    const act = async (spec, el) => { if (el) el.disabled = true; try { await LM().run(spec, sync, hooks); } catch (e) { toast(C.msg(e), 'err', 7000); } finally { if (el) el.disabled = false; } };
+
+    // ---------- header ----------
+    function drawHead() {
+      const s = sync.session, conn = sync.connection(), hb = sync.hbData || {}, people = hb.presence || [], outs = hb.map_outputs || [];
+      const healthy = outs.filter(o => o.last_seen_at && Date.now() - Date.parse(o.last_seen_at) < 30000).length;
+      const isLive = sync.liveVersion > 0 && !sync.ended();
+      put(head, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('h1', { id: 'lmsTitle' }, s.title),
+        C.can('admin', 'producer') && !sync.ended() ? h('button', { class: 'btn sm', title: 'Rename session', onclick: async () => { const t = await NS.ui.prompt('Session name', s.title); if (t) try { await sync.rpc('bc_rename_session', { p_title: t, p_expected_version: sync.session.version }); } catch (e) { toast(C.msg(e), 'err'); } } }, 'Rename') : null,
+        h('span', { class: 'tag ' + (sync.ended() ? '' : 'ok') }, String(s.status).toUpperCase()),
+        isLive ? h('span', { class: 'tag lms-onair', id: 'lmsOnAirTag', title: 'A live map has been taken live in this session. This is the map OBS outputs show — not proof that a stream is public.' }, 'LIVE MAP ON AIR · v' + sync.liveVersion) : h('span', { class: 'tag', id: 'lmsOnAirTag' }, 'nothing taken live yet'),
+        h('span', { class: 'tag ' + conn.cls, id: 'lmsConn' }, conn.text),
+        h('span', { class: 'tag' + (sync.isController() ? ' ok' : ''), id: 'lmsController', title: hb.controller_online === false && s.controller_id ? 'The controller has not been seen for over a minute' : '' }, 'Control: ' + who(s.controller_id) + (sync.isController() ? ' (you)' : '') + (s.controller_id && hb.controller_online === false ? ' · disconnected' : '')),
+        sync.locked ? h('span', { class: 'tag err', id: 'lmsLocked' }, 'LIVE MAP LOCKED') : null,
+        sync.liveControl ? h('span', { class: 'tag warn', id: 'lmsAuto' }, 'AUTO SYNC: preview edits go straight to air') : null,
+        h('span', { class: 'tag', id: 'lmsPeople', title: people.map(p => who(p.user_id) + ' (' + p.kind + ')').join(', ') }, people.length + ' connected'),
+        h('span', { class: 'tag ' + (outs.length ? healthy === outs.length ? 'ok' : 'warn' : ''), id: 'lmsOutputs', title: 'OBS map outputs that reported in the last 30 s. A connected output is not the same as a public stream.' }, 'OBS map outputs: ' + healthy + '/' + outs.length + ' connected'),
+        h('span', { class: 'hint', id: 'lmsSync' }, 'synced ' + (sync.lastSync ? fmtT(sync.lastSync) : '—')),
+        h('span', { class: 'sp' }),
+        ROLE_OK() && !sync.ended() ? (sync.isController() ? h('button', { class: 'btn sm', id: 'lmsRelease', onclick: () => ctl(() => sync.release(), 'Control released.') }, 'Release control') : h('button', { class: 'btn sm primary', id: 'lmsAcquire', onclick: () => ctl(() => sync.acquire(), 'You control the map.') }, 'Take control')) : null,
+        h('button', { class: 'btn sm primary', id: 'lmsOpenDeck', onclick: () => window.open(LM().deckUrl(id), 'nwtt-deck-' + id, 'width=1280,height=860') }, 'Open Producer Deck'),
+        h('button', { class: 'btn sm', id: 'lmsCopyDeck', onclick: () => copy(LM().deckUrl(id), 'Producer Deck URL') }, 'Copy Deck URL'),
+        h('a', { class: 'btn sm', href: '#/live/' + id + '/graphics', id: 'lmsGraphics' }, 'Graphics & OBS'),
+        h('button', { class: 'btn sm', title: 'Show / hide side panels', onclick: () => { body.classList.toggle('noleft'); body.classList.toggle('noright'); setTimeout(() => { pv.map && pv.map.resize(); }, 50); } }, '⇔'));
+    }
+    const ctl = async (fn, ok) => { try { await fn(); toast(ok, 'ok'); } catch (e) { toast(C.msg(e), 'err', 8000); } };
+
+    // ---------- tools (search, draw) ----------
+    const results = h('div', { class: 'lms-list', style: 'position:absolute;z-index:30;top:44px;left:8px;width:360px;max-height:300px;background:var(--surface-panel)', hidden: true });
+    const sq = h('input', { type: 'search', id: 'lmsSearch', placeholder: 'Search city, address or lat, lon', 'aria-label': 'Search location', onkeydown: async e => { if (e.key !== 'Enter') return; await doSearch(sq.value); } });
+    async function doSearch(q) {
+      if (!q.trim()) return; results.hidden = false; put(results, h('div', { class: 'hint', style: 'padding:6px' }, 'Searching…'));
+      try { const r = await D().search(q); put(results, ...(r.length ? r.map(x => h('button', { onclick: () => { results.hidden = true; goTo(x); } }, x.name, h('small', {}, x.type || ''))) : [h('div', { class: 'hint', style: 'padding:6px' }, 'Nothing found.')])); }
+      catch (e) { put(results, h('div', { class: 'tag err' }, e.message)); }
+    }
+    const goTo = x => edit(s => { s.camera = x.bbox ? S().fitCamera(x.bbox, { padding: 120 }) : { center: x.center, zoom: 9, bearing: 0, pitch: 0 }; s.camera.zoom = Math.min(s.camera.zoom, 12); s.region = String(x.name).split(',')[0]; s.transition = { type: 'fly', durationMs: 2500 }; if (s.radar.source === 'site' && s.radar.autoSite) s.radar.site = nearest(s) || s.radar.site; return s; });
+    async function searchDialog() {
+      const inp = h('input', { type: 'search', style: 'width:340px', placeholder: 'City, address or lat, lon' }), list = h('div', { class: 'lms-list', style: 'margin-top:6px;max-height:280px' });
+      return new Promise(res => {
+        const go = async () => { try { const r = await D().search(inp.value); put(list, ...r.map(x => h('button', { onclick: () => { res(x); inp.closest('dialog').querySelector('.btn').click(); } }, x.name))); } catch (e) { put(list, h('div', { class: 'tag err' }, e.message)); } };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+        NS.ui.dialog('Search location', h('div', {}, inp, list), [{ label: 'Close', value: null }]).then(() => res(null));
+      });
+    }
+    async function stationDialog() {
+      let st; try { st = await D().feeds.stations.refresh().then(() => D().feeds.stations.data) || await NS.Nexrad.loadStations(); } catch (e) { toast(e.message, 'err'); return null; }
+      const sel = h('select', { size: 12, style: 'width:360px' }, st.map(x => h('option', { value: x.id, disabled: false }, x.id + ' — ' + x.name + (x.type === 'tdwr' ? ' (TDWR)' : '') + (x.down ? ' · DOWN' : ''))));
+      return NS.ui.dialog('Select radar station', h('div', {}, h('p', { class: 'hint' }, 'NEXRAD WSR-88D and TDWR stations from api.weather.gov. Stations marked DOWN are not reporting.'), sel), [{ label: 'Cancel', value: null }, { label: 'Select', primary: true, onclick: () => sel.value || null }]);
+    }
+    const TOOLS = [['select', '↖ Select'], ['freehand', '✎ Freehand'], ['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['line', '╱ Line'], ['area', '⬠ Polygon'], ['label', 'T Text'], ['measure', '↔ Measure'], ['marker', '● Marker']];
+    function drawTools() {
+      const s = cur();
+      put(tools, sq, h('button', { class: 'btn sm', onclick: () => doSearch(sq.value) }, 'Go'), results,
+        h('span', { class: 'hint', style: 'margin-left:8px' }, 'Draw:'),
+        ...TOOLS.map(([t, l]) => h('button', { class: 'btn sm' + ((draw.tool || 'select') === t ? ' on' : ''), 'data-tool': t, disabled: ro && t !== 'select', title: t === 'line' || t === 'area' || t === 'measure' ? 'Click points, double-click to finish' : t === 'freehand' || t === 'circle' || t === 'arrow' ? 'Drag on the map' : 'Click on the map', onclick: () => { draw.setTool(t === 'select' ? null : t); drawTools(); } }, l)),
+        ...S().COLORS.map(c => h('button', { class: 'lms-swatch' + (draw.style.color === c ? ' on' : ''), style: 'background:' + c, title: c, 'aria-label': 'Color ' + c, onclick: () => { draw.style.color = c; drawTools(); } })),
+        h('select', { 'aria-label': 'Line thickness', onchange: e => { draw.style.width = +e.target.value; } }, [2, 3, 4, 6, 8, 12].map(w => opt(w, w + ' px', draw.style.width))),
+        h('button', { class: 'btn sm', id: 'lmsUndo', disabled: ro || !undo.length, onclick: () => { const fc = undo.pop(); redo.push(cur().annotations); edit(s2 => { s2.annotations = fc; return s2; }); drawTools(); } }, 'Undo'),
+        h('button', { class: 'btn sm', id: 'lmsRedo', disabled: ro || !redo.length, onclick: () => { const fc = redo.pop(); undo.push(cur().annotations); edit(s2 => { s2.annotations = fc; return s2; }); drawTools(); } }, 'Redo'),
+        h('button', { class: 'btn sm danger', id: 'lmsClearAnn', disabled: ro || !s.annotations.features.length, onclick: async () => { if (await NS.ui.confirm('Clear annotations', 'Remove all ' + s.annotations.features.length + ' annotations from the preview?', 'Clear', true)) edit(s2 => { s2.annotations = { type: 'FeatureCollection', features: [] }; return s2; }, { ann: true }); } }, 'Clear all (' + s.annotations.features.length + ')'),
+        h('span', { class: 'sp', style: 'flex:1' }),
+        h('button', { class: 'btn sm', title: 'Fullscreen map', onclick: () => frame.requestFullscreen && frame.requestFullscreen().catch(() => {}) }, '⛶ Fullscreen'));
+    }
+    /* Click on the map: in Select mode, an annotation is offered for removal; a warning or fire becomes the selection. */
+    async function pick(f, ll) {
+      if (drawing() || !f) return;
+      if (/^lm-ann/.test(f.layer) && !ro) { if (await NS.ui.confirm('Remove annotation', 'Remove this ' + (f.props.kind || 'annotation') + ' from the preview?', 'Remove', true)) edit(s => { s.annotations.features = s.annotations.features.filter(x => x.properties.id !== f.props.id); return s; }, { ann: true }); return; }
+      if (f.layer === 'lm-alerts-fill') { const a = D().activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) selectAlert(a, false); }
+      if (f.layer === 'lm-fires') selectFire(f.props, f.geometry.coordinates, false);
+    }
+    async function selectAlert(a, frameIt) {
+      const b = await D().alertBounds(a);
+      edit(s => { s.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b, center: null }; s.selected.incident = null; if (frameIt && b) { s.camera = S().fitCamera(b, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.region = a.areaDesc ? a.areaDesc.split(';')[0] : s.region; s.transition = { type: 'fly', durationMs: 2500 }; } return s; });
+    }
+    function selectFire(p, c, frameIt) {
+      edit(s => { s.selected.incident = { id: p.id, label: p.name, center: c, bounds: null, acres: p.acres, contained: p.contained, source: 'NIFC WFIGS' }; s.selected.warning = null; if (frameIt) { s.camera = { center: c, zoom: (+p.acres || 0) > 20000 ? 8.5 : 9.5, bearing: 0, pitch: 0 }; s.region = p.name; s.transition = { type: 'fly', durationMs: 2500 }; } return s; });
+    }
+
+    // ---------- left panel: basemap, layers, radar, satellite, overlays ----------
+    function drawLeft() {
+      const s = cur(), dis = ro;
+      const lyr = l => { const x = s.layers[l.key], un = l.key === 'lightning' && !NS.config.lightningUrl ? 'Not configured (config.json → lightningUrl)' : null;
+        return h('div', { class: 'lms-row' }, h('label', { title: un || l.label }, h('input', { type: 'checkbox', checked: x.on, disabled: dis || !!un, 'data-layer': l.key, onchange: e => edit(s2 => { s2.layers[l.key].on = e.target.checked; return s2; }) }), ' ', l.label, un ? h('small', { class: 'hint' }, ' — not configured') : null),
+          l.opacity ? h('input', { type: 'range', min: 5, max: 100, value: Math.round(x.opacity * 100), disabled: dis, 'aria-label': l.label + ' opacity', onchange: e => edit(s2 => { s2.layers[l.key].opacity = e.target.value / 100; return s2; }) }) : null); };
+      const groups = [...new Set(S().LAYERS.map(l => l.group))];
+      const r = s.radar, prods = r.source === 'mosaic' ? S().MOSAIC_PRODUCTS : S().SITE_PRODUCTS, st = D().feeds.stations.data || [];
+      put(left, 
+        h('h3', {}, 'Basemap'), h('select', { id: 'lmsStyle', disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.style = e.target.value; return s2; }) }, S().STYLES.filter(([k]) => k !== 'broadcast' || NS.config.style).map(([k, l]) => opt(k, l, s.style))),
+        h('h3', {}, 'Radar'),
+        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' National mosaic (MRMS)')),
+        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } return s2; }) }), ' Single NEXRAD station')),
+        h('div', { class: 'lms-row' }, h('select', { id: 'lmsProduct', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.product = e.target.value; s2.radar.frameTime = null; return s2; }) }, prods.map(p => opt(p[0], p[1], r.product)))),
+        r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
+          opt('', st.length ? '— station —' : 'Loading stations…', r.site || ''), st.map(x => opt(x.id, x.id + ' ' + x.name + (x.type === 'tdwr' ? ' (TDWR)' : '') + (x.down ? ' · DOWN' : ''), r.site))),
+          h('label', { title: 'Pick the nearest operating station to the map centre' }, h('input', { type: 'checkbox', checked: r.autoSite, disabled: dis, id: 'lmsAutoSite', onchange: e => edit(s2 => { s2.radar.autoSite = e.target.checked; if (e.target.checked) s2.radar.site = nearest(s2) || s2.radar.site; return s2; }) }), ' Auto')) : null,
+        h('div', { class: 'lms-row' }, ...[['radar.prev', '⏮'], ['radar.playToggle', r.playing ? '⏸ Pause' : '▶ Play'], ['radar.next', '⏭'], ['radar.latest', 'Latest']].map(([a, l]) => h('button', { class: 'btn sm', disabled: dis, 'data-act': a, onclick: e => act({ action: a }, e.target) }, l)),
+          h('select', { 'aria-label': 'Playback speed', disabled: dis, id: 'lmsSpeed', onchange: e => edit(s2 => { s2.radar.frameMs = +e.target.value; if (s2.radar.playing) s2.radar.playEpoch = sync.now(); return s2; }) }, S().SPEEDS.map(v => opt(v, +(1000 / v).toFixed(1) + '/s', r.frameMs))),
+          h('select', { 'aria-label': 'Loop length', disabled: dis, onchange: e => edit(s2 => { s2.radar.frames = +e.target.value; return s2; }) }, S().LOOP_LENGTHS.map(v => opt(v, v + ' frames', r.frames)))),
+        h('h3', {}, 'Satellite'), h('select', { disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.satellite.product = e.target.value; s2.layers.satellite.on = true; return s2; }) }, S().SATELLITE_PRODUCTS.map(p => opt(p[0], p[1], s.satellite.product))),
+        ...groups.map(g => h('div', {}, h('h3', {}, g), ...S().LAYERS.filter(l => l.group === g).map(lyr))),
+        h('h3', {}, 'On-air overlays'),
+        ...S().OVERLAYS.map(o => h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'checkbox', checked: s.overlays[o.key].on, disabled: dis, 'data-overlay': o.key, onchange: e => edit(s2 => { s2.overlays[o.key].on = e.target.checked; return s2; }) }), ' ', o.label),
+          h('select', { 'aria-label': o.label + ' position', disabled: dis, onchange: e => edit(s2 => { s2.overlays[o.key].pos = e.target.value; return s2; }) }, S().POSITIONS.map(p => opt(p, { tl: 'Top left', tc: 'Top centre', tr: 'Top right', bl: 'Bottom left', bc: 'Bottom centre', br: 'Bottom right' }[p], s.overlays[o.key].pos))))),
+        h('div', { class: 'lms-row' }, h('label', {}, 'Overlay size'), h('input', { type: 'range', min: 60, max: 180, value: Math.round(s.overlayScale * 100), disabled: dis, onchange: e => edit(s2 => { s2.overlayScale = e.target.value / 100; return s2; }) })),
+        h('h3', {}, 'Transitions'),
+        h('div', { class: 'lms-row' }, h('select', { disabled: dis, onchange: e => edit(s2 => { s2.transition.type = e.target.value; return s2; }) }, [['fly', 'Fly (smooth arc)'], ['ease', 'Ease'], ['cut', 'Cut']].map(([v, l]) => opt(v, l, s.transition.type))),
+          h('select', { disabled: dis, onchange: e => edit(s2 => { s2.transition.durationMs = +e.target.value; return s2; }) }, [800, 1500, 2500, 4000, 6000].map(v => opt(v, v / 1000 + ' s', s.transition.durationMs)))),
+        h('p', { class: 'hint' }, 'Camera zoom is stored for a 1920 px wide output, so the preview, the Deck and every OBS output frame the same area.'));
+    }
+
+    // ---------- right panel ----------
+    const rightTop = h('div', {}), rightRest = h('div', {});
+    right.append(h('h3', {}, 'On air'), liveBox, rightTop, rightRest);
+    function drawRightTop() {
+      const diff = sync.differs(), canTake = sync.isController() && !sync.locked && !!sync.preview && !sync.ended();
+      put(rightTop, 
+        sync.liveVersion ? h('div', { class: 'hint', id: 'lmsLiveInfo' }, 'Live v' + sync.liveVersion + ' · ' + (sync.lastAction || '') + ' · ' + fmtT(sync.updatedAt)) : h('div', { class: 'hint' }, 'Nothing has been taken live yet: OBS map outputs show the standby card.'),
+        h('div', { class: 'lms-diff', id: 'lmsDiff' }, !sync.preview ? '' : diff.length ? 'Preview differs from air: ' + diff.join(', ') : 'Preview matches what is on air.'),
+        h('button', { class: 'btn lms-take', id: 'lmsTakeLive', disabled: !canTake, title: !sync.isController() ? 'Take control first' : sync.locked ? 'Unlock the live map first' : '', onclick: async e => { e.target.disabled = true; try { await sync.takeLive(); toast('Preview is on air.', 'ok'); } catch (er) { toast(C.msg(er), 'err', 8000); } finally { drawRightTop(); } } }, 'TAKE LIVE'),
+        h('div', { class: 'lms-row' },
+          h('label', { title: 'Every preview change goes straight to air (camera moves included). Switch off after the segment.' }, h('input', { type: 'checkbox', id: 'lmsAutoSync', checked: sync.liveControl, disabled: !sync.isController() || sync.locked, onchange: async e => { const on = e.target.checked; if (on && !(await NS.ui.confirm('Automatic sync', 'Send every preview change straight to air until you switch this off?', 'Turn on'))) { e.target.checked = false; return; } ctl(() => sync.setAutoSync(on), on ? 'Automatic sync on.' : 'Automatic sync off.'); } }), ' Automatic sync'),
+          h('label', { title: 'While locked nothing can change what is on air (Take Live, Deck in Live mode, automatic sync, Sentinel).' }, h('input', { type: 'checkbox', id: 'lmsLock', checked: sync.locked, disabled: !(sync.isController() || C.can('admin')), onchange: e => ctl(() => sync.setLock(e.target.checked), e.target.checked ? 'Live map locked.' : 'Live map unlocked.') }), ' Lock live map')),
+        h('div', { class: 'lms-row' }, h('button', { class: 'btn sm', disabled: ro || !sync.live, onclick: () => edit(() => S().clone(sync.live)) }, 'Copy on-air map to preview'),
+          h('button', { class: 'btn sm', disabled: ro, onclick: async () => { if (await NS.ui.confirm('Reset preview', 'Reset the preview to the default national map? What is on air does not change.', 'Reset')) edit(s => Object.assign(S().defaultState(), { style: s.style })); } }, 'Reset preview')));
+    }
+    let incQ = '', warnFilter = 'warning'; const openState = {};
+    function drawRest() {
+      const s = cur();
+      const regions = h('div', { class: 'lms-grid2' }, S().REGIONS.map(r => h('button', { class: 'btn sm' + (s.region === r.name ? ' on' : ''), disabled: ro, 'data-region': r.id, onclick: e => act({ action: 'region.go', params: { region: r.id } }, e.target) }, r.name)));
+      const presets = h('div', {}, sync.presets.length ? h('div', { class: 'lms-list', id: 'lmsPresets' }, sync.presets.map(p => h('div', { class: 'lms-row', style: 'padding:2px 6px' }, h('button', { class: 'btn sm', disabled: ro, style: 'flex:1;text-align:left', onclick: () => edit(st => S().applyPreset(st, p.state)) }, p.name),
+        p.created_by === C.user.id || C.can('admin') ? [h('button', { class: 'btn sm', title: 'Replace with the current preview', disabled: ro, onclick: async () => { if (await NS.ui.confirm('Update preset', 'Replace "' + p.name + '" with the current preview view, layers and radar settings?', 'Update')) try { await sync.savePreset(p.name, cur(), p.id); toast('Preset updated.', 'ok'); } catch (e) { toast(C.msg(e), 'err'); } } }, '↻'),
+          h('button', { class: 'btn sm', title: 'Rename', onclick: async () => { const n = await NS.ui.prompt('Preset name', p.name); if (n) try { const r = await C.client.from('map_presets').update({ name: n }).eq('id', p.id).select(); if (r.error) throw r.error; await sync.loadPresets(); } catch (e) { toast(C.msg(e), 'err'); } } }, '✎'),
+          h('button', { class: 'btn sm danger', title: 'Delete', onclick: async () => { if (await NS.ui.confirm('Delete preset', 'Delete "' + p.name + '" for everyone?', 'Delete', true)) try { await sync.deletePreset(p.id); } catch (e) { toast(C.msg(e), 'err'); } } }, '✕')] : null))) : h('p', { class: 'hint' }, 'No saved presets yet.'),
+        C.can('admin', 'producer', 'editor') ? h('button', { class: 'btn sm', id: 'lmsSavePreset', onclick: async () => { const n = await NS.ui.prompt('Save the preview as a preset (view, zoom, bearing, radar, layers, opacity, basemap, overlays)', s.region || 'My preset'); if (n) try { await sync.savePreset(n, cur()); toast('Preset saved for the team.', 'ok'); } catch (e) { toast(C.msg(e), 'err'); } } }, 'Save preview as preset') : null);
+      // warnings
+      const alerts = D().activeAlerts(sync.now()).filter(a => warnFilter === 'all' ? true : warnFilter === 'watch' ? /Watch$/.test(a.event) : /Warning$|Emergency$/.test(a.event)).slice(0, 150);
+      const af = D().feeds.alerts, sel = s.selected;
+      const warn = h('div', {}, h('div', { class: 'lms-row' }, h('select', { 'aria-label': 'Alert filter', onchange: e => { warnFilter = e.target.value; drawRest(); } }, opt('warning', 'Warnings', warnFilter), opt('watch', 'Watches', warnFilter), opt('all', 'All alerts', warnFilter)),
+          h('span', { class: 'hint' }, af.data ? alerts.length + ' in effect · ' + ago(af.fetchedAt) : af.error ? 'Error: ' + af.error : 'Loading…')),
+        h('div', { class: 'lms-list', id: 'lmsWarnings' }, alerts.length ? alerts.map(a => h('button', { class: sel.warning && sel.warning.id === a.id ? 'on' : '', disabled: ro, onclick: () => selectAlert(a, true) }, h('b', { style: 'color:' + NS.NWS.officialColor(a.event) }, '■ '), a.event, h('small', {}, (a.areaDesc || '').slice(0, 110) + ' · until ' + fmtT(a.ends || a.expires)))) : [h('div', { class: 'hint', style: 'padding:6px' }, af.data ? 'None in effect.' : '…')]),
+        h('div', { class: 'lms-row' }, h('button', { class: 'btn sm', disabled: ro || !sel.warning, onclick: e => act({ action: 'nav.gotoWarning' }, e.target) }, 'Go to selected'), h('button', { class: 'btn sm', disabled: ro || !(sel.warning || sel.incident), onclick: e => act({ action: 'select.clear' }, e.target) }, 'Clear selection')));
+      // incidents
+      const ff = D().feeds.fires, fires = ff.data ? ff.data.features.filter(f => !incQ || (f.properties.name + ' ' + f.properties.state).toLowerCase().includes(incQ.toLowerCase())).sort((a, b) => (b.properties.acres || 0) - (a.properties.acres || 0)).slice(0, 120) : [];
+      const inc = h('div', {}, h('div', { class: 'lms-row' }, h('input', { type: 'search', placeholder: 'Filter fires', value: incQ, oninput: e => { incQ = e.target.value; clearTimeout(drawRest._t); drawRest._t = setTimeout(drawRest, 250); } }), h('span', { class: 'hint' }, ff.data ? ff.data.features.length + ' active · ' + ago(ff.fetchedAt) : ff.error ? 'Error: ' + ff.error : 'Loading…')),
+        h('div', { class: 'lms-list', id: 'lmsIncidents' }, fires.map(f => { const p = f.properties; return h('button', { class: sel.incident && sel.incident.id === p.id ? 'on' : '', disabled: ro, onclick: () => selectFire(p, f.geometry.coordinates, true) }, p.name, h('small', {}, [p.state, p.acres != null ? Math.round(p.acres).toLocaleString() + ' ac' : null, p.contained != null ? Math.round(p.contained) + '% contained' : null].filter(Boolean).join(' · '))); })),
+        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'checkbox', checked: sel.follow, disabled: ro || !sel.incident, onchange: () => act({ action: 'nav.follow' }) }), ' Follow selected incident (re-centres when its reported position moves)')));
+      rightRest.querySelectorAll('details').forEach(d => { openState[d.querySelector('summary').textContent.replace(/\s*\(.*$/, '')] = d.open; });
+      put(rightRest, 
+        h('details', { open: true }, h('summary', {}, 'Regions and presets'), regions, h('h3', {}, 'Saved presets'), presets),
+        h('details', { open: true }, h('summary', {}, 'NWS warnings'), warn),
+        h('details', {}, h('summary', {}, 'Wildfire incidents'), inc),
+        outputsBox(), deckBox(), sessionBox(), feedsBox());
+      rightRest.querySelectorAll('details').forEach(d => { const k = d.querySelector('summary').textContent.replace(/\s*\(.*$/, ''); if (k in openState) d.open = openState[k]; });
+    }
+    // OBS map outputs
+    let outputs = [];
+    async function loadOutputs() { const r = await C.client.from('output_tokens').select('id,label,created_at,expires_at,revoked_at,last_seen_at,last_rendered_seq,last_status,user_agent').eq('session_id', id).eq('scope', 'map').is('revoked_at', null).order('created_at', { ascending: false }); outputs = r.error ? [] : r.data.filter(o => Date.parse(o.expires_at) > Date.now()); }
+    const outBox = h('details', { open: true, id: 'lmsOutputBox' });
+    function outputsBox() {
+      const canMake = !sync.ended() && (sync.isController() || C.can('admin') || (C.can('producer', 'broadcaster') && [sync.session.producer_id, sync.session.broadcaster_id].includes(C.user.id)) || (sync.members || []).some(m => m.user_id === C.user.id && ['producer', 'broadcaster'].includes(m.session_role)));
+      const health = o => { const seen = o.last_seen_at ? (Date.now() - Date.parse(o.last_seen_at)) / 1000 : Infinity;
+        return seen > 60 ? ['not connected', 'err'] : seen > 20 ? ['connection unstable', 'warn'] : o.last_rendered_seq != null && o.last_rendered_seq < sync.liveVersion ? ['updating…', 'warn'] : /error|offline/.test(o.last_status || '') ? [o.last_status, 'err'] : [sync.liveVersion ? 'showing live map v' + o.last_rendered_seq : 'standing by', 'ok']; };
+      const issue = async (label, hours) => { const r = await C.client.rpc('bc_issue_output_token', { p_session: id, p_label: label, p_ttl_hours: hours, p_scope: 'map' }); if (r.error) throw r.error; return r.data; };
+      const showUrl = async t => { const url = LM().outputUrl(id, t.token), inp = h('input', { type: 'text', value: url, readonly: true, id: 'lmsOutputUrl', class: 'lms-url', onfocus: e => e.target.select() });
+        await NS.ui.dialog('OBS Browser Source URL', h('div', { style: 'max-width:680px' }, h('p', {}, 'In OBS: Sources → + → ', h('b', {}, 'Browser'), '. Paste this URL. Width 1920 × height 1080 (or 3840 × 2160 for 4K; other sizes and aspect ratios scale automatically). Leave "Shutdown source when not visible" off. This is the only time the full URL is shown.'), inp,
+          h('p', { class: 'hint' }, 'Treat it like a password: it shows this session\'s live map until ' + new Date(t.expires_at).toLocaleString() + ' (renewable) or until revoked. It cannot change anything. Use the Transparent basemap to layer the map over other OBS sources.')),
+          [{ label: 'Copy OBS URL', onclick: async () => { await copy(url, 'OBS Browser Source URL'); return false; } }, { label: 'Open output', onclick: () => { window.open(url, '_blank', 'noopener'); return false; } }, { label: 'Done', primary: true }]); };
+      const lbl = h('input', { type: 'text', id: 'lmsOutLabel', placeholder: 'e.g. Studio B OBS', 'aria-label': 'Output label', style: 'flex:1' }), hrs = h('select', { 'aria-label': 'Valid for' }, [4, 12, 24, 72].map(x => opt(x, x + ' h', 12)));
+      put(outBox, h('summary', {}, 'OBS map outputs (' + outputs.length + ')'),
+        h('p', { class: 'hint' }, 'Health comes from each output itself. A connected output means OBS has the map loaded — not that the stream is public; check Restream / YouTube / X for that.'),
+        ...outputs.map(o => { const [t, c] = health(o); return h('div', { class: 'lms-row', 'data-output': o.id, style: 'flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:4px' }, h('b', { style: 'flex:1' }, o.label), h('span', { class: 'tag ' + c, 'data-health': c }, t),
+          h('small', { class: 'hint', style: 'width:100%' }, 'seen ' + (o.last_seen_at ? ago(o.last_seen_at) : 'never') + ' · expires ' + NS.ui.fmtDate(Date.parse(o.expires_at))),
+          canMake ? [h('button', { class: 'btn sm', onclick: () => ctl(async () => { const r = await C.client.rpc('bc_output_token_admin', { p_token_id: o.id, p_action: 'extend', p_hours: 12 }); if (r.error) throw r.error; await loadOutputs(); drawRest(); }, 'Renewed for 12 h.') }, 'Renew 12 h'),
+            h('button', { class: 'btn sm', title: 'Revoke this URL and create a new one with the same label', onclick: async () => { if (!(await NS.ui.confirm('Regenerate output URL', '"' + o.label + '" stops working at once; a new URL replaces it. Update OBS with the new URL.', 'Regenerate', true))) return;
+              try { const r = await C.client.rpc('bc_output_token_admin', { p_token_id: o.id, p_action: 'revoke' }); if (r.error) throw r.error; const t2 = await issue(o.label, 12); await loadOutputs(); drawRest(); await showUrl(t2); } catch (e) { toast(C.msg(e), 'err'); } } }, 'Regenerate'),
+            h('button', { class: 'btn sm danger', 'data-revoke': o.id, onclick: async () => { if (!(await NS.ui.confirm('Revoke OBS output', '"' + o.label + '" goes blank within seconds and its URL stops working for good.', 'Revoke', true))) return; ctl(async () => { const r = await C.client.rpc('bc_output_token_admin', { p_token_id: o.id, p_action: 'revoke' }); if (r.error) throw r.error; await loadOutputs(); drawRest(); }, 'Output revoked.'); } }, 'Revoke')] : null); }),
+        canMake ? h('div', { class: 'lms-row' }, lbl, hrs, h('button', { class: 'btn sm primary', id: 'lmsMakeOutput', onclick: async () => { try { const t = await issue(lbl.value || 'OBS live map', +hrs.value); await loadOutputs(); drawRest(); await showUrl(t); } catch (e) { toast(C.msg(e), 'err'); } } }, 'Create OBS URL')) : h('p', { class: 'hint' }, 'The session\'s producer, controller or broadcaster creates OBS outputs.'));
+      return outBox;
+    }
+    function deckBox() {
+      return h('details', {}, h('summary', {}, 'Producer Deck'), h('p', { class: 'hint' }, 'A Stream Deck-style control panel for this session that runs on its own (another computer, a tablet or a touchscreen). Producers sign in there with their own account.'),
+        h('div', { class: 'lms-row' }, h('button', { class: 'btn sm primary', onclick: () => window.open(LM().deckUrl(id), 'nwtt-deck-' + id, 'width=1280,height=860') }, 'Open Producer Deck'), h('button', { class: 'btn sm', onclick: () => copy(LM().deckUrl(id), 'Producer Deck URL') }, 'Copy Deck URL')),
+        h('input', { type: 'text', readonly: true, value: LM().deckUrl(id), class: 'lms-url', onfocus: e => e.target.select() }));
+    }
+    let audit = [];
+    async function loadAudit() { const r = await C.client.from('audit_log').select('at,actor_email,action,detail').eq('session_id', id).order('at', { ascending: false }).limit(60); audit = r.data || []; }
+    function sessionBox() {
+      const s = sync.session, CP = NS.CloudProjects, isProd = C.can('admin') || (C.can('producer') && sync.isController());
+      const members = (sync.members || []).map(m => h('div', { class: 'lms-row' }, h('span', { style: 'flex:1' }, who(m.user_id)), h('span', { class: 'tag' }, m.session_role),
+        isProd && m.user_id !== s.controller_id && m.user_id !== s.created_by ? h('button', { class: 'btn sm', title: 'Remove from session', onclick: () => ctl(() => sync.rpc('bc_remove_member', { p_user: m.user_id, p_expected_version: sync.session.version }), 'Removed.') }, '✕') : null));
+      const eligible = [...CP.members.values()].filter(m => m.active && ['admin', 'producer', 'operator'].includes(m.role));
+      const add = isProd ? (() => { const u = h('select', { 'aria-label': 'Member' }, eligible.map(m => opt(m.user_id, (m.display_name || m.email) + ' (' + C.ROLE_LABEL[m.role] + ')'))), r = h('select', { 'aria-label': 'Session role' }, opt('producer', 'Producer'), opt('operator', 'Map operator'), opt('broadcaster', 'Broadcaster'), opt('viewer', 'Viewer'));
+        return h('div', { class: 'lms-row' }, u, r, h('button', { class: 'btn sm', id: 'lmsAddMember', onclick: () => ctl(() => sync.rpc('bc_add_member', { p_user: u.value, p_role: r.value, p_expected_version: sync.session.version }), 'Member assigned.') }, 'Assign')); })() : null;
+      const others = (sync.members || []).filter(m => m.user_id !== s.controller_id && ['producer', 'operator'].includes(m.session_role));
+      const transfer = sync.isController() && others.length ? (() => { const t = h('select', { 'aria-label': 'Transfer control to', id: 'lmsTransferTo' }, others.map(m => opt(m.user_id, who(m.user_id))));
+        return h('div', { class: 'lms-row' }, t, h('button', { class: 'btn sm', id: 'lmsTransfer', onclick: async () => { if (await NS.ui.confirm('Transfer control', 'Give control of this map to ' + t.selectedOptions[0].textContent + '?', 'Transfer')) ctl(() => sync.transfer(t.value), 'Control transferred.'); } }, 'Transfer control')); })()
+        : C.can('admin') && s.controller_id && !sync.isController() ? h('button', { class: 'btn sm danger', onclick: async () => { if (await NS.ui.confirm('Take control (override)', 'Take control away from ' + who(s.controller_id) + '? This is audited.', 'Take control', true)) ctl(() => sync.transfer(C.user.id), 'You control the map.'); } }, 'Take control (administrator override)') : null;
+      const people = ((sync.hbData || {}).presence || []);
+      return h('details', { id: 'lmsSession' }, h('summary', {}, 'Session, people and control'),
+        h('p', { class: 'hint' }, 'Created ' + NS.ui.fmtDate(Date.parse(s.created_at)) + ' · last activity ' + NS.ui.fmtDate(Date.parse(s.updated_at)) + ' · session id ' + s.id),
+        h('h3', {}, 'Connected now'), people.length ? h('div', {}, people.map(p => h('div', { class: 'hint' }, who(p.user_id) + ' · ' + p.kind + ' · seen ' + ago(p.last_seen)))) : h('p', { class: 'hint' }, 'Nobody else.'),
+        h('h3', {}, 'Members'), ...members, add, h('h3', {}, 'Control'), h('p', { class: 'hint' }, 'One controller at a time takes the map live. If the controller disconnects for over a minute, another assigned producer or map operator can take control; the live map keeps its last state meanwhile.'), transfer,
+        h('h3', {}, 'Activity'), h('div', { class: 'lms-list', id: 'lmsAudit' }, audit.map(a => h('div', { class: 'hint', style: 'padding:2px 6px;border-bottom:1px solid var(--border)' }, fmtT(a.at) + ' · ' + (a.actor_email || '—') + ' · ' + a.action + (a.detail && a.detail.reason ? ' (' + a.detail.reason + ')' : '')))),
+        h('button', { class: 'btn sm', onclick: async () => { await loadAudit(); drawRest(); } }, 'Refresh activity'));
+    }
+    function feedsBox() {
+      const rows = [['Radar mosaic (MRMS)', D().feeds.mrms], ['NEXRAD stations', D().feeds.stations], ['NWS alerts', D().feeds.alerts], ['Wildfire incidents', D().feeds.fires], ['Wildfire perimeters', D().feeds.perimeters], ['Storm reports', D().feeds.lsr], ['Lightning', D().feeds.lightning], ['Observations', D().feeds.obs], ['Tropical', D().feeds.tropical]];
+      const R = pv.rf;
+      return h('details', { id: 'lmsFeeds' }, h('summary', {}, 'Data sources and freshness'),
+        h('table', { class: 'lms-feeds' }, h('tbody', {}, rows.map(([n, f]) => { const st = f.status(); return h('tr', {}, h('td', {}, n), h('td', {}, h('span', { class: 'tag ' + ({ ok: 'ok', stale: 'warn', error: 'err', off: '' }[st] || '') }, st === 'loading' && !f.subs.size ? 'not in use' : st)), h('td', { class: 'hint' }, f.dataTime ? ago(f.dataTime) : ''), h('td', { class: 'hint' }, f.error || f.note || '')); }))),
+        R && R.frames ? h('p', { class: 'hint' }, 'Radar: ' + R.frames.length + ' frames, newest ' + fmtT(R.frames[R.frames.length - 1].time) + (pv.frameShown ? ' · showing ' + fmtT(pv.frameShown.time) : '')) : R && R.error ? h('p', { class: 'tag err' }, 'Radar: ' + R.error) : null,
+        h('p', { class: 'hint' }, 'Failing sources are labelled on air (if the freshness overlay is on) and never replaced with sample data. The last good data stays up, marked delayed.'));
+    }
+
+    // ---------- wiring ----------
+    let lastPv = null, lastLive;
+    function render(what) {
+      if (disposed) return;
+      drawHead();
+      if (what === 'presence' || what === 'conn' || what === 'tick') { if (what !== 'tick') drawRightTop(); return; }
+      if (sync.preview !== lastPv) { lastPv = sync.preview; if (sync.preview) pv.setState(sync.preview); drawLeft(); drawTools(); }
+      if (sync.live !== lastLive) { lastLive = sync.live; if (sync.live) { live.setState(sync.live); if (live.ov) live.ov.showStandby(null); } else live.ready.then(() => live.ov && live.ov.showStandby('NOTHING LIVE YET')); }
+      drawRightTop();
+      if (['session', 'presets', 'map', 'saved'].includes(what)) drawRest();
+    }
+    sync.on(w => { if (w === 'conflict') toast('Someone else changed the preview at the same moment — their version is shown. Re-apply your change if needed.', 'err', 8000); else if (w === 'error' && sync.error) toast(sync.error, 'err', 6000); render(w); });
+    if (!sync.preview && !ro) sync.setPreview(sync.live ? S().clone(sync.live) : S().defaultState({ style: NS.config.style ? 'broadcast' : 'dark' }));
+    if (!sync.live) live.setState(sync.preview || S().defaultState());
+    await Promise.all([loadOutputs(), loadAudit()]);
+    D().feeds.stations.use(() => { if (!disposed) drawLeft(); });
+    const unA = D().feeds.alerts.use(() => { if (!disposed) drawRest(); }), unF = D().feeds.fires.use(() => { if (!disposed) drawRest(); });
+    render('session'); drawLeft(); drawTools(); drawRest();
+    const keys = e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName) || !root.isConnected) return;
+      if (e.key === 'Escape') { draw.setTool(null); drawTools(); } if (e.key === 'Enter' && draw.tool) draw.finishPending();
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); document.getElementById('lmsUndo') && document.getElementById('lmsUndo').click(); } };
+    document.addEventListener('keydown', keys);
+    let slow = null;
+    const dispose = () => { if (disposed) return; disposed = true; sync.stop(); pv.destroy(); live.destroy(); unA(); unF(); clearInterval(slow); document.removeEventListener('keydown', keys); };
+    (function wait(n) { if (root.isConnected) { sync.start().catch(e => toast(C.msg(e), 'err')); slow = setInterval(async () => { if (!root.isConnected) return dispose(); await loadOutputs(); if (!document.querySelector('#lmsRight details[open] input:focus')) drawRest(); }, 15000); LM().debug = { sync, pv, live, draw, edit, dispose }; return; } if (n > 150) return dispose(); setTimeout(() => wait(n + 1), 100); })(0);
+    return root;
+  };
+})();
