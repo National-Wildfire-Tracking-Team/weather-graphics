@@ -1,5 +1,5 @@
 /* Live Map: radar sites and storm reports are clickable on the producer's preview (Studio and Producer Deck).
-   Real data: NEXRAD station list (api.weather.gov) and NWS Local Storm Reports (IEM). Local Supabase + :8765. */
+   Real data: NEXRAD station list (api.weather.gov), NEXRAD Level 3 on AWS and NWS Local Storm Reports (IEM). Local Supabase + :8765. */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { existsSync } from 'node:fs';
 import { users, URL_, ANON, PASSWORD, check, summary } from './env.mjs';
@@ -35,18 +35,23 @@ await p.selectOption('#lmsProduct', 'rain1h');
 check('station 1-hour rainfall drawn from AWS Level 3 (or "no precipitation detected")', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'site' && r.frameShown && r.scanMeta && r.scanMeta.productCode === 170; }, null, 60000));
 check('… title and legend in inches', await until(() => /1-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent)));
 await p.selectOption('#lmsProduct', 'reflectivity');
-check('single-site radar drawn as true polar gates on the GPU (custom sweep layer, no resampled image)', await until(() => { const r = NS.LiveMap.debug.pv; return !!r.map.getLayer('lm-sweep') && r.rf && r.rf.kind === 'site' && r.scanMeta && r.scanMeta.sweep && r.scanMeta.productCode === 153 && r.map.getLayoutProperty('lm-radar', 'visibility') === 'none'; }, null, 60000));
+check('single-site radar drawn as true polar gates on the GPU (custom sweep layer, no resampled image)', await until(() => { const r = NS.LiveMap.debug.pv; return !!r.map.getLayer('lm-sweep-0') && r.rf && r.rf.kind === 'site' && r.scanMeta && r.scanMeta.sweep && r.scanMeta.productCode === 153 && r.map.getLayoutProperty('lm-radar', 'visibility') === 'none'; }, null, 60000));
 await p.check('input[data-layer="stormTracks"]');
 check('storm tracks (NEXRAD NST from AWS) loaded for the view (empty is valid when no storms are tracked)', await until(() => { const r = NS.LiveMap.debug.pv; return r._data['lm-trk'] && !r.tracksError; }, null, 90000));
 console.log('    storm-track features in view:', await p.evaluate(() => NS.LiveMap.debug.pv._data['lm-trk'].features.length));
-// National 3-hour rainfall decoded straight from NOAA's MRMS bucket on AWS
-await p.click('#lmsSrcMosaic'); await p.selectOption('#lmsProduct', 'qpe3h');
-check('national 3-hour rainfall (MRMS on AWS) drawn on the preview', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'qpe' && r.frameShown && /3-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, null, 60000));
-check('… legend in inches, attribution names AWS', await until(() => /IN/.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent) && /AWS/.test(document.querySelector('#lmsPreview [data-ov="attribution"]').textContent)));
-await p.selectOption('#lmsProduct', 'qpe24h');
-check('24-hour total rainfall drawn', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'qpe' && r.frameShown && /TOTAL RAINFALL \(24 H\)/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, null, 60000));
-await p.selectOption('#lmsProduct', 'precipRate');
-check('precipitation rate (2-minute AWS frames) drawn', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'mosaic' && r.frameShown; }, null, 40000));
+await p.selectOption('#lmsProduct', 'rate');
+check('station precipitation rate (Level 3 DPR) drawn or reported dry', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'site' && r.frameShown && r.scanMeta && r.scanMeta.productCode === 176; }, null, 60000));
+// Mosaic: every operating WSR-88D in view, each its own Level 3 sweep (no MRMS)
+await p.click('#lmsSrcMosaic');
+const mos = async (prod, re) => { await p.selectOption('#lmsProduct', prod); return until(([re_]) => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'l3mosaic' && r.rf.sites.length >= 3 && r.frameShown && (r._sweeps || []).some(l => l.hasSweep()) && new RegExp(re_).test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, [re], 90000); };
+check('Level 3 mosaic reflectivity: several radars drawn together', await mos('reflectivity', 'NEXRAD MOSAIC'));
+console.log('    mosaic radars:', await p.evaluate(() => NS.LiveMap.debug.pv.rf.sites.map(x => x.site.id).join(' ')), '· sweeps drawn:', await p.evaluate(() => NS.LiveMap.debug.pv._sweeps.filter(l => l.hasSweep()).length));
+check('… attribution names NEXRAD Level 3, no MRMS', await until(() => { const t = document.querySelector('#lmsPreview [data-ov="attribution"]').textContent; return /NEXRAD Level 3/.test(t) && !/MRMS/.test(t); }));
+check('Level 3 mosaic precipitation rate (DPR)', await mos('rate', 'PRECIPITATION RATE'));
+// rainfall: a dry radar sends a valid "no precipitation" product with nothing to draw, so only the frame and title are required
+const rain = async (prod, re) => { await p.selectOption('#lmsProduct', prod); return until(([re_]) => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'l3mosaic' && r.frameShown && new RegExp(re_).test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent); }, [re], 90000); };
+check('Level 3 mosaic 1-hour rainfall (DAA), legend in inches', await rain('rain1h', '1-HOUR RAINFALL'));
+check('Level 3 mosaic storm total rainfall (DTA)', await rain('rainTotal', 'STORM TOTAL RAINFALL'));
 
 // Storm reports: click one → details popup
 await p.check('input[data-layer="lsr"]');

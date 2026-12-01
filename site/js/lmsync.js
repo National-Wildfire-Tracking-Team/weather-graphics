@@ -175,7 +175,7 @@
       nextWarning: async (ev, curId) => { const list = warnings(ev); if (!list.length) return null; const i = list.findIndex(a => a.id === curId), a = list[(i + 1) % list.length];
         return { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: await D().alertBounds(a), center: null }; },
       preset: id => sync.preset(id),
-      layerUnavailable: k => k === 'lightning' && !(NS.config && NS.config.lightningUrl) ? 'Lightning not configured (config.json → lightningUrl)' : k === 'radar' && D().feeds.mrms.unconfigured && base().radar.source === 'mosaic' ? 'Radar mosaic not configured' : null,
+      layerUnavailable: k => k === 'lightning' && !(NS.config && NS.config.lightningUrl) ? 'Lightning not configured (config.json → lightningUrl)' : null,
       takeLive: () => sync.takeLive(), setLock: on => sync.setLock(on), setAutoSync: on => sync.setAutoSync(on),
       toggleControl: () => sync.isController() ? sync.release() : sync.acquire(),
       setTarget: m => hooks.setTarget && hooks.setTarget(m), openPage: p => hooks.openPage && hooks.openPage(p), back: () => hooks.back && hooks.back(),

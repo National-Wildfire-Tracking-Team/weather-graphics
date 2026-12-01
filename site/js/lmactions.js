@@ -21,7 +21,7 @@
 
   /* ---------------- radar ---------------- */
   def({ id: 'radar.toggle', label: 'Radar on / off', group: 'radar', icon: 'radar', apply: s => setL(s, 'radar', !L(s, 'radar')), active: s => L(s, 'radar') });
-  def({ id: 'radar.mosaic', label: 'National radar mosaic', group: 'radar', icon: 'us', params: [{ name: 'product', type: 'enum', options: () => enumOf(LMS().MOSAIC_PRODUCTS), optional: true }],
+  def({ id: 'radar.mosaic', label: 'Radar mosaic (Level 3)', group: 'radar', icon: 'us', params: [{ name: 'product', type: 'enum', options: () => enumOf(LMS().MOSAIC_PRODUCTS), optional: true }],
     apply: (s, p) => { setL(s, 'radar', true); s.radar.source = 'mosaic'; s.radar.product = p.product || 'reflectivity'; s.radar.frameTime = null; return s; },
     active: (s, p) => L(s, 'radar') && s.radar.source === 'mosaic' && s.radar.product === (p.product || 'reflectivity') });
   def({ id: 'radar.product', label: 'Single-site radar product', group: 'radar', icon: 'ref', params: [{ name: 'product', type: 'enum', options: () => enumOf(LMS().SITE_PRODUCTS) }],
@@ -187,7 +187,7 @@
     const d = REG.get(spec.action) || { label: '?', group: 'nav', icon: 'clear' }, p = spec.params || {}, S = LMS();
     let label = d.label, icon = d.icon;
     if (spec.action === 'layer.toggle' || spec.action === 'layer.set') { const l = S.layer(p.layer); label = l ? l.short : p.layer; icon = A.LAYER_ICONS[p.layer] || 'layers'; }
-    if (spec.action === 'radar.product') { const x = S.SITE_PRODUCTS.find(q => q[0] === p.product); label = x ? x[2] : p.product; icon = { reflectivity: 'ref', velocity: 'vel', cc: 'cc', zdr: 'zdr', rain1h: 'opacity', rain3h: 'opacity', rainTotal: 'opacity' }[p.product] || 'ref'; }
+    if (spec.action === 'radar.product') { const x = S.SITE_PRODUCTS.find(q => q[0] === p.product); label = x ? x[2] : p.product; icon = { reflectivity: 'ref', velocity: 'vel', cc: 'cc', zdr: 'zdr', rate: 'opacity', rain1h: 'opacity', rain3h: 'opacity', rainTotal: 'opacity' }[p.product] || 'ref'; }
     if (spec.action === 'radar.mosaic') { label = p.product && p.product !== 'reflectivity' ? (S.MOSAIC_PRODUCTS.find(q => q[0] === p.product) || [0, p.product])[1] : 'Mosaic'; if (/rain|rate/i.test(label)) icon = 'opacity'; }
     if (spec.action === 'nav.pan' && p.dir) { label = 'Pan ' + p.dir; icon = p.dir; }
     if (spec.action === 'nav.zoom') { label = p.delta > 0 ? 'Zoom in' : 'Zoom out'; icon = p.delta > 0 ? 'zoomin' : 'zoomout'; }
@@ -205,8 +205,13 @@
   /* ---------- default Producer Deck profiles ---------- */
   let bid = 0; const B = (action, params, extra) => Object.assign({ id: 'b' + (++bid).toString(36), action, params: params || {} }, extra || {});
   const lt = k => B('layer.toggle', { layer: k }), rg = r => B('region.go', { region: r });
-  const radarPage = () => ({ id: 'radar', name: 'Radar', buttons: [B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.product', { product: 'zdr' }), B('radar.product', { product: 'rain1h' }), B('radar.product', { product: 'rain3h' }), B('radar.product', { product: 'rainTotal' }), B('radar.mosaic', {}), B('radar.mosaic', { product: 'precipRate' }), B('radar.mosaic', { product: 'qpe1h' }), B('radar.mosaic', { product: 'qpe3h' }), B('radar.mosaic', { product: 'qpe24h' }),
-    B('radar.site', {}), lt('radarSites'), lt('stormTracks'), B('radar.autoSite'), B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), B('radar.slower'), B('radar.faster'), lt('radar'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' })] });
+  /* Every radar control lives on the Radar page (coverage pages keep only their macro, which may set radar as one step). */
+  const radarPage = () => ({ id: 'radar', name: 'Radar', buttons: [
+    B('radar.mosaic', {}), B('radar.mosaic', { product: 'rate' }), B('radar.mosaic', { product: 'rain1h' }), B('radar.mosaic', { product: 'rain3h' }), B('radar.mosaic', { product: 'rainTotal' }),
+    B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.product', { product: 'zdr' }), B('radar.product', { product: 'rate' }),
+    B('radar.product', { product: 'rain1h' }), B('radar.product', { product: 'rain3h' }), B('radar.product', { product: 'rainTotal' }), B('radar.site', {}), B('radar.autoSite'),
+    B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), lt('radar'),
+    B('radar.slower'), B('radar.faster'), lt('radarSites'), lt('stormTracks'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' })] });
   const navPage = () => ({ id: 'nav', name: 'Navigate', buttons: [B('nav.zoom', { delta: 1 }), B('nav.pan', { dir: 'north' }), B('nav.zoom', { delta: -1 }), B('nav.search'), B('nav.resetView'),
     B('nav.pan', { dir: 'west' }), B('nav.resetBearing'), B('nav.pan', { dir: 'east' }), B('nav.gotoWarning'), B('nav.gotoIncident'), B('select.clear'), B('nav.pan', { dir: 'south' }), B('nav.follow'), B('select.nextWarning', { event: 'tornado' }), B('select.nextWarning', { event: 'any' })] });
   const regionsPage = () => ({ id: 'regions', name: 'Regions', buttons: LMS().REGIONS.map(r => rg(r.id)) });
@@ -226,16 +231,16 @@
   A.defaultProfiles = function () {
     bid = 0;
     return [
-      profile('Severe Weather Coverage', { id: 'main', name: 'Severe', buttons: [A.MACROS.tornado(), B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.mosaic', {}),
-        lt('warnTor'), lt('warnSvr'), lt('warnFfw'), lt('watches'), lt('lsr'), B('select.nextWarning', { event: 'tornado' }), B('nav.gotoWarning'), B('radar.playToggle'), B('radar.latest'), B('bc.takeLive'),
+      profile('Severe Weather Coverage', { id: 'main', name: 'Severe', buttons: [A.MACROS.tornado(), lt('counties'), lt('cities'), lt('lightning'), B('overlay.toggle', { overlay: 'legend' }),
+        lt('warnTor'), lt('warnSvr'), lt('warnFfw'), lt('watches'), lt('lsr'), B('select.nextWarning', { event: 'tornado' }), B('nav.gotoWarning'), B('select.clear'), B('bc.lock'), B('bc.takeLive'),
         rg('plains'), rg('southeast'), rg('midwest'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 })] }),
       profile('Wildfire Coverage', { id: 'main', name: 'Wildfire', buttons: [A.MACROS.wildfire(), lt('fires'), lt('perimeters'), lt('fireWx'), lt('satellite'), B('satellite.product', { product: 'geocolor' }), B('nav.gotoIncident'), B('nav.follow'), lt('lightning'), B('bc.takeLive'),
         rg('california'), rg('pnw'), rg('rockies'), rg('southwest'), B('basemap.set', { style: 'satellite-labels' }), B('basemap.set', { style: 'broadcast' }), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('ann.clear'), B('bc.lock')] }),
-      profile('Hurricane Coverage', { id: 'main', name: 'Hurricane', buttons: [A.MACROS.hurricane(), lt('tropical'), lt('tropicalAlerts'), lt('satellite'), B('satellite.product', { product: 'ir' }), B('satellite.product', { product: 'geocolor' }), B('radar.mosaic', {}), B('radar.product', { product: 'velocity' }), lt('warnTor'), B('bc.takeLive'),
-        rg('gulf'), rg('florida'), rg('southeast'), rg('northeast'), lt('obs'), B('radar.playToggle'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('select.nextWarning', { event: 'any' }), B('bc.lock')] }),
-      profile('Winter Weather Coverage', { id: 'main', name: 'Winter', buttons: [A.MACROS.winter(), lt('winterAlerts'), B('radar.mosaic', {}), B('radar.mosaic', { product: 'precipRate' }), lt('obs'), lt('roads'), lt('cities'), B('radar.playToggle'), B('radar.latest'), B('bc.takeLive'),
+      profile('Hurricane Coverage', { id: 'main', name: 'Hurricane', buttons: [A.MACROS.hurricane(), lt('tropical'), lt('tropicalAlerts'), lt('satellite'), B('satellite.product', { product: 'ir' }), B('satellite.product', { product: 'geocolor' }), lt('alertsAll'), lt('lsr'), lt('warnTor'), B('bc.takeLive'),
+        rg('gulf'), rg('florida'), rg('southeast'), rg('northeast'), lt('obs'), B('nav.search'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('select.nextWarning', { event: 'any' }), B('bc.lock')] }),
+      profile('Winter Weather Coverage', { id: 'main', name: 'Winter', buttons: [A.MACROS.winter(), lt('winterAlerts'), lt('alertsAll'), lt('counties'), lt('obs'), lt('roads'), lt('cities'), B('nav.search'), B('overlay.toggle', { overlay: 'legend' }), B('bc.takeLive'),
         rg('northeast'), rg('midwest'), rg('nplains'), rg('rockies'), rg('pnw'), lt('satellite'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('select.nextWarning', { event: 'any' }), B('bc.lock')] }),
-      profile('General Disaster Coverage', { id: 'main', name: 'General', buttons: [A.MACROS.disaster(), lt('alertsAll'), lt('fires'), lt('tropical'), B('radar.mosaic', {}), lt('satellite'), lt('lsr'), lt('lightning'), B('nav.search'), B('bc.takeLive'),
+      profile('General Disaster Coverage', { id: 'main', name: 'General', buttons: [A.MACROS.disaster(), lt('alertsAll'), lt('fires'), lt('tropical'), lt('obs'), lt('satellite'), lt('lsr'), lt('lightning'), B('nav.search'), B('bc.takeLive'),
         rg('conus'), rg('alaska'), rg('hawaii'), B('nav.resetView'), B('select.nextWarning', { event: 'any' }), B('nav.gotoWarning'), B('nav.gotoIncident'), B('ann.clear'), B('bc.standby'), B('bc.lock')] })
     ];
   };

@@ -15,6 +15,7 @@
   const BLANK = (() => { try { const c = document.createElement('canvas'); c.width = c.height = 1; return c.toDataURL(); } catch (e) { return ''; } })();
   const TRANSPARENT_STYLE = { version: 8, name: 'Transparent', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: {}, layers: [] };
   const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'], FONT_M = ['DIN Pro Medium', 'Arial Unicode MS Regular'];
+  const MOSAIC_MAX = 30;   // radars drawn at once in the Level 3 mosaic (nearest the centre of the view)
 
   class Renderer {
     constructor(el, opts) {
@@ -78,7 +79,9 @@
     /* ---------- feeds in use ---------- */
     wanted() {
       const s = this.state, L = k => s.layers[k].on, w = [];
-      if (L('radar')) { if (s.radar.source === 'mosaic') w.push(S().DIRECT_PRODUCTS.includes(s.radar.product) ? ['qpe', D().qpeFeed(s.radar.product)] : ['mrms', D().feeds.mrms]); else { w.push(['stations', D().feeds.stations]); const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product)]); } }
+      if (L('radar')) { w.push(['stations', D().feeds.stations]);
+        if (s.radar.source === 'mosaic') this.mosaicSites().forEach(x => w.push(['msite', D().siteFeed(x.id, s.radar.product)]));
+        else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product)]); } }
       if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
       if ((L('radarSites') || L('stormTracks')) && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
       [['fires', 'fires'], ['perimeters', 'perimeters'], ['tropical', 'tropical'], ['counties', 'counties'], ['lsr', 'lsr'], ['lightning', 'lightning'], ['obs', 'obs']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
@@ -109,7 +112,6 @@
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
-      if (NS.RadarSweep && !m.getLayer('lm-sweep')) { this._sweep = this._sweep || NS.RadarSweep.create('lm-sweep'); try { m.addLayer(this._sweep, before); } catch (e) { this._sweepErr = e.message; } }
       add({ id: 'lm-counties-line', type: 'line', source: 'lm-counties', layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.3, 8, 0.9] } });
       add({ id: 'lm-perim-fill', type: 'fill', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'fill-color': '#FF6A1F', 'fill-opacity': 0.35 } });
       add({ id: 'lm-perim-line', type: 'line', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'line-color': '#FFB15C', 'line-width': 2 } });
@@ -156,7 +158,7 @@
         'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 14 }, paint: { 'text-color': ['case', ['==', ['get', 'kind'], 'label'], ['get', 'color'], '#FFFFFF'], 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
       add({ id: 'lm-draft-line', type: 'line', source: 'lm-draft', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'color'], '#FFFFFF'], 'line-width': ['coalesce', ['get', 'width'], 3], 'line-dasharray': [1.5, 1] } }, true);
       add({ id: 'lm-draft-pt', type: 'circle', source: 'lm-draft', filter: Pt, paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF' } }, true);
-      this._radarKey = null; this._rcKey = null; this._dataKeys = {}; this._data = {}; this._alertKey = null;
+      this._radarKey = null; this._rcKey = null; this._slotKey = []; (this._sweeps || []).forEach(l => { if (!m.getLayer(l.id)) { try { m.addLayer(l, 'lm-counties-line'); } catch (e) {} } }); this._dataKeys = {}; this._data = {}; this._alertKey = null;
       if (this.state) this._applyAll();
     }
     _vis(ids, on) { ids.forEach(id => { if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }); }
@@ -233,50 +235,80 @@
     setDraft(fc) { const so = this.map && this.map.getSource('lm-draft'); if (so) so.setData(fc || EMPTY); }
 
     /* ---------- radar ---------- */
+    /* Mosaic: the operating WSR-88Ds whose coverage reaches the view, nearest the centre first (at most MOSAIC_MAX). */
+    mosaicSites() {
+      const st = D().feeds.stations.data; if (!st || !this.map) return [];
+      const b = this.map.getBounds(), c = this.map.getCenter(), w = b.getWest() - 2.5, e = b.getEast() + 2.5, so = b.getSouth() - 2, n = b.getNorth() + 2;
+      const key = [w, e, so, n].map(x => x.toFixed(1)).join() + '|' + D().feeds.stations.fetchedAt;
+      if (this._msKey === key) return this._ms;
+      const k = Math.cos(c.lat * Math.PI / 180);
+      this._ms = st.filter(x => x.type === 'wsr88d' && !x.down && x.lat >= so && x.lat <= n && x.lon >= w && x.lon <= e)
+        .sort((a, b2) => ((a.lon - c.lng) * k) ** 2 + (a.lat - c.lat) ** 2 - (((b2.lon - c.lng) * k) ** 2 + (b2.lat - c.lat) ** 2)).slice(0, MOSAIC_MAX);
+      this._msKey = key; this._msCapped = this._ms.length === MOSAIC_MAX;
+      return this._ms;
+    }
     radarFrames() {
       const s = this.state; if (!s || !s.layers.radar.on) return null;
-      if (s.radar.source === 'mosaic' && S().DIRECT_PRODUCTS.includes(s.radar.product)) {
-        const f = D().qpeFeed(s.radar.product); if (!f.data) return { error: f.error, loading: !f.error, feed: f };
-        return { kind: 'qpe', feed: f, frames: f.data.map(x => ({ id: x.id, time: x.time })), stale: Date.now() - f.data[f.data.length - 1].time > 150 * 60000 };
-      }
       if (s.radar.source === 'mosaic') {
-        const f = D().feeds.mrms; if (f.unconfigured) return { error: 'Radar mosaic not configured (config.json → mrmsFrames)', feed: f };
-        const m = f.data; if (!m) return { error: f.error, loading: !f.error, feed: f };
-        const p = m.products[s.radar.product]; if (!p || p.status !== 'ok' || !(p.frames || []).length) return { error: (p && p.error) || 'This radar product is unavailable right now', feed: f };
-        return { kind: 'mosaic', feed: f, frames: p.frames.map(x => ({ id: x.id, time: Date.parse(x.time) })), product: p, manifest: m, stale: Date.now() - Date.parse(p.latest || p.frames[p.frames.length - 1].time) > (m.staleAfterSeconds || 600) * 1000 };
+        const sites = this.mosaicSites(); if (!sites.length) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No operating radar covers this view' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
+        const feeds = sites.map(x => ({ site: x, f: D().siteFeed(x.id, s.radar.product) })), ready = feeds.filter(x => x.f.data && x.f.data.scans.length);
+        if (!ready.length) { const err = feeds.every(x => x.f.error) ? feeds[0].f.error : null; return { error: err, loading: !err, feed: feeds[0].f }; }
+        // Shared frame times: the newest scan of any radar, then back in steps; each radar shows its newest scan at or
+        // before the frame time (within tolerance), so a loop moves all radars together.
+        const hourly = s.radar.product === 'rain3h', step = (hourly ? 60 : 5) * 60000, tol = (hourly ? 75 : 11) * 60000, n = hourly ? 6 : 12;
+        const latest = Math.max(...ready.map(x => x.f.data.scans[x.f.data.scans.length - 1].time)), frames = [];
+        for (let i = n - 1; i >= 0; i--) frames.push({ id: 'T' + (latest - i * step), time: latest - i * step });
+        const pick = (x, T) => { const sc = x.f.data && x.f.data.scans; if (!sc) return null; let best = null; for (const q of sc) if (q.time <= T + 30000 && q.time >= T - tol) best = q; return best; };
+        return { kind: 'l3mosaic', feed: ready[0].f, frames, sites: feeds, pick, capped: this._msCapped, stale: Date.now() - latest > (hourly ? 90 : 20) * 60000 };
       }
       const site = this.siteId(); if (!site) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No radar station selected' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
       const f = D().siteFeed(site, s.radar.product); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
       return { kind: 'site', feed: f, site, station: f.data.site, frames: f.data.scans.map(x => ({ id: x.key, time: x.time })), stale: Date.now() - f.data.scans[f.data.scans.length - 1].time > (s.radar.product === 'rain3h' ? 90 : 20) * 60000 };
     }
     _tick() { if (this.state && this.state.layers.radar.on) this._radar(false); if (this.ov && Date.now() - (this._ovT || 0) > 1000) { this._ovT = Date.now(); this.ov.clock(); } }
+    /* A pool of GPU sweep layers ('lm-sweep-<i>'), just above the radar image and under every data layer; slot i + 1 draws over slot i. */
+    _slot(i) {
+      const m = this.map; this._sweeps = this._sweeps || [];
+      while (this._sweeps.length <= i) this._sweeps.push(NS.RadarSweep.create('lm-sweep-' + this._sweeps.length));
+      for (let k = 0; k <= i; k++) if (!m.getLayer(this._sweeps[k].id)) { try { m.addLayer(this._sweeps[k], m.getLayer('lm-counties-line') ? 'lm-counties-line' : undefined); } catch (e) { this._sweepErr = e.message; } }
+      return this._sweeps[i];
+    }
+    _clearSlots(from) { (this._sweeps || []).forEach((l, k) => { if (k >= from) { l.setSweep(null); if (this._slotKey) this._slotKey[k] = null; } }); }
     _radar(force) {
       const m = this.map, s = this.state; if (!m || !m.getLayer('lm-radar')) return;
+      this._vis(['lm-radar'], false);
       const R = this.rf = this.radarFrames();
-      if (!R || !R.frames) { this._vis(['lm-radar'], false); if (this._sweep) this._sweep.setSweep(null); this.frameShown = null; return; }
-      if (R.kind !== 'site' && this._sweep) this._sweep.setSweep(null);
+      if (!R || !R.frames) { this._clearSlots(0); this.frameShown = null; return; }
       const times = R.frames.map(f => new Date(f.time).toISOString()), idx = S().frameIndex(s.radar, times, this.now());
-      const want = R.frames[idx], key = R.kind + '|' + want.id + '|' + s.radar.product;
-      this.frameWanted = want;
-      if (R.kind !== 'mosaic' && s.radar.playing) this._prefetch(R);   // decode the loop's scans in the background
-      if (key === this._radarKey && !force) { m.setPaintProperty('lm-radar', 'raster-opacity', s.layers.radar.opacity); if (this._sweep) this._sweep.setOpacity(s.layers.radar.opacity); return; }
-      if (R.kind === 'mosaic') {
-        const res = !s.radar.playing && m.getZoom() > 5.5 ? 'hi' : 'lo', url = D().mrmsFrameUrl(R.manifest, s.radar.product, want.id, res);
-        this._radarKey = key; this._show(url, R.manifest.image.coordinates, D().mrmsRasterColor(R.product), want);
-        if (s.radar.playing) R.frames.slice(Math.max(0, R.frames.length - s.radar.frames)).forEach(f => { const im = new Image(); im.src = D().mrmsFrameUrl(R.manifest, s.radar.product, f.id, 'lo'); });   // warm the cache
-      } else {
-        const p = R.kind === 'qpe' ? NS.MRMS.image(want.id) : D().scanImage(want.id); this._radarKey = key;
-        p.then(img => { if (this._radarKey !== key || this.destroyed) return;
-          if (R.kind === 'site' && this._sweep && !img.url) {   // true polar gates on the GPU
-            this._vis(['lm-radar'], false); this._sweep.setOpacity(this.state.layers.radar.opacity); this._sweep.setSweep(img.sweep || null);
-            this.frameShown = want; this.scanMeta = img; this.radarError = null; if (this.ov) this.ov.radar(); return;
-          }
-          this._show(img.url || BLANK, img.coordinates, null, want, img); },
-          e => { if (this._radarKey === key) { this.radarError = e.message; this._radarKey = null; } });
+      const want = R.frames[idx]; this.frameWanted = want; this._slotKey = this._slotKey || [];
+      const op = s.layers.radar.opacity;
+      if (s.radar.playing) this._prefetch(R);
+      if (R.kind === 'site') {
+        const key = want.id; this._clearSlots(1);
+        if (this._slotKey[0] === key && !force) { this._slot(0).setOpacity(op); return; }
+        this._slotKey[0] = key;
+        D().scanImage(key).then(img => { if (this._slotKey[0] !== key || this.destroyed) return; const l = this._slot(0); l.setOpacity(this.state.layers.radar.opacity); l.setSweep(img.sweep || null);
+          this.frameShown = want; this.scanMeta = img; this.radarError = null; if (this.ov) this.ov.radar(); },
+          e => { if (this._slotKey[0] === key) { this.radarError = e.message; this._slotKey[0] = null; } });
+        return;
       }
+      // Mosaic: farthest radar in slot 0, nearest in the top slot.
+      const order = R.sites.slice().reverse(); this._clearSlots(order.length); let shown = 0;
+      order.forEach((x, k) => {
+        const sc = R.pick(x, want.time), key = sc ? sc.key : null;
+        if (this._slotKey[k] === key && !force) { if (key) { this._slot(k).setOpacity(op); shown++; } return; }
+        this._slotKey[k] = key; if (!key) { if (this._sweeps && this._sweeps[k]) this._sweeps[k].setSweep(null); return; }
+        D().scanImage(key).then(img => { if (this._slotKey[k] !== key || this.destroyed) return; const l = this._slot(k); l.setOpacity(this.state.layers.radar.opacity); l.setSweep(img.sweep || null); if (this.ov) this.ov.radar(); }, () => {});
+      });
+      this.frameShown = want; this.scanMeta = null; this.radarError = null;
     }
-    _prefetch(R) { const k = R.frames.map(f => f.id).join(); if (this._pref === k) return; this._pref = k;
-      (async () => { for (const f of R.frames.slice(Math.max(0, R.frames.length - this.state.radar.frames))) { if (this._pref !== k || this.destroyed) return; try { await (R.kind === 'qpe' ? NS.MRMS.image(f.id) : D().scanImage(f.id)); } catch (e) {} await new Promise(r => setTimeout(r, 30)); } })(); }
+    /* Playing: decode the loop's scans in the background (mosaic loops are limited to the radars' scans in the loop). */
+    _prefetch(R) {
+      const keys = []; const loop = R.frames.slice(Math.max(0, R.frames.length - this.state.radar.frames));
+      if (R.kind === 'site') loop.forEach(f => keys.push(f.id)); else loop.forEach(f => R.sites.forEach(x => { const sc = R.pick(x, f.time); if (sc) keys.push(sc.key); }));
+      const k = keys.join(); if (this._pref === k) return; this._pref = k;
+      (async () => { for (const key of keys) { if (this._pref !== k || this.destroyed) return; try { await D().scanImage(key); } catch (e) {} await new Promise(r => setTimeout(r, 20)); } })();
+    }
     _show(url, coords, rasterColor, frame, img) {
       const m = this.map, src = m.getSource('lm-radar'); if (!src) return;
       try { src.updateImage({ url, coordinates: coords }); } catch (e) { return; }
@@ -346,7 +378,7 @@
     radar() {
       const r = this.r, s = r.state, R = r.rf, f = r.frameShown;
       const on = s && s.layers.radar.on;
-      this.put('title', this.pos('title'), this.on('title') && on ? '<span class="lm-live">' + (s.radar.source === 'mosaic' ? 'NATIONAL RADAR' : 'SINGLE-SITE RADAR') + '</span>' + esc(S().radarTitle(Object.assign({}, s, { radar: Object.assign({}, s.radar, { site: R && R.site || s.radar.site }) }))) : null, 'lm-title');
+      this.put('title', this.pos('title'), this.on('title') && on ? '<span class="lm-live">' + (s.radar.source === 'mosaic' ? 'RADAR MOSAIC' + (R && R.sites ? ' · ' + R.sites.length + ' RADARS' : '') : 'SINGLE-SITE RADAR') + '</span>' + esc(S().radarTitle(Object.assign({}, s, { radar: Object.assign({}, s.radar, { site: R && R.site || s.radar.site }) }))) : null, 'lm-title');
       let line = null, warn = false;
       if (on && R) {
         if (!R.frames) { line = R.loading ? 'RADAR LOADING…' : 'RADAR UNAVAILABLE' + (R.error ? ' — ' + R.error : ''); warn = !R.loading; }
@@ -359,7 +391,7 @@
       }
       this.put('frameTime', this.pos('frameTime'), this.on('frameTime') && line ? esc(line) : null, 'lm-chip' + (warn ? ' lm-warn' : ''));
       const latest = on && R && R.frames && R.frames[R.frames.length - 1];
-      this.put('latestScan', this.pos('latestScan'), this.on('latestScan') && latest ? (R.stale ? 'RADAR DELAYED · LATEST ' + (R.kind === 'qpe' ? 'HOUR ENDING ' : 'SCAN ') + fmtT(latest.time) + ' (' + ago(latest.time) + ' ago)' : (R.kind === 'qpe' ? 'ACCUMULATION ENDING ' : 'LATEST SCAN ') + fmtT(latest.time)) : null, 'lm-chip' + (R && R.stale ? ' lm-warn' : ''));
+      this.put('latestScan', this.pos('latestScan'), this.on('latestScan') && latest ? (R.stale ? 'RADAR DELAYED · LATEST ' + (s.radar.product === 'rain3h' ? 'HOUR ENDING ' : 'SCAN ') + fmtT(latest.time) + ' (' + ago(latest.time) + ' ago)' : (s.radar.product === 'rain3h' ? 'ACCUMULATION ENDING ' : 'LATEST SCAN ') + fmtT(latest.time)) : null, 'lm-chip' + (R && R.stale ? ' lm-warn' : ''));
       const st = R && R.station;
       this.put('station', this.pos('station'), this.on('station') && on && s.radar.source === 'site' && R && R.site ? esc(R.site + (st ? ' · ' + st.name : '') + (r.scanMeta ? ' · ' + r.scanMeta.elevation.toFixed(1) + '° · VCP ' + r.scanMeta.vcp : '') + (st && st.down ? ' · NWS REPORTS RADAR DOWN' : '') + (r.scanMeta && r.scanMeta.noPrecip ? ' · NO PRECIPITATION DETECTED' : '')) : null, 'lm-chip');
       this.legend();
@@ -368,8 +400,7 @@
       const r = this.r, s = r.state, R = r.rf; let html = null;
       if (this.on('legend') && s.layers.radar.on && R && R.frames) {
         let stops, unit, label;
-        if (R.kind === 'mosaic' || R.kind === 'qpe') { const L = NS.MRMS.legend(s.radar.product, R.product); if (L) { unit = L.unit; label = L.label; stops = L.stops; } }
-        else { const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops; }
+        { const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops; }
         if (stops && stops.length > 1) {
           const n = stops.length, grad = stops.map((x, i) => x[1] + ' ' + (i / (n - 1) * 100).toFixed(1) + '%').join(',');
           const ticks = stops.filter((x, i) => i % Math.ceil(n / 7) === 0 || i === n - 1).map(x => '<span style="left:' + (stops.indexOf(x) / (n - 1) * 100).toFixed(1) + '%">' + esc(String(Math.round(x[0] * 100) / 100)) + '</span>').join('');
@@ -399,13 +430,13 @@
       this.put('selected', this.pos('selected'), sel, 'lm-selected');
       // data freshness (only problems are shown on air)
       const probs = [];
-      r.wanted().forEach(([k, f]) => { const st = f.status(); if (st === 'stale') probs.push(f.label.toUpperCase() + ' DELAYED' + (f.dataTime ? ' · ' + ago(f.dataTime) + ' old' : '')); if (st === 'error') probs.push(f.label.toUpperCase() + ' UNAVAILABLE'); if (st === 'off' && k !== 'mrms') probs.push(f.label.toUpperCase() + ' NOT CONFIGURED'); });
+      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; const st = f.status(); if (st === 'stale') probs.push(f.label.toUpperCase() + ' DELAYED' + (f.dataTime ? ' · ' + ago(f.dataTime) + ' old' : '')); if (st === 'error') probs.push(f.label.toUpperCase() + ' UNAVAILABLE'); if (st === 'off' && k !== 'mrms') probs.push(f.label.toUpperCase() + ' NOT CONFIGURED'); });
       (r.alertNotes || []).forEach(n => probs.push(n.toUpperCase()));
       this.put('freshness', this.pos('freshness'), this.on('freshness') && probs.length ? probs.slice(0, 4).map(esc).join('<br>') : null, 'lm-chip lm-warn');
       // attribution: basemap + every data source shown
       const src = new Set([s.style === 'transparent' ? null : D().ATTRIBUTION_BASE]);
       if (s.layers.stormTracks.on) src.add('Storm tracks: NWS NEXRAD (NST)');
-      r.wanted().forEach(([k, f]) => { if (k === 'site') src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
+      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
       this.put('attribution', this.pos('attribution'), this.on('attribution') ? esc([...src].filter(Boolean).join(' · ')) : null, 'lm-attr');
       // standby card
       this.standby.hidden = !s.fallback; if (s.fallback) this.standby.innerHTML = '<b>' + esc((b.orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(s.fallback.reason || 'STANDING BY') + '</span>';

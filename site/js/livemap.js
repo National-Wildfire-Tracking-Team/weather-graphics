@@ -158,7 +158,7 @@
       put(left, 
         h('h3', {}, 'Basemap'), h('select', { id: 'lmsStyle', disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.style = e.target.value; return s2; }) }, S().STYLES.filter(([k]) => k !== 'broadcast' || NS.config.style).map(([k, l]) => opt(k, l, s.style))),
         h('h3', {}, 'Radar'),
-        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' National mosaic (MRMS)')),
+        h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' Mosaic: all radars in view (NEXRAD Level 3)')),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } s2.layers.radarSites.on = true; return s2; }) }), ' Single NEXRAD station')),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsProduct', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.product = e.target.value; s2.radar.frameTime = null; return s2; }) }, prods.map(p => opt(p[0], p[1], r.product)))),
         r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', title: 'Or turn on Radar sites and click a station on the map', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
@@ -275,11 +275,11 @@
         h('button', { class: 'btn sm', onclick: async () => { await loadAudit(); drawRest(); } }, 'Refresh activity'));
     }
     function feedsBox() {
-      const rows = [['Radar mosaic (MRMS)', D().feeds.mrms], ['NEXRAD stations', D().feeds.stations], ['NWS alerts', D().feeds.alerts], ['Wildfire incidents', D().feeds.fires], ['Wildfire perimeters', D().feeds.perimeters], ['Storm reports', D().feeds.lsr], ['Lightning', D().feeds.lightning], ['Observations', D().feeds.obs], ['Tropical', D().feeds.tropical]];
+      const rows = [['NEXRAD stations', D().feeds.stations], ['NWS alerts', D().feeds.alerts], ['Wildfire incidents', D().feeds.fires], ['Wildfire perimeters', D().feeds.perimeters], ['Storm reports', D().feeds.lsr], ['Lightning', D().feeds.lightning], ['Observations', D().feeds.obs], ['Tropical', D().feeds.tropical]];
       const R = pv.rf;
       return h('details', { id: 'lmsFeeds' }, h('summary', {}, 'Data sources and freshness'),
         h('table', { class: 'lms-feeds' }, h('tbody', {}, rows.map(([n, f]) => { const st = f.status(); return h('tr', {}, h('td', {}, n), h('td', {}, h('span', { class: 'tag ' + ({ ok: 'ok', stale: 'warn', error: 'err', off: '' }[st] || '') }, st === 'loading' && !f.subs.size ? 'not in use' : st)), h('td', { class: 'hint' }, f.dataTime ? ago(f.dataTime) : ''), h('td', { class: 'hint' }, f.error || f.note || '')); }))),
-        R && R.frames ? h('p', { class: 'hint' }, 'Radar: ' + R.frames.length + ' frames, newest ' + fmtT(R.frames[R.frames.length - 1].time) + (pv.frameShown ? ' · showing ' + fmtT(pv.frameShown.time) : '')) : R && R.error ? h('p', { class: 'tag err' }, 'Radar: ' + R.error) : null,
+        R && R.frames ? h('p', { class: 'hint' }, 'Radar: ' + (R.sites ? R.sites.length + ' Level 3 radars' + (R.capped ? ' (nearest 30 to the centre)' : '') + ' · ' : '') + R.frames.length + ' frames, newest ' + fmtT(R.frames[R.frames.length - 1].time) + (pv.frameShown ? ' · showing ' + fmtT(pv.frameShown.time) : '')) : R && R.error ? h('p', { class: 'tag err' }, 'Radar: ' + R.error) : null,
         h('p', { class: 'hint' }, 'Failing sources are labelled on air (if the freshness overlay is on) and never replaced with sample data. The last good data stays up, marked delayed.'));
     }
 

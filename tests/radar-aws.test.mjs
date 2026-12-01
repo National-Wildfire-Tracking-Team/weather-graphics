@@ -15,7 +15,7 @@ for (const id of ['qpe3h', 'qpe24h', 'qpe72h']) {
 const sn = await ev(async () => { const s = await NS.MRMS.snapshot('qpe1h'); return { pieces: s.tiles.length, ok: s.tiles.every(t => /^data:image\/png/.test(t.image) && t.coordinates.length === 4), ageMin: Math.round((Date.now() - s.meta.valid) / 60000) }; }).catch(e => ({ error: e.message }));
 check('editor snapshot of a 2-minute MRMS product (data-URL pieces, ≤ 15 min old)', !sn.error && sn.ok && sn.ageMin <= 15, sn);
 check('editor radar layers are all AWS MRMS (no IEM)', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)' ? false : /^radar-/.test(p.id)).every(p => p.mode === 'image' && p.mrms && !/iastate/.test(JSON.stringify(p.tiles || '')))));
-check('Live Map offers reflectivity, rate, 1-h, 3-h and total rainfall', await ev(() => ['reflectivity', 'precipRate', 'qpe1h', 'qpe3h', 'qpe24h', 'qpe72h'].every(k => NS.LiveMap.State.MOSAIC_PRODUCTS.some(p => p[0] === k))));
+check('Live Map mosaic (NEXRAD Level 3) offers reflectivity, rate, 1-h, 3-h and storm total rainfall', await ev(() => ['reflectivity', 'rate', 'rain1h', 'rain3h', 'rainTotal'].every(k => NS.LiveMap.State.MOSAIC_PRODUCTS.some(p => p[0] === k))));
 check('single-station radar offers 1-h, 3-h and storm total rainfall', await ev(() => ['rain1h', 'rain3h', 'rainTotal'].every(k => NS.LiveMap.State.SITE_PRODUCTS.some(p => p[0] === k)) && NS.Nexrad.SITE_PRODUCTS.wsr88d.rain1h.code === 'DAA'));
 
 // Station rainfall: decode DAA / DU3 / DTA for a few stations (a dry station returns a valid "no precipitation" scan).

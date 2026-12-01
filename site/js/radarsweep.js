@@ -229,6 +229,9 @@ function createRadarSweepLayer(id) {
       return r;
     },
 
+    /** True while a sweep is set. */
+    hasSweep() { return !!sweep; },
+
     /** Swap the sweep shown (null hides it). */
     setSweep(next) {
       if (next === sweep) return;
