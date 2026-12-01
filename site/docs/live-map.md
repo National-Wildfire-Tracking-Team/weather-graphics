@@ -33,9 +33,15 @@ One person **controls** the session at a time; only the controller can take the 
 
 ## Radar
 
-- **National mosaic (MRMS):** composite reflectivity, precipitation rate, 1-hour rainfall, hail size, rotation and echo tops from NOAA MRMS, built every 2 minutes by Project Sentinel's MRMS builder (`mrmsFrames` in `config.json`).
-- **Single NEXRAD station:** base reflectivity (super-res), base velocity, correlation coefficient and differential reflectivity from NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS), decoded in the browser with the decoder ported from Sentinel. TDWR stations have reflectivity and velocity only. Pick a station from the list, tick **Auto** to use the nearest operating station to the map centre, or turn on **Radar sites** and **click a station on the map** (Studio preview or the Deck's preview). Sites are green (WSR-88D), teal (TDWR) or grey (reported down by NWS); the selected one is ringed and labelled. Choosing *Single NEXRAD station* switches the sites on. A clicked TDWR falls back to reflectivity if CC or ZDR was selected. The Deck's Radar page has a **Sites** button.
-- **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
+All radar comes from **NOAA data on AWS** (no third-party tile service).
+
+- **National mosaic (NOAA MRMS):**
+  - **Reflectivity**, **precipitation rate** and **1-hour rainfall** update every 2 minutes, as small frames built from the MRMS files on AWS (`mrmsFrames` in `config.json`).
+  - **3-hour rainfall**, **total rainfall (24 hours)** and **storm total rainfall (72 hours)** update hourly and are read straight from NOAA's MRMS bucket on AWS (`noaa-mrms-pds`) and decoded in the browser (about 1–2 s per hour of data).
+  - Radar-only estimates, not gauge-corrected. Rainfall is shown in inches.
+- **Single NEXRAD station** (NOAA NEXRAD Level 3 on AWS, Unidata bucket; decoder ported from Sentinel): base reflectivity, **1-hour rainfall** (DAA), **3-hour rainfall** (DU3, hourly), **storm total rainfall** (DTA), base velocity, correlation coefficient and differential reflectivity. TDWR stations have reflectivity and velocity only. A station with no rain sends "no precipitation detected"; the map is then clear and the station label says so. Precipitation *rate* per station uses a format the decoder doesn't read yet, so use the national precipitation rate.
+- **Choosing a station:** pick it from the list, tick **Auto** for the nearest operating station to the map centre, or turn on **Radar sites** and **click a station on the map** (Studio preview or the Deck's preview). Sites are green (WSR-88D), teal (TDWR) or grey (reported down by NWS); the selected one is ringed and labelled. A clicked TDWR falls back to reflectivity for products it doesn't have.
+- **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. Rainfall accumulations loop by hour. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
 
 ## Layers and data sources
 

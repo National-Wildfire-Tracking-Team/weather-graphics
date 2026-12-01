@@ -47,9 +47,11 @@
   LM.ALERT_LAYERS = LM.LAYERS.filter(l => l.group === 'NWS alerts');
 
   /* ---------- radar ----------
-     mosaic: NOAA MRMS national mosaic (Sentinel's MRMS frames on its CDN). site: one NEXRAD (WSR-88D / TDWR) Level 3 product. */
-  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Composite reflectivity'], ['precipRate', 'Precipitation rate'], ['qpe1h', '1-hour rainfall'], ['hail', 'Hail size (MESH)'], ['rotation', 'Low-level rotation'], ['echoTops', 'Echo tops']];
-  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
+     mosaic: NOAA MRMS national mosaic from AWS (2-minute frames built from noaa-mrms-pds; hourly accumulations decoded from it directly). site: one NEXRAD (WSR-88D / TDWR) Level 3 product. */
+  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['precipRate', 'Precipitation rate'], ['qpe1h', '1-hour rainfall'], ['qpe3h', '3-hour rainfall'], ['qpe24h', 'Total rainfall (24 h)'], ['qpe72h', 'Storm total rainfall (72 h)']];
+  LM.DIRECT_PRODUCTS = ['qpe3h', 'qpe24h', 'qpe72h'];   // read straight from NOAA's AWS bucket (js/mrms.js); the others are AWS-built frames
+  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
+  LM.SITE_RAIN = ['rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DAA / DU3 / DTA (WSR-88D only)
   LM.SATELLITE_PRODUCTS = [['ir', 'Clean infrared (Band 13)'], ['vis', 'Visible (Band 2)'], ['wv', 'Water vapor (Band 9)'], ['geocolor', 'GeoColor (10-min mosaic)']];
   LM.SPEEDS = [1200, 900, 700, 500, 350, 250, 150];   // frame interval (ms), slow → fast
   LM.LOOP_LENGTHS = [6, 10, 15, 20, 30];

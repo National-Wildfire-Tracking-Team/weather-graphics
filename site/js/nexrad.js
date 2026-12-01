@@ -270,9 +270,9 @@ function bunzip2(input) {
 
 
 /** Range-gate size (km) per supported product code */
-const GATE_KM = { 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15 };
+const GATE_KM = { 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15, 170: 0.25, 172: 0.25, 173: 0.25 };   // Graphics Studio: + digital rainfall DAA (170), DTA (172), DU3 (173)
 /** Dual-pol products: threshold halfwords 31–34 hold float scale and offset. */
-const SCALE_OFFSET = new Set([159, 161]);
+const SCALE_OFFSET = new Set([159, 161, 170, 172, 173]);
 
 // Offsets from the start of the message header (ICD Figure 3-6)
 const MSG_HEADER_BYTES = 18;
@@ -360,6 +360,13 @@ function parseLevel3(input) {
   // Symbology header: divider, block id, length(4), layers, layer divider, layer length(4)
   if (sv.getInt16(0) !== -1 || sv.getInt16(2) !== 1) throw new Error('Level 3: bad symbology block');
   let p = 16;
+  // Graphics Studio: rainfall products put text / other packets before the radial packet; skip them (length in bytes at +2).
+  // A rainfall product with nothing to show is only a text packet ("No precipitation detected …"): a valid, empty scan.
+  while (p + 4 <= sv.byteLength && sv.getUint16(p) !== 16 && sv.getUint16(p) !== 28 && sv.getInt16(p) !== -1) p += 4 + sv.getUint16(p + 2);
+  if (p + 14 > sv.byteLength || sv.getInt16(p) === -1) {
+    if (header.productCode >= 170 && header.productCode <= 173) return { ...header, firstGate: 0, gates: 0, radials: [], noPrecip: true };
+    throw new Error('Level 3: no radial data');
+  }
   const packetCode = sv.getUint16(p);
   if (packetCode !== 16) throw new Error(`Level 3: unsupported packet code ${packetCode}`);
   const firstGate = sv.getInt16(p + 2);
@@ -479,7 +486,13 @@ const ZDR_SCALE = [
 ];
 
 /** Product code → how its values are coloured. */
+/** Graphics Studio: rainfall bins in hundredths of an inch (DAA / DU3 / DTA), same colours as the MRMS rainfall scale (js/mrms.js). */
+const RAIN_SCALE = [[1, '#9be59c'], [10, '#3cb94a'], [25, '#16772a'], [50, '#f3f03b'], [75, '#f2c02d'], [100, '#f28c28'], [150, '#e63d27'],
+  [200, '#b0102b'], [300, '#e23fe0'], [400, '#9a3fe6'], [600, '#5b4ae6'], [800, '#c9c8ff'], [1000, '#ffffff']];
 const PRODUCT_COLORS = {
+  170: { scale: RAIN_SCALE, stepped: true },
+  172: { scale: RAIN_SCALE, stepped: true },
+  173: { scale: RAIN_SCALE, stepped: true },
   153: { scale: REFLECTIVITY_SCALE, stepped: true },
   180: { scale: REFLECTIVITY_SCALE, stepped: true },
   154: { scale: VELOCITY_SCALE, rangeFolded: RANGE_FOLDED },
@@ -595,7 +608,7 @@ const NWS_RADAR_STATIONS = 'https://api.weather.gov/radar/stations?stationType=W
 const LEVEL2_SILENT_MS = 30 * 60 * 1000;
 /** Level 3 product per radar type and kind (Sentinel's SITE_PRODUCTS). TDWRs aren't dual-polarization: no CC or ZDR. */
 const SITE_PRODUCTS = {
-  wsr88d: { reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
+  wsr88d: { rain1h: { code: 'DAA', label: 'One-Hour Accumulation' }, rain3h: { code: 'DU3', label: 'Three-Hour Accumulation' }, rainTotal: { code: 'DTA', label: 'Storm Total Accumulation' }, reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
   tdwr: { reflectivity: { code: 'TZ0', label: 'TDWR Reflectivity' }, velocity: { code: 'TV0', label: 'TDWR Velocity' } }
 };
 const siteProduct = (site, kind) => (SITE_PRODUCTS[site && site.type] || {})[kind || 'reflectivity'] || null;
@@ -678,9 +691,13 @@ function rasterize(sweep) {
   return new Promise((res, rej) => cv.toBlob(bl => bl ? res(URL.createObjectURL(bl)) : rej(new Error('Could not encode the radar image')), 'image/png'));
 }
 /** Download, decode and rasterize one scan. → { url, coordinates, time, elevation, vcp, productCode } */
+const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 async function loadScan(key) {
   const buf = await (await getWithTimeout(`${BUCKET}/${encodeURI(key)}`, 30000)).arrayBuffer();
   const { scan, sweep } = decodeSweep(buf);
+  if (scan.noPrecip) {   // "No precipitation detected": nothing to draw, but a valid, current product
+    const d = 0.01; return { url: BLANK_PNG, coordinates: [[scan.lon - d, scan.lat + d], [scan.lon + d, scan.lat + d], [scan.lon + d, scan.lat - d], [scan.lon - d, scan.lat - d]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon }, noPrecip: true };
+  }
   const b = sweep.bounds, url = await rasterize(sweep);
   return { url, coordinates: [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon } };
 }
@@ -689,7 +706,10 @@ const LEGENDS = {
   reflectivity: { unit: 'dBZ', stops: REFLECTIVITY_SCALE, stepped: true },
   velocity: { unit: 'kt', stops: VELOCITY_SCALE.map(([v, c]) => [Math.round(v * 1.94384), c]) },   // m/s → kt for the legend labels only
   cc: { unit: 'CC', stops: CC_SCALE },
-  zdr: { unit: 'dB', stops: ZDR_SCALE }
+  zdr: { unit: 'dB', stops: ZDR_SCALE },
+  rain1h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
+  rain3h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
+  rainTotal: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true }
 };
 
 window.NS = window.NS || {};

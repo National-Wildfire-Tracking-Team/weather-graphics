@@ -357,7 +357,7 @@
     ['wx-cold', 'Cold alert', 'weather', 'COLD ALERT', 'Dangerously cold conditions', 'Midwest', 'temp', [], 'Outline the alert area with a polygon.', '#4C9BFF'],
     ['wx-regional', 'Regional forecast', 'weather', 'REGIONAL FORECAST', 'Today', 'Southeast', null, [], 'Add city markers with temperatures.'],
     ['wx-national', 'National forecast', 'weather', 'NATIONAL FORECAST', 'Today', 'Lower 48', null, [], 'Add city markers with temperatures.'],
-    ['wx-radar', 'Radar presentation', 'weather', 'RADAR', 'Current conditions', 'Southeast', null, ['radar-nexrad'], 'Live NEXRAD tiles via IEM; current at export time.'],
+    ['wx-radar', 'Radar presentation', 'weather', 'RADAR', 'Current conditions', 'Southeast', null, ['radar-nexrad'], 'NOAA MRMS reflectivity from AWS, snapshot at creation (Refresh to update).'],
     ['wx-satellite', 'Satellite presentation', 'weather', 'SATELLITE', 'Satellite imagery basemap', 'Lower 48', null, [], 'Satellite basemap imagery (not a live weather-satellite feed).', null, 'satellite-labels'],
     ['sv-outlook', 'Severe weather outlook', 'severe', 'SEVERE WEATHER OUTLOOK', 'Risk areas', 'Plains', null, [], 'Draw each risk area as a polygon from your outlook source.'],
     ['sv-tornado', 'Tornado warning', 'severe', 'TORNADO WARNING', 'Active tornado warnings', 'Southeast', null, ['nws-tornado'], 'NWS tornado warning polygons, frozen when fetched.', '#F2453D'],

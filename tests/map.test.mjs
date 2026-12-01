@@ -81,13 +81,14 @@ check('SPC severe products: Categorical, Tornado, Wind, Hail, Probabilistic', pr
 check('Tornado product holds Day 1 and Day 2 layers', await ev(() => [...document.querySelectorAll('details.lprod[data-product="Tornado"] input[id^="lyr-"]')].map(i => i.id).join(',') === 'lyr-spc-d1-tornado-lik,lyr-spc-d1-tornado-int,lyr-spc-d2-tornado-lik,lyr-spc-d2-tornado-int'));
 await ev(() => document.querySelectorAll('details.lgrp, details.lprod').forEach(d => { d.open = true; }));
 // layers
-await page.check('#lyr-radar-nexrad'); await page.waitForTimeout(3000);
-check('radar raster layer added', await ev(() => !!NS.MapStudio.current.map.getLayer('ns-ov-radar-nexrad-raster')));
+await page.check('#lyr-radar-nexrad');
+const radarOn = () => (NS.MapStudio.current.map.getStyle().layers || []).some(l => l.id.startsWith('ns-ov-radar-nexrad-img'));
+check('radar layer added from AWS MRMS (image patches, not IEM tiles)', await page.waitForFunction(radarOn, null, { timeout: 45000 }).then(() => true, () => false) && await ev(() => !NS.MapStudio.current.map.getSource('ns-ov-radar-nexrad') || !/iastate/.test(JSON.stringify(NS.MapStudio.current.map.getStyle().sources))));
 await page.check('#lyr-nws-tornado'); await page.waitForTimeout(6000);
 const tw = await ev(() => ({ st: NS.statusFor(NS.MapStudio.current.state, NS.Providers.find(p => p.id === 'nws-tornado')), snap: !!NS.MapStudio.current.state.layerData['nws-tornado'] }));
 console.log('   tornado layer status:', tw.st.state, tw.st.text); check('NWS layer reports real status (ok/empty), not fabricated', ['ok', 'empty'].includes(tw.st.state) && tw.snap, tw);
 await page.uncheck('#lyr-radar-nexrad'); await page.waitForTimeout(500);
-check('toggle layer off removes it', await ev(() => !NS.MapStudio.current.map.getLayer('ns-ov-radar-nexrad-raster')));
+check('toggle layer off removes it', await ev(() => !(NS.MapStudio.current.map.getStyle().layers || []).some(l => l.id.startsWith('ns-ov-radar-nexrad'))));
 check('unconfigured layers are disabled', await page.locator('#lyr-wind-data').isDisabled());
 // save/restore config
 await page.click('#msSaveCfg'); await page.fill('dialog input', 'Test View'); await page.click('dialog .btn.primary'); await page.waitForTimeout(800);
