@@ -270,7 +270,7 @@ function bunzip2(input) {
 
 
 /** Range-gate size (km) per supported product code */
-const GATE_KM = { 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15, 170: 0.25, 172: 0.25, 173: 0.25, 176: 0.25 };   // + DPR precipitation rate (176, generic radial)   // Graphics Studio: + digital rainfall DAA (170), DTA (172), DU3 (173)
+const GATE_KM = { 56: 1, 134: 1, 135: 1, 165: 0.25, 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15, 170: 0.25, 172: 0.25, 173: 0.25, 176: 0.25 };   // + DPR precipitation rate (176, generic radial)   // Graphics Studio: + digital rainfall DAA (170), DTA (172), DU3 (173)
 /** Dual-pol products: threshold halfwords 31–34 hold float scale and offset. */
 const SCALE_OFFSET = new Set([159, 161, 170, 172, 173]);
 
@@ -334,7 +334,12 @@ function parseLevel3(input) {
     time: nexradTime(view.getInt16(OFF.volDate), view.getInt32(OFF.volTime)),
     gateKm,
   };
-  if (SCALE_OFFSET.has(productCode)) {
+  if (productCode === 56) { header.levelValues = rleLevels(view); header.rleSpecial = {}; for (let i = 0; i < 16; i++) { const hw = view.getUint16(OFF.thresholdMin + i * 2); if (hw & 0x8000) header.rleSpecial[i] = (hw & 0xff) === 3 ? 1 : 0; } }   // SRV: 16 data levels, thresholds in knots
+  else if (productCode === 134) header.levelValues = vilLevels(view);
+  else if (productCode === 135) { header.valueMin = 0; header.valueInc = 1; header.mask = view.getInt16(OFF.thresholdMin) || 0x7f; }   // EET: kft, top bit = "topped" flag
+  else if (productCode === 165) header.categorical = true;
+  if (header.levelValues || header.categorical || productCode === 135) { /* scaling set above */ }
+  else if (SCALE_OFFSET.has(productCode)) {
     const scale = view.getFloat32(OFF.thresholdMin);
     const offset = view.getFloat32(OFF.thresholdMin + 4);
     header.valueMin = (2 - offset) / scale;
@@ -362,13 +367,14 @@ function parseLevel3(input) {
   let p = 16;
   // Graphics Studio: rainfall products put text / other packets before the radial packet; skip them (length in bytes at +2).
   // A rainfall product with nothing to show is only a text packet ("No precipitation detected …"): a valid, empty scan.
-  while (p + 4 <= sv.byteLength && sv.getUint16(p) !== 16 && sv.getUint16(p) !== 28 && sv.getInt16(p) !== -1) p += 4 + sv.getUint16(p + 2);
+  while (p + 4 <= sv.byteLength && sv.getUint16(p) !== 16 && sv.getUint16(p) !== 28 && sv.getUint16(p) !== 0xAF1F && sv.getInt16(p) !== -1) p += 4 + sv.getUint16(p + 2);
   if (p + 14 > sv.byteLength || sv.getInt16(p) === -1) {
     if (header.productCode >= 170 && header.productCode <= 173) return { ...header, firstGate: 0, gates: 0, radials: [], noPrecip: true };
     throw new Error('Level 3: no radial data');
   }
   const packetCode = sv.getUint16(p);
   if (packetCode === 28 && header.productCode === 176) return parseGenericRadial(sv, p, header);
+  if (packetCode === 0xAF1F) return parseRleRadial(sv, p, header);
   if (packetCode !== 16) throw new Error(`Level 3: unsupported packet code ${packetCode}`);
   const firstGate = sv.getInt16(p + 2);
   const gates = sv.getInt16(p + 4);
@@ -381,7 +387,8 @@ function parseLevel3(input) {
     const start = sv.getInt16(p + 2) / 10;
     const width = sv.getInt16(p + 4) / 10;
     p += 6;
-    radials[r] = { start, width, data: sym.subarray(p, p + Math.min(len, gates)) };
+    const raw = sym.subarray(p, p + Math.min(len, gates));
+    radials[r] = { start, width, data: header.mask ? raw.map(b => b & header.mask) : raw };
     p += len + (len % 2); // radials are padded to a halfword
   }
 
@@ -418,8 +425,52 @@ function parseGenericRadial(sv, p, header) {
   return { ...header, gateKm: binKm || 0.25, firstGate: Math.round((firstKm - binKm / 2) / (binKm || 0.25)), gates, radials, valueMin: 0, valueInc: RATE_STEP };
 }
 
+/* Graphics Studio: older 16-level products (N0S storm-relative velocity) use the run-length radial packet (0xAF1F):
+   per radial a halfword count, start angle and width (tenths of a degree), then bytes of (run << 4 | colour level).
+   Levels map through the 16 threshold halfwords: 0x8000 flag = special (2 no data, 3 range folded), else the low byte is
+   the value with 0x0100 = negative (knots for SRV). Converted to the 8-bit radial form: level 0 no data, 1 range folded,
+   2 + i the i-th threshold (value in m/s in levelValues). Layout checked against live KTLX N0S files. */
+function rleLevels(view) {
+  const vals = new Float64Array(256).fill(NaN);
+  for (let i = 0; i < 16; i++) {
+    const hw = view.getUint16(OFF.thresholdMin + i * 2);
+    if (hw & 0x8000) continue;
+    const kt = (hw & 0xff) * (hw & 0x0100 ? -1 : 1);
+    vals[2 + i] = kt / 1.94384;
+  }
+  return vals;
+}
+function parseRleRadial(sv, p, header) {
+  const firstGate = sv.getInt16(p + 2), gates = sv.getInt16(p + 4), nRadials = sv.getInt16(p + 12);
+  // special levels: which colour index is "no data" / "range folded"
+  const special = header.rleSpecial || {};
+  let o = p + 14; const radials = new Array(nRadials);
+  for (let r = 0; r < nRadials; r++) {
+    const nHalf = sv.getInt16(o), start = sv.getInt16(o + 2) / 10, width = sv.getInt16(o + 4) / 10; o += 6;
+    const data = new Uint8Array(gates); let g = 0;
+    for (let k = 0; k < nHalf * 2 && g < gates; k++) {
+      const b = sv.getUint8(o + k), run = b >> 4, c = b & 15;
+      const lvl = special[c] != null ? special[c] : Number.isFinite(header.levelValues[2 + c]) ? 2 + c : 0;
+      for (let q = 0; q < run && g < gates; q++) data[g++] = lvl;
+    }
+    o += nHalf * 2; radials[r] = { start, width, data };
+  }
+  return { ...header, firstGate, gates, radials };
+}
+/* DVL (134) digital VIL: linear below a log start level, logarithmic above; scale / offset as NEXRAD 16-bit floats in the
+   threshold halfwords (linear scale, linear offset, log start, log scale, log offset). kg/m². */
+function f16(hw) { const sgn = hw & 0x8000 ? -1 : 1, e = (hw >> 10) & 31, f = hw & 1023; return e === 0 ? sgn * 2 * (f / 1024) : sgn * Math.pow(2, e - 16) * (1 + f / 1024); }
+function vilLevels(view) {
+  const T = i => view.getUint16(OFF.thresholdMin + i * 2);
+  const linS = f16(T(0)), linO = f16(T(1)), logStart = T(2), logS = f16(T(3)), logO = f16(T(4));
+  const vals = new Float64Array(256).fill(NaN);
+  for (let l = 2; l < 255; l++) vals[l] = l < logStart ? (l - linO) / linS : Math.exp((l - logO) / logS);
+  return vals;
+}
+
 /** Product value (dBZ, m/s, dB, CC) for a data level (null for below-threshold / range-folded). */
 function levelToValue(level, scan) {
+  if (scan.levelValues) { const v = scan.levelValues[level]; return Number.isFinite(v) ? v : null; }
   if (level < 2) return null;
   return scan.valueMin + (level - 2) * scan.valueInc;
 }
@@ -521,7 +572,16 @@ const ZDR_SCALE = [
 const RAIN_SCALE = [[1, '#9be59c'], [10, '#3cb94a'], [25, '#16772a'], [50, '#f3f03b'], [75, '#f2c02d'], [100, '#f28c28'], [150, '#e63d27'],
   [200, '#b0102b'], [300, '#e23fe0'], [400, '#9a3fe6'], [600, '#5b4ae6'], [800, '#c9c8ff'], [1000, '#ffffff']];
 const RATE_SCALE = [[0.01, '#9be59c'], [0.05, '#3cb94a'], [0.1, '#16772a'], [0.25, '#f3f03b'], [0.5, '#f2c02d'], [0.75, '#f28c28'], [1, '#e63d27'], [1.5, '#b0102b'], [2, '#e23fe0'], [3, '#9a3fe6'], [4, '#ffffff']];
+/* Echo tops (kft), VIL (kg/m²) and hydrometeor classes (Level 3 N0H codes 10-150). */
+const TOPS_SCALE = [[5, '#7a7a7a'], [10, '#04e9e7'], [15, '#019ff4'], [20, '#0300f4'], [25, '#02fd02'], [30, '#01c501'], [35, '#008e00'], [40, '#fdf802'], [45, '#e5bc00'], [50, '#fd9500'], [55, '#fd0000'], [60, '#bc0000'], [65, '#f800fd'], [70, '#ffffff']];
+const VIL_SCALE = [[0.5, '#5f5f5f'], [2, '#04e9e7'], [5, '#019ff4'], [10, '#02fd02'], [15, '#008e00'], [20, '#fdf802'], [30, '#fd9500'], [40, '#fd0000'], [50, '#bc0000'], [60, '#f800fd'], [70, '#ffffff']];
+const HC_CLASSES = [[10, '#9c9c9c', 'Biological'], [20, '#5e5e5e', 'Ground clutter'], [30, '#9fe6ff', 'Ice crystals'], [40, '#5a8cff', 'Dry snow'], [50, '#2f3bd1', 'Wet snow'],
+  [60, '#7fd87f', 'Rain'], [70, '#118a2c', 'Heavy rain'], [80, '#f3f03b', 'Big drops'], [90, '#f2a12d', 'Graupel'], [100, '#e63d27', 'Hail and rain'], [110, '#b0102b', 'Large hail'], [120, '#e23fe0', 'Giant hail'], [140, '#6b4a8f', 'Unknown'], [150, RANGE_FOLDED, 'Range folded']];
 const PRODUCT_COLORS = {
+  56: { scale: VELOCITY_SCALE, rangeFolded: RANGE_FOLDED },
+  134: { scale: VIL_SCALE, stepped: true },
+  135: { scale: TOPS_SCALE, stepped: true },
+  165: { categories: HC_CLASSES },
   176: { scale: RATE_SCALE, stepped: true },
   170: { scale: RAIN_SCALE, stepped: true },
   172: { scale: RAIN_SCALE, stepped: true },
@@ -562,6 +622,7 @@ function colorAt(stops, value, stepped) {
 function levelPalette(scan) {
   const out = new Uint8Array(256 * 4);
   const spec = PRODUCT_COLORS[scan.productCode] ?? PRODUCT_COLORS[153];
+  if (spec.categories) { spec.categories.forEach(([lv, hex]) => out.set([...hexToRgb(hex), 255], lv * 4)); return out; }
   const rgb = spec.scale.map(([v, hex]) => [v, hexToRgb(hex)]);
   if (spec.rangeFolded) out.set([...hexToRgb(spec.rangeFolded), 255], 4);
   for (let level = 2; level < 256; level++) {
@@ -641,10 +702,11 @@ const NWS_RADAR_STATIONS = 'https://api.weather.gov/radar/stations?stationType=W
 const LEVEL2_SILENT_MS = 30 * 60 * 1000;
 /** Level 3 product per radar type and kind (Sentinel's SITE_PRODUCTS). TDWRs aren't dual-polarization: no CC or ZDR. */
 const SITE_PRODUCTS = {
-  wsr88d: { rate: { code: 'DPR', label: 'Digital Precipitation Rate' }, rain1h: { code: 'DAA', label: 'One-Hour Accumulation' }, rain3h: { code: 'DU3', label: 'Three-Hour Accumulation' }, rainTotal: { code: 'DTA', label: 'Storm Total Accumulation' }, reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
+  wsr88d: { srv: { code: 'N0S', label: 'Storm Relative Velocity' }, hhc: { code: 'N0H', label: 'Hydrometeor Classification' }, echoTops: { code: 'EET', label: 'Enhanced Echo Tops' }, vil: { code: 'DVL', label: 'Digital VIL' }, rate: { code: 'DPR', label: 'Digital Precipitation Rate' }, rain1h: { code: 'DAA', label: 'One-Hour Accumulation' }, rain3h: { code: 'DU3', label: 'Three-Hour Accumulation' }, rainTotal: { code: 'DTA', label: 'Storm Total Accumulation' }, reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
   tdwr: { reflectivity: { code: 'TZ0', label: 'TDWR Reflectivity' }, velocity: { code: 'TV0', label: 'TDWR Velocity' } }
 };
-const siteProduct = (site, kind) => (SITE_PRODUCTS[site && site.type] || {})[kind || 'reflectivity'] || null;
+/* tilt 1-3: the same product from the 2nd-4th elevation angle (N1x / N2x / N3x), WSR-88D N0x products only. */
+const siteProduct = (site, kind, tilt) => { const p = (SITE_PRODUCTS[site && site.type] || {})[kind || 'reflectivity'] || null; return p && tilt > 0 && /^N0/.test(p.code) ? { ...p, code: 'N' + tilt + p.code.slice(2) } : p; };
 const pad = n => String(n).padStart(2, '0');
 const hourPrefix = (site, product, d) => `${site.id.slice(1)}_${product}_${d.getUTCFullYear()}_${pad(d.getUTCMonth() + 1)}_${pad(d.getUTCDate())}_${pad(d.getUTCHours())}_`;
 function keyTime(key) { const m = /_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})$/.exec(key); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null; }
@@ -683,8 +745,8 @@ function nearestStation(stations, lng, lat, allowTdwr) {
   return best;
 }
 /** Scan keys (oldest → newest) for a site's product since sinceMs (searches back hour by hour, at most 4 hours). */
-async function listScans(site, kind, sinceMs, now) {
-  const prod = siteProduct(site, kind); if (!prod) throw new Error(site.id + ' (' + site.type.toUpperCase() + ') does not measure ' + kind);
+async function listScans(site, kind, sinceMs, now, tilt) {
+  const prod = siteProduct(site, kind, tilt); if (!prod) throw new Error(site.id + ' (' + site.type.toUpperCase() + ') does not measure ' + kind);
   now = now || Date.now(); const out = [];
   for (let h = 0; h <= 4; h++) {
     const d = new Date(now - h * 3600000);
@@ -742,6 +804,10 @@ const LEGENDS = {
   cc: { unit: 'CC', stops: CC_SCALE },
   zdr: { unit: 'dB', stops: ZDR_SCALE },
   rate: { unit: 'in/h', stops: RATE_SCALE, stepped: true },
+  srv: { unit: 'kt', stops: VELOCITY_SCALE.map(([v, c]) => [Math.round(v * 1.94384), c]) },
+  echoTops: { unit: 'kft', stops: TOPS_SCALE, stepped: true },
+  vil: { unit: 'kg/m²', stops: VIL_SCALE, stepped: true },
+  hhc: { unit: '', categories: HC_CLASSES.filter(c => c[0] >= 30 && c[0] <= 120).map(([, c, l]) => [l, c]) },
   rain1h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
   rain3h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
   rainTotal: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true }

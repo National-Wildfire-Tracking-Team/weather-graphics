@@ -128,7 +128,7 @@
       if (/^lm-ann/.test(f.layer) && !ro) { if (await NS.ui.confirm('Remove annotation', 'Remove this ' + (f.props.kind || 'annotation') + ' from the preview?', 'Remove', true)) edit(s => { s.annotations.features = s.annotations.features.filter(x => x.properties.id !== f.props.id); return s; }, { ann: true }); return; }
       if (f.layer === 'lm-alerts-fill') { const a = D().activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) selectAlert(a, false); }
       if (f.layer === 'lm-fires') selectFire(f.props, f.geometry.coordinates, false);
-      if (f.layer === 'lm-lsr') pv.showReport(f.props, f.geometry.coordinates);
+      if (/^lm-(lsr|meso|md-line)$/.test(f.layer)) pv.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]);
       if (f.layer === 'lm-sites') selectSite(f.props);
     }
     /* Clicked radar site → single-site radar from that station (a TDWR has no CC / ZDR: falls back to reflectivity). */
@@ -136,7 +136,7 @@
       if (ro) return;
       if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
       edit(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null;
-        if (p.type === 'tdwr' && ['cc', 'zdr', 'rain1h', 'rain3h', 'rainTotal'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
+        if (p.type === 'tdwr' && !['reflectivity', 'velocity'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
       toast('Radar: ' + p.id + ' ' + p.name + ' (preview)', 'ok');
     }
     async function selectAlert(a, frameIt) {
@@ -154,19 +154,27 @@
         return h('div', { class: 'lms-row' }, h('label', { title: un || l.label }, h('input', { type: 'checkbox', checked: x.on, disabled: dis || !!un, 'data-layer': l.key, onchange: e => edit(s2 => { s2.layers[l.key].on = e.target.checked; return s2; }) }), ' ', l.label, un ? h('small', { class: 'hint' }, ' — not configured') : null),
           l.opacity ? h('input', { type: 'range', min: 5, max: 100, value: Math.round(x.opacity * 100), disabled: dis, 'aria-label': l.label + ' opacity', onchange: e => edit(s2 => { s2.layers[l.key].opacity = e.target.value / 100; return s2; }) }) : null); };
       const groups = [...new Set(S().LAYERS.map(l => l.group))];
-      const r = s.radar, prods = r.source === 'mosaic' ? S().MOSAIC_PRODUCTS : S().SITE_PRODUCTS, st = D().feeds.stations.data || [];
+      const r = s.radar, prods = r.source === 'mosaic' ? S().MOSAIC_PRODUCTS : r.source === 'future' ? S().FUTURE_PRODUCTS : S().SITE_PRODUCTS, st = D().feeds.stations.data || [];
       put(left, 
         h('h3', {}, 'Basemap'), h('select', { id: 'lmsStyle', disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.style = e.target.value; return s2; }) }, S().STYLES.filter(([k]) => k !== 'broadcast' || NS.config.style).map(([k, l]) => opt(k, l, s.style))),
         h('h3', {}, 'Radar'),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' Mosaic: all radars in view (NEXRAD Level 3)')),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } s2.layers.radarSites.on = true; return s2; }) }), ' Single NEXRAD station')),
+        h('div', { class: 'lms-row' }, h('label', { title: 'HRRR simulated reflectivity, hourly to 18 h: a model forecast, labelled on air as not observed radar' }, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'future', disabled: dis, id: 'lmsSrcFuture', onchange: () => edit(s2 => { s2.radar.source = 'future'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' Future radar (HRRR model)')),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsProduct', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.product = e.target.value; s2.radar.frameTime = null; return s2; }) }, prods.map(p => opt(p[0], p[1], r.product)))),
         r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', title: 'Or turn on Radar sites and click a station on the map', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
           opt('', st.length ? '— station —' : 'Loading stations…', r.site || ''), st.map(x => opt(x.id, x.id + ' ' + x.name + (x.type === 'tdwr' ? ' (TDWR)' : '') + (x.down ? ' · DOWN' : ''), r.site))),
+          S().TILT_PRODUCTS.includes(r.product) ? h('select', { id: 'lmsTilt', 'aria-label': 'Tilt', title: 'Elevation angle (Level 3 N0-N3)', disabled: dis, onchange: e => edit(s2 => { s2.radar.tilt = +e.target.value; s2.radar.frameTime = null; return s2; }) }, S().TILTS.map(([v, l]) => opt(v, l, r.tilt))) : null,
           h('label', { title: 'Pick the nearest operating station to the map centre' }, h('input', { type: 'checkbox', checked: r.autoSite, disabled: dis, id: 'lmsAutoSite', onchange: e => edit(s2 => { s2.radar.autoSite = e.target.checked; if (e.target.checked) s2.radar.site = nearest(s2) || s2.radar.site; return s2; }) }), ' Auto')) : null,
         h('div', { class: 'lms-row' }, ...[['radar.prev', '⏮'], ['radar.playToggle', r.playing ? '⏸ Pause' : '▶ Play'], ['radar.next', '⏭'], ['radar.latest', 'Latest']].map(([a, l]) => h('button', { class: 'btn sm', disabled: dis, 'data-act': a, onclick: e => act({ action: a }, e.target) }, l)),
           h('select', { 'aria-label': 'Playback speed', disabled: dis, id: 'lmsSpeed', onchange: e => edit(s2 => { s2.radar.frameMs = +e.target.value; if (s2.radar.playing) s2.radar.playEpoch = sync.now(); return s2; }) }, S().SPEEDS.map(v => opt(v, +(1000 / v).toFixed(1) + '/s', r.frameMs))),
           h('select', { 'aria-label': 'Loop length', disabled: dis, onchange: e => edit(s2 => { s2.radar.frames = +e.target.value; return s2; }) }, S().LOOP_LENGTHS.map(v => opt(v, v + ' frames', r.frames)))),
+        h('h3', {}, 'SPC outlook'),
+        h('div', { class: 'lms-row' }, h('select', { id: 'lmsSpcDay', 'aria-label': 'SPC day', disabled: dis, onchange: e => edit(s2 => { s2.spc = { day: +e.target.value, type: +e.target.value > 2 ? 'cat' : s2.spc.type }; s2.layers.spc.on = true; return s2; }) }, S().SPC_DAYS.map(d => opt(d, 'Day ' + d, s.spc.day))),
+          h('select', { id: 'lmsSpcType', 'aria-label': 'SPC outlook type', disabled: dis || s.spc.day > 2, style: 'flex:1', onchange: e => edit(s2 => { s2.spc = { day: s2.spc.day, type: e.target.value }; s2.layers.spc.on = true; return s2; }) }, S().SPC_TYPES.map(([v, l]) => opt(v, l + (v === 'cat' ? '' : ' probability'), s.spc.type)))),
+        h('h3', {}, 'New warning alerts'),
+        h('div', { class: 'lms-row' }, h('label', { title: 'A tone when a new warning is issued (on this computer only; never on air)' }, h('input', { type: 'checkbox', id: 'lmsWarnSound', checked: LM().WarnWatch.settings().sound, onchange: e => LM().WarnWatch.save({ sound: e.target.checked }) }), ' Sound'),
+          h('select', { id: 'lmsWarnScope', 'aria-label': 'Which new warnings to announce', onchange: e => LM().WarnWatch.save({ scope: e.target.value }) }, [['severe', 'Tornado, severe, flash flood + emergencies'], ['tornado', 'Tornado + emergencies only']].map(([v, l]) => opt(v, l, LM().WarnWatch.settings().scope)))),
         h('h3', {}, 'Satellite'), h('select', { disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.satellite.product = e.target.value; s2.layers.satellite.on = true; return s2; }) }, S().SATELLITE_PRODUCTS.map(p => opt(p[0], p[1], s.satellite.product))),
         ...groups.map(g => h('div', {}, h('h3', {}, g), ...S().LAYERS.filter(l => l.group === g).map(lyr))),
         h('h3', {}, 'On-air overlays'),
@@ -306,7 +314,12 @@
       if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); document.getElementById('lmsUndo') && document.getElementById('lmsUndo').click(); } };
     document.addEventListener('keydown', keys);
     let slow = null;
-    const dispose = () => { if (disposed) return; disposed = true; sync.stop(); pv.destroy(); live.destroy(); unA(); unF(); clearInterval(slow); document.removeEventListener('keydown', keys); };
+    // New-warning alerts (producer screens only): "Go to it" selects the warning on the preview and frames it.
+    const goWarn = async a => { const b = await D().alertBounds(a).catch(() => null);
+      edit(s2 => { s2.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b, center: null }; s2.selected.incident = null;
+        if (b) { s2.camera = S().fitCamera(b, { padding: 160, top: 220 }); s2.camera.zoom = Math.min(s2.camera.zoom, 10); s2.transition = { type: 'fly', durationMs: 2500 }; } s2.region = a.headline || a.event; return s2; }); };
+    const unWarn = ro ? () => {} : LM().WarnWatch.start(goWarn);
+    const dispose = () => { if (disposed) return; disposed = true; unWarn(); sync.stop(); pv.destroy(); live.destroy(); unA(); unF(); clearInterval(slow); document.removeEventListener('keydown', keys); };
     (function wait(n) { if (root.isConnected) { sync.start().catch(e => toast(C.msg(e), 'err')); slow = setInterval(async () => { if (!root.isConnected) return dispose(); await loadOutputs(); if (!document.querySelector('#lmsRight details[open] input:focus')) drawRest(); }, 15000); LM().debug = { sync, pv, live, draw, edit, dispose }; return; } if (n > 150) return dispose(); setTimeout(() => wait(n + 1), 100); })(0);
     return root;
   };

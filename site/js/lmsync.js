@@ -172,6 +172,8 @@
       siteType: st => { const x = stations().find(s => s.id === st.radar.site); return x && x.type; },
       pickSite: hooks.pickSite, search: hooks.search,
       warningCount: ev => D().feeds.alerts.data ? warnings(ev).length : 0,
+      newestWarning: async ev => { const list = warnings(ev).slice().sort((a, b) => Date.parse(b.sent || 0) - Date.parse(a.sent || 0)); const a = list[0]; if (!a) return null;
+        return { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: await D().alertBounds(a), center: null }; },
       nextWarning: async (ev, curId) => { const list = warnings(ev); if (!list.length) return null; const i = list.findIndex(a => a.id === curId), a = list[(i + 1) % list.length];
         return { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: await D().alertBounds(a), center: null }; },
       preset: id => sync.preset(id),
@@ -189,4 +191,51 @@
     return NS.LiveMap.Actions.execute(spec, actionContext(sync, hooks));
   }
   NS.LiveMap = Object.assign(NS.LiveMap || {}, { SessionSync, actionContext, run });
+
+  /* ---------- new-warning alerts for producers (Studio + Deck; never on the OBS output) ----------
+     Watches the shared NWS alerts feed. The first load is the baseline (nothing announced); after that every newly issued
+     tornado warning, severe thunderstorm warning, flash flood warning or any emergency raises a toast with "Go to it" and,
+     if sound is on, a tone (tornado / emergency: three high beeps). Settings are per browser. */
+  const WW_KEY = 'lm.warnAlerts.v1';
+  const wwSettings = () => { try { return Object.assign({ sound: true, scope: 'severe' }, JSON.parse(localStorage.getItem(WW_KEY) || '{}')); } catch (e) { return { sound: true, scope: 'severe' }; } };
+  const WW_RE = { severe: /^(Tornado Warning|Severe Thunderstorm Warning|Flash Flood Warning)$|Emergency$/, tornado: /^Tornado Warning$|Emergency$/ };
+  let audioCtx = null;
+  function beep(urgent) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audioCtx.currentTime, n = urgent ? 3 : 1, f = urgent ? 1046 : 784;
+      for (let i = 0; i < n; i++) { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f; o.type = 'square'; g.gain.setValueAtTime(0.0001, t0 + i * 0.28); g.gain.exponentialRampToValueAtTime(0.18, t0 + i * 0.28 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.28 + 0.22); o.connect(g).connect(audioCtx.destination); o.start(t0 + i * 0.28); o.stop(t0 + i * 0.28 + 0.24); }
+    } catch (e) { /* no audio (autoplay policy until the producer clicks once): the toast still shows */ }
+  }
+  NS.LiveMap.WarnWatch = {
+    settings: wwSettings,
+    save: x => { try { localStorage.setItem(WW_KEY, JSON.stringify(Object.assign(wwSettings(), x))); } catch (e) {} },
+    /** onNew(list of new alerts) is also given the toast container; returns stop(). */
+    start(onGo) {
+      const D = NS.LiveMap.Data, seen = new Set(); let primed = false;
+      const box = document.createElement('div'); box.className = 'lm-toast'; box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'assertive'); document.body.append(box);
+      const W = this; W.last = [];
+      const un = D.feeds.alerts.use(f => {
+        if (!f.data) return;
+        const re = WW_RE[wwSettings().scope] || WW_RE.severe, now = Date.now();
+        const cur = D.activeAlerts(now).filter(a => re.test(a.event));
+        const fresh = primed ? cur.filter(a => !seen.has(a.id) && now - Date.parse(a.sent || 0) < 30 * 60000) : [];
+        cur.forEach(a => seen.add(a.id)); primed = true;
+        if (!fresh.length) return;
+        W.last = fresh.concat(W.last).slice(0, 20);
+        const urgent = fresh.some(a => /^Tornado Warning$|Emergency$/.test(a.event));
+        if (wwSettings().sound) beep(urgent);
+        fresh.slice(0, 3).forEach(a => {
+          const el = document.createElement('div'); if (/Tornado|Emergency/.test(a.event)) el.className = 'tor';
+          const b = document.createElement('b'); b.textContent = 'NEW ' + a.event.toUpperCase();
+          const sm = document.createElement('small'); sm.textContent = (a.areaDesc || a.headline || '').slice(0, 160);
+          const go = document.createElement('button'); go.className = 'btn sm primary'; go.textContent = 'Go to it'; go.onclick = () => { el.remove(); onGo && onGo(a); };
+          const x = document.createElement('button'); x.className = 'btn sm'; x.textContent = 'Dismiss'; x.onclick = () => el.remove();
+          el.append(b, sm, go, x); box.prepend(el); setTimeout(() => el.remove(), 90000);
+        });
+        while (box.children.length > 4) box.lastChild.remove();
+      });
+      return () => { un(); box.remove(); };
+    }
+  };
 })();
