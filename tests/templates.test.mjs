@@ -21,7 +21,7 @@ const ids = await ev(() => NS.Templates.list.map(t => t.id)); check('all brief-l
 await page.click('#nav a[data-r=templates]'); await page.waitForSelector('#tplGrid .tile');
 const n0 = await page.locator('#tplGrid .tile').count(); await page.fill('#tplSearch', 'tornado'); await page.waitForTimeout(200); const n1 = await page.locator('#tplGrid .tile').count();
 check('keyword search filters templates', n1 > 0 && n1 < n0, [n0, n1]);
-await page.fill('#tplSearch', ''); await page.click('.chip:has-text("Social media")'); await page.waitForTimeout(200); check('category filter shows only the 9 social templates', (await page.locator('#tplGrid .tile').count()) === 9, await page.locator('#tplGrid .tile').count());
+await page.fill('#tplSearch', ''); await page.click('.chip:has-text("Social media")'); await page.waitForTimeout(200); check('category filter shows only the 10 social templates (incl. Risk headline 4:3)', (await page.locator('#tplGrid .tile').count()) === 10, await page.locator('#tplGrid .tile').count());
 await page.click('#tplGrid .tile >> nth=0 >> text=☆ Favorite'); await page.waitForTimeout(500); check('favorite toggles and persists', await ev(async () => (await NS.Store.get('settings', 'favorites')).ids.length) === 1);
 // create from template, edit fields
 await ev(() => NS.App.newFromTemplate('sv-tornado')); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(8000);

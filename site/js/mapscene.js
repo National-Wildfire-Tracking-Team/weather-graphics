@@ -215,7 +215,7 @@
     /* onlyId: just that layer changed (a model frame swap during Play / scrubbing): leave every other layer alone, and re-order only
        when that layer added new map layers. */
     installOverlays(onlyId) {
-      const m = this.map, s = this.state, before = this.firstLabelLayer();
+      const m = this.map, s = this.state, water = s.clipWater && m.getLayer('water') ? 'water' : null, before = water || this.firstLabelLayer();   // "Hide data over water": data layers sit under the basemap's water, so oceans and lakes stay clean
       const order = (s.layerOrder || []).filter(id => s.layers[id] && s.layers[id].on);
       NS.Providers.forEach(p => {
         if (p.mode === 'none' || onlyId && p.id !== onlyId) return;
@@ -223,7 +223,7 @@
         const ids = [sid + '-fill', sid + '-case', sid + '-line', sid + '-pts', sid + '-lbl', sid + '-raster'];
         if (!on) { ids.forEach(i => { if (m.getLayer(i)) m.removeLayer(i); }); if (m.getSource(sid)) m.removeSource(sid);
           if (p.mode === 'image') { this.dropImages(sid); if (this._imgKey) delete this._imgKey[p.id]; }
-          return; }
+          this.installSmooth(p, sid, null); return; }
         if (p.mode === 'raster') {
           if (!m.getSource(sid)) m.addSource(sid, { type: 'raster', tiles: p.tiles, tileSize: p.tileSize || 256, maxzoom: p.maxzoom || 18, attribution: '' });
           if (!m.getLayer(sid + '-raster')) m.addLayer({ id: sid + '-raster', type: 'raster', source: sid, paint: { 'raster-opacity': op, 'raster-fade-duration': 0 } }, before);
@@ -280,19 +280,29 @@
         const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : Math.min(1, ((p.style && p.style.fillOpacity) || 0.35) * op / 0.85);   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
         else {
+          /* Outline only: risk areas as thick colored lines over a dark edge (the data underneath stays visible), like broadcast
+             outlook graphics; outlook layers get 5 px lines, NWS alerts 3 px. Smooth (WPC QPF): the contour bands are painted into an
+             image and softly blended (mapscene installSmooth); the vector fill is hidden. */
+          const outline = !!cfg.outline && p.style.kind === 'poly', smooth = !!cfg.smooth && p.smoothable && !outline;
+          const lw = cfg.lineWidth || p.lineWidth || (outline ? (p.legend || /^(spc|ero|rain|snow|fire|wssi|ice)/.test(p.id) ? 5 : 3) : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2);
+          const casing = p.style.casing || (outline ? '#0C1119' : null), caseW = outline ? lw + 4 : 4.5;
           if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
-          if (p.style.casing && !m.getLayer(sid + '-case')) m.addLayer({ id: sid + '-case', type: 'line', source: sid, paint: { 'line-color': p.style.casing, 'line-width': 4.5, 'line-opacity': Math.min(1, op / 0.85) } }, before);   // dark edge so bright fills stand out on any background
-          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, paint: { 'line-color': col, 'line-width': cfg.lineWidth || p.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2), 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
-          if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', fillOp);
-          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', cfg.lineWidth || p.lineWidth || (cfg.outline ? 3 : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2)); if (cfg.lineOpacity != null) m.setPaintProperty(sid + '-line', 'line-opacity', cfg.lineOpacity); }
+          if (casing && !m.getLayer(sid + '-case')) m.addLayer({ id: sid + '-case', type: 'line', source: sid, layout: { 'line-join': 'round' }, paint: { 'line-color': casing, 'line-width': caseW, 'line-opacity': Math.min(1, op / 0.85) } }, before);   // dark edge so bright fills / outlines stand out on any background
+          if (!casing && m.getLayer(sid + '-case')) m.removeLayer(sid + '-case');
+          if (m.getLayer(sid + '-case')) { m.setPaintProperty(sid + '-case', 'line-color', casing); m.setPaintProperty(sid + '-case', 'line-width', caseW); }
+          if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, layout: { 'line-join': 'round' }, paint: { 'line-color': col, 'line-width': lw, 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
+          if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', smooth ? 0 : fillOp);
+          if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', lw); m.setPaintProperty(sid + '-line', 'line-opacity', smooth ? 0 : cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op); }
+          this.installSmooth(p, sid, smooth ? data : null, op, before);
         }
       });
       if (onlyId && !this._needOrder) return;
       this._needOrder = false;
       // layer order: later in layerOrder = higher
       const all = ((m.getStyle() || {}).layers || []).map(l => l.id), bIdx = all.findIndex(l => !/^ns-/.test(l) && /admin|boundar/.test(l)), lIdx = before ? all.indexOf(before) : -1;
-      const imgBefore = bIdx >= 0 && (lIdx < 0 || bIdx < lIdx) ? all[bIdx] : before;   // model images under the state/country lines
+      const imgBefore = water || (bIdx >= 0 && (lIdx < 0 || bIdx < lIdx) ? all[bIdx] : before);   // model images under the state/country lines (or the water)
       order.forEach(id => {
+        all.filter(l => l.startsWith('ns-ov-' + id + '-sm-')).forEach(l => m.moveLayer(l, before));   // smoothed fill under its own lines
         ['-fill', '-case', '-line', '-raster', '-pts', '-lbl'].forEach(sfx => { const l = 'ns-ov-' + id + sfx; if (m.getLayer(l)) m.moveLayer(l, before); });
         all.filter(l => l.startsWith('ns-ov-' + id + '-img-')).forEach(l => m.moveLayer(l, imgBefore));
       });
@@ -398,6 +408,24 @@
           'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } }, before);
       m.addLayer({ id: sid + '-pts', type: 'circle', source: sid, filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]],
         paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1 } }, before);
+    }
+    /* Smoothed contour fill (WPC QPF): the polygons (sorted low to high) are painted into an image in Web Mercator rows over the data's
+       box and blurred by ~0.3°, so the bands blend into a continuous field that fades out at its outer edge; one image in Mercator,
+       ~8°×4° pieces in Albers / globe (an image is stretched linearly between its corners). The values are WPC's contours; only the
+       transitions between bands are softened. data = null removes it. */
+    installSmooth(p, sid, data, op, before) {
+      const m = this.map, pre = sid + '-sm-', st = () => (m.getStyle() || {});
+      const drop = () => { (st().layers || []).filter(l => l.id.startsWith(pre)).forEach(l => m.removeLayer(l.id)); Object.keys(st().sources || {}).filter(x => x.startsWith(pre)).forEach(x => m.removeSource(x)); };
+      this._sm = this._sm || {};
+      if (!data || !(data.features || []).length) { if (this._sm[sid]) { drop(); delete this._sm[sid]; } return; }
+      const split = (this.state.projection || 'mercator') !== 'mercator', key = (data.features.length + '|' + JSON.stringify(data.features[0].geometry).length + '|' + split);
+      if (this._sm[sid] !== key || !m.getLayer(pre + '0')) {
+        drop(); this._sm[sid] = key;
+        const imgs = NS.paintSmooth ? NS.paintSmooth(data, split) : [];
+        imgs.forEach((im, n) => { m.addSource(pre + n, { type: 'image', url: im.url, coordinates: im.coordinates }); m.addLayer({ id: pre + n, type: 'raster', source: pre + n, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before); });
+        this._needOrder = true;
+      }
+      (st().layers || []).filter(l => l.id.startsWith(pre)).forEach(l => m.setPaintProperty(l.id, 'raster-opacity', Math.min(1, (op == null ? 0.85 : op) / 0.85)));
     }
     /* "Show only" (NS.Focus): mask everything outside the chosen states / counties / region (hidden or dimmed, over the basemap,
        data layers and labels), with an outline around the area; drawn features stay on top. Loads the shapes on first use. */
@@ -551,6 +579,32 @@
   /* ---- high-resolution export renderer ----
      Renders a fresh, off-screen Mapbox map at (w x h CSS px) x ratio device pixels, so labels and lines are drawn
      natively at the target resolution rather than upscaled from a preview screenshot. */
+  /* Paint contour polygons (each with properties.color, sorted low to high) into a blurred image in Web Mercator rows; returns
+     [{url, coordinates}] (one piece, or ~8°×4° pieces when split for Albers / globe). Used for the smooth WPC QPF look. */
+  NS.paintSmooth = function (fc, split) {
+    let w = 180, s = 90, e = -180, n = -90;
+    const each = (g, f) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []).forEach(f);
+    fc.features.forEach(ft => ft.geometry && each(ft.geometry, poly => poly[0].forEach(([x, y]) => { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; })));
+    if (!(e > w && n > s)) return [];
+    w = Math.max(-180, w - 0.6); e = Math.min(180, e + 0.6); s = Math.max(-80, s - 0.6); n = Math.min(80, n + 0.6);
+    const my = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI, Y0 = my(n), Y1 = my(s), ar = (e - w) / (Y0 - Y1);
+    let Wp = 2048, Hp = Math.round(Wp / ar); if (Hp > 2048) { Hp = 2048; Wp = Math.max(1, Math.round(Hp * ar)); }
+    const cv = document.createElement('canvas'); cv.width = Wp; cv.height = Hp; const x = cv.getContext('2d');
+    const px = ([lon, lat]) => [(lon - w) / (e - w) * Wp, (Y0 - my(lat)) / (Y0 - Y1) * Hp];
+    x.filter = 'blur(' + Math.max(1.5, Math.min(24, 0.3 / (e - w) * Wp)).toFixed(1) + 'px)';   // ~0.3°: blends neighbouring bands, fades the outer edge
+    fc.features.forEach(ft => { if (!ft.geometry) return; x.fillStyle = (ft.properties && (ft.properties.color || ft.properties.fill)) || '#4C9BFF'; x.beginPath();
+      each(ft.geometry, poly => poly.forEach(r => r.forEach((p, k) => { const [X, Y] = px(p); k ? x.lineTo(X, Y) : x.moveTo(X, Y); }))); x.fill('evenodd'); });
+    const lat = y => Math.atan(Math.exp((Y0 + (Y1 - Y0) * y / Hp) * Math.PI / 180)) * 360 / Math.PI - 90, lon = X => w + (e - w) * X / Wp;
+    const nx = split ? Math.max(1, Math.round((e - w) / 8)) : 1, ny = split ? Math.max(1, Math.round((n - s) / 4)) : 1;
+    if (nx * ny === 1) return [{ url: cv.toDataURL('image/png'), coordinates: [[w, n], [e, n], [e, s], [w, s]] }];
+    const out = [], pc = document.createElement('canvas'), pcx = pc.getContext('2d');
+    for (let a = 0; a < ny; a++) for (let b = 0; b < nx; b++) {
+      const x0 = Math.max(0, Math.round(Wp * b / nx) - 1), x1 = Math.min(Wp, Math.round(Wp * (b + 1) / nx) + 1), y0 = Math.max(0, Math.round(Hp * a / ny) - 1), y1 = Math.min(Hp, Math.round(Hp * (a + 1) / ny) + 1);
+      pc.width = x1 - x0; pc.height = y1 - y0; pcx.clearRect(0, 0, pc.width, pc.height); pcx.drawImage(cv, x0, y0, pc.width, pc.height, 0, 0, pc.width, pc.height);
+      out.push({ url: pc.toDataURL('image/png'), coordinates: [[lon(x0), lat(y0)], [lon(x1), lat(y0)], [lon(x1), lat(y1)], [lon(x0), lat(y1)]] });
+    }
+    return out;
+  };
   NS.renderMapCanvas = async function (state, w, h, ratio) {
     const warnings = [];
     for (const p of NS.Providers) {
