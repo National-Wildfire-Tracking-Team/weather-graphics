@@ -58,7 +58,22 @@
         });
       }
 
-      function fit() { const s = Math.min((stage.clientWidth - 24) / FW, (stage.clientHeight - 24) / FH); scaler.style.width = FW * s + 'px'; scaler.style.height = FH * s + 'px'; frame.style.transform = 'scale(' + s + ')'; frame.dataset.s = s; if (scene && scene.map) scene.map.resize(); }
+      /* The frame keeps the graphic's real size (so framing and label sizes match the export) and is scaled to fit the screen. The map is
+         drawn at the size it is shown: a small panel (e.g. 625×435) scaled up stays sharp instead of stretched and blurry, and a 1920×1080
+         frame shown at half size no longer draws 3-4× the pixels on screen (faster Play / scrubbing). Mapbox reads window.devicePixelRatio
+         on every resize, so it is set while Map Studio is open and restored on close. Map controls are counter-scaled to normal size. */
+      const dprDesc = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio'), nativeDpr = window.devicePixelRatio || 1; let dprNow = null;
+      function fit() {
+        const s = Math.min((stage.clientWidth - 24) / FW, (stage.clientHeight - 24) / FH); scaler.style.width = FW * s + 'px'; scaler.style.height = FH * s + 'px'; frame.style.transform = 'scale(' + s + ')'; frame.dataset.s = s;
+        const want = Math.min(3, Math.max(0.5, Math.round(nativeDpr * s * 20) / 20));
+        if (dprNow == null || Math.abs(want - dprNow) > 0.04) {
+          Object.defineProperty(window, 'devicePixelRatio', { value: want, configurable: true, writable: true }); dprNow = want;
+          if (scene && scene.map) { mapEl.style.right = '-1px'; scene.map.resize(); mapEl.style.right = ''; }   // Mapbox only re-reads the ratio when its size changes
+        }
+        const cc = mapEl.querySelector('.mapboxgl-control-container'); if (cc) Object.assign(cc.style, { transformOrigin: '0 0', transform: 'scale(' + 1 / s + ')', width: 100 * s + '%', height: 100 * s + '%', position: 'absolute', left: '0', top: '0', pointerEvents: 'none' });   // click-through: the buttons inside keep their own pointer events
+        if (scene && scene.map) scene.map.resize();
+      }
+      const restoreDpr = () => { if (dprDesc) Object.defineProperty(window, 'devicePixelRatio', dprDesc); else delete window.devicePixelRatio; };
       window.addEventListener('resize', fit);
 
       /* ---------- features ---------- */
@@ -641,10 +656,10 @@
           for (const p of NS.Providers) { const c = state.layers[p.id]; if (c && c.on && p.mode === 'geojson' && !state.layerData[p.id]) { toast('Layer "' + p.name + '" has no data, so it will be omitted until it loads.', 'err'); } }
           opts.onApply && opts.onApply(state);
         } else if (changed && !(await NS.ui.confirm('Discard map changes?', 'Close Map Studio without applying your changes?', 'Discard', true))) return;
-        closed = true; Object.keys(loops).forEach(id => stopLoop(id)); window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
+        closed = true; restoreDpr(); Object.keys(loops).forEach(id => stopLoop(id)); window.removeEventListener('resize', fit); window.removeEventListener('mouseup', onUp); window.removeEventListener('keydown', keyH); scene.destroy(); root.remove();
       }
       async function boot() {
-      try { scene = new NS.MapScene(mapEl, { interactive: true, onError: m => { hud.title = m; } }); await scene.init(state); } catch (e) { toast(e.message, 'err'); root.remove(); window.removeEventListener('resize', fit); return false; }
+      try { scene = new NS.MapScene(mapEl, { interactive: true, onError: m => { hud.title = m; } }); await scene.init(state); } catch (e) { toast(e.message, 'err'); restoreDpr(); root.remove(); window.removeEventListener('resize', fit); return false; }
       map = scene.map; scene.onInstall = () => { installDraft(); renderLeft(); };
       map.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), 'top-right'); map.addControl(new mapboxgl.ScaleControl({ unit: 'imperial' }), 'bottom-right');
       fit(); map.resize(); if (!state.fit && state.size && state.extent && (state.size[0] !== FW || state.size[1] !== FH)) scene.fit(state.extent, 0);
