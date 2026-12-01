@@ -272,3 +272,13 @@ details.lprod > .lyr { margin-left: 4px; }
 #toast .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:6px;font-size:13px}
 #toast kbd{font:12px var(--font-mono);background:var(--surface-hover);border:1px solid var(--border-strong);border-radius:4px;padding:0 5px;white-space:nowrap;justify-self:start}
 #msStage>#msRight{position:absolute;top:8px;right:8px;bottom:8px;width:270px;z-index:4;border:1px solid var(--border-strong);border-radius:var(--radius-md);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+/* editor format tabs (Broadcast / Social) */
+#fmtBar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 10px;background:var(--surface-panel);border-bottom:1px solid var(--border)}
+#fmtBar .fmtgrp{display:flex;align-items:center;gap:4px}
+#fmtBar .fmtlbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-muted);margin-right:2px}
+#fmtBar .fmt{display:flex;align-items:baseline;gap:5px;border:1px dashed var(--border-strong);background:transparent;color:var(--ink-muted);border-radius:var(--radius-sm);padding:3px 9px;font-weight:700;cursor:pointer}
+#fmtBar .fmt small{font-weight:500;font-size:11px;opacity:.8}
+#fmtBar .fmt.made{border-style:solid;color:var(--ink);background:var(--surface-raised)}
+#fmtBar .fmt.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 20%,transparent);color:var(--ink)}
+#fmtBar .fmt .plus{color:var(--accent)}
+#fmtBar .sp{flex:1}

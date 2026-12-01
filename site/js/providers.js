@@ -140,6 +140,7 @@
   const WPC = 'https://mapservices.weather.noaa.gov/vector/rest/services';
   const QPF_COLORS = [[0.01, '#9ADBF2'], [0.1, '#4FC3E8'], [0.25, '#3FBF7F'], [0.5, '#6FD04A'], [0.75, '#B5E04A'], [1, '#F2E84A'], [1.25, '#F7C63D'], [1.5, '#F59A3A'], [1.75, '#F2703A'],
     [2, '#E8453D'], [2.5, '#D6283F'], [3, '#C2185B'], [4, '#A8179F'], [5, '#8A2BE2'], [7, '#6A3FD0'], [10, '#F0F0FF']];   // light blue → green → yellow → red → magenta → violet
+  NS.QPF_COLORS = QPF_COLORS;
   const qpfColor = q => { let c = QPF_COLORS[0][1]; QPF_COLORS.forEach(([t, k]) => { if (q >= t) c = k; }); return c; };
   const SNOW_COLORS = { 1: '#4C9BFF', 2: '#B04CE0', 3: '#F2453D' };   // WPC outlook classes: Slight / Moderate / High
   async function wpcQuery(service, layer, fields) {
@@ -147,8 +148,11 @@
     return d.features || [];
   }
   const wpcQpf = (id, name, layer, span) => ({
-    id, group: 'Forecast', name, mode: 'geojson', style: { color: '#4C9BFF', kind: 'poly', perFeatureColor: true, solid: true },
-    supplies: 'WPC quantitative precipitation forecast (' + span + '), as contoured polygons; color follows the forecast inches of each polygon.',
+    id, group: 'Forecast', name, mode: 'geojson', style: { color: '#4C9BFF', kind: 'poly', perFeatureColor: true, solid: true }, smoothable: true,
+    /* Smoothed: a stepped color bar instead of one legend row per band. */
+    stepbar: (data, cfg) => { if (!cfg || !cfg.smooth) return null; const q = ((data && data.features) || []).map(f => f.properties || {}).find(x => x.valid_time) || {}, t = v => { const d = new Date(isNaN(+v) ? v : +v); return isNaN(d) ? String(v).toUpperCase() : d.toLocaleString('en-US', { weekday: 'short', hour: 'numeric' }).toUpperCase(); };   // WPC's own wording when it is not a plain date
+      return { title: 'WPC ' + span.toUpperCase() + ' RAIN (IN)', sub: q.valid_time ? 'VALID ' + t(q.valid_time) + (q.issue_time ? ' · ISSUED ' + t(q.issue_time) : '') : 'WPC QUANTITATIVE PRECIPITATION FORECAST', steps: QPF_COLORS }; },
+    supplies: 'WPC quantitative precipitation forecast (' + span + '), as contoured polygons (option: Smooth blends the bands into a continuous field); color follows the forecast inches of each polygon.',
     attribution: 'NOAA / NWS Weather Prediction Center (QPF)', updateFreq: 'Issued about every 6 hours; refresh manually', staleAfter: 8 * 3600000,
     limitations: 'Forecast, not observed rainfall. Polygons are WPC\'s own contours (lightly simplified for display); the polygon\'s lower bound in inches is its value. Check the valid and issue times on the WPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
     async fetch() {

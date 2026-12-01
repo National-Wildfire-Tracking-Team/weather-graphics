@@ -38,7 +38,8 @@
         $('button', { class: 'btn', id: 'previewBtn', onclick: () => exportDialog(true) }, 'Preview'),
         NS.Cloud.signedIn() ? $('button', { class: 'btn', id: 'sendLiveBtn', title: 'Send to a Live Broadcast Control session preview', onclick: async () => { await V.save(true); NS.Live.sendFromEditor(ed.p); } }, 'Send to Live') : null,
         $('button', { class: 'btn primary', id: 'exportBtn', onclick: () => exportDialog(false) }, 'Export'));
-      const body = $('div', { id: 'editorBody' }, leftPanel, $('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column' }, hotbar, ws), rightPanel);
+      const fmtBar = $('div', { id: 'fmtBar', role: 'tablist', 'aria-label': 'Broadcast and social formats' });
+      const body = $('div', { id: 'editorBody' }, leftPanel, $('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column' }, fmtBar, hotbar, ws), rightPanel);
       ws.append(hud); main.append(top, body);
 
       /* ---------- editor ---------- */
@@ -54,6 +55,25 @@
       setStatus('saved', opts.isNew ? 'New project (not saved yet)' : null);
       if (opts.isNew) { status = 'dirty'; setStatus('dirty', 'Not saved yet'); }
       undoB.onclick = () => ed.undo(); redoB.onclick = () => ed.redo();
+      /* Format tabs: Broadcast 16:9 and the social shapes of the same graphic (js/formats.js). Shared text fields and linked maps. */
+      function renderFormats() {
+        const F = NS.Formats, p = ed.p, cur = F.current(p); fmtBar.innerHTML = '';
+        const tab = f => { const on = cur === f.key, made = F.has(p, f.key);
+          return $('button', { class: 'fmt' + (on ? ' on' : '') + (made ? ' made' : ''), role: 'tab', 'aria-selected': on, 'data-format': f.key, title: f.w + '×' + f.h + ' · ' + f.note + (made ? '' : ' · click to create it from this graphic'), onclick: () => goFormat(f.key) }, made ? null : $('span', { class: 'plus', 'aria-hidden': 'true' }, '+'), f.name, $('small', {}, f.w + '×' + f.h)); };
+        const grp = g => $('div', { class: 'fmtgrp' }, $('span', { class: 'fmtlbl' }, g), F.LIST.filter(f => f.group === g).map(tab));
+        fmtBar.append(grp('Broadcast'), grp('Social'));
+        if (cur === 'custom') fmtBar.append($('div', { class: 'fmtgrp' }, $('button', { class: 'fmt on made', role: 'tab', 'aria-selected': true }, 'Original', $('small', {}, p.canvas.w + '×' + p.canvas.h))));
+        const n = 1 + Object.keys(p.formats || {}).length;
+        fmtBar.append($('span', { class: 'sp' }), $('span', { class: 'hint' }, n > 1 ? n + ' formats · text and map are shared' : 'One format so far'),
+          $('button', { class: 'btn sm', id: 'exportAllFmts', disabled: n < 2, title: 'Render every format of this graphic and save them as one ZIP', onclick: async e => { const b = e.currentTarget, t = b.textContent; b.disabled = true; try { ed.syncProject(); const names = await F.exportAll(ed.p, m => { b.textContent = m; }); toast(names.length + ' formats exported (ZIP).', 'ok'); } catch (er) { toast('Export failed: ' + er.message, 'err', 8000); } b.textContent = t; b.disabled = false; } }, 'Export all formats'));
+      }
+      async function goFormat(key) {
+        ed.syncProject();
+        try { if (!(await NS.Formats.switchTo(ed.p, key, brand))) return; } catch (e) { toast('Could not make that format: ' + e.message, 'err'); return; }
+        await ed.load(ed.p); ed.initHistory(); ed.fit(); V.dirty(); renderFormats(); renderLayers(); renderProps();
+        const f = NS.Formats.byKey(key); toast(f.group + ' ' + f.name + ' (' + f.w + '×' + f.h + '). Text fields and the map are shared with the other formats; layout changes stay in this one.', 'ok', 5000);
+      }
+      renderFormats();
       ed.p.canvas.titleBar = ed.p.canvas.titleBar || 0;
 
       function setStatus(s, text) {

@@ -113,6 +113,39 @@
       return finish(c, { canvas: { w: 1920, h: 1080, bg: { transparent: false, color: '#4B5668' }, titleBar: 230 }, fields, fieldDefs: defs });
     };
   }
+  /* Risk headline: full-bleed map with the risk areas as thick outlines over the data (e.g. WPC QPF, smoothed), a logo square and a
+     title banner in the risk color across the top, a shadowed subtitle, an on-map callout in the risk color, and the map's legend card
+     bottom-right (line swatches for the outlined risks, color bar for model data). Lays itself out for any size, so the same graphic
+     can be made at 16:9 broadcast, 4:3 social, 4:5, square and 9:16 (js/formats.js). o = {w, h, title, subtitle, callout, color,
+     source, view, style, projection, layers: [[id, cfg]], sample}. */
+  function riskHeadline(brand, o) {
+    const W = o.w || 1800, H = o.h || 1350, c = ctx(brand, W, H), u = Math.min(W / 1800, H / 1350, 1.2) * (W < H ? 1.25 : 1), pad = Math.round(24 * u);
+    const accent = o.color || c.acc, title = String(o.title || 'TODAY\'S WEATHER RISKS').toUpperCase();
+    // banner first (its height sets the map's top padding)
+    const bh0 = Math.round(128 * u), bx = pad + bh0, avail = W - bx - pad, fs = Math.round(58 * u), inner = Math.round(30 * u);
+    const mc = document.createElement('canvas').getContext('2d'); mc.font = '800 ' + fs + 'px "' + brand.fonts.display + '"';
+    const txt = '\u25B6  ' + title, oneLine = (mc.measureText(txt).width + txt.length * fs * 0.02) * 1.06 + inner * 2, bw = Math.min(avail, Math.max(oneLine, avail * 0.5));   // + letter spacing; full width when it has to wrap
+    const probe = new fabric.Textbox(txt, { width: bw - inner * 2, fontFamily: brand.fonts.display, fontSize: fs, fontWeight: 800, charSpacing: 20, lineHeight: 1.05 });
+    const bh = Math.max(bh0, Math.round(probe.height + inner * 1.2));   // the banner grows to hold a wrapped title
+    const m = c.map(0, 0, W, H, { view: o.view || 'Lower 48', style: o.style || 'broadcast', projection: o.projection, layers: (o.layers || []).map(l => l[0]), padTop: pad + bh + Math.round(90 * u), padBottom: Math.round(40 * u) });
+    (o.layers || []).forEach(([id, cfg]) => Object.assign(m.mapState.layers[id], cfg || {}));
+    Object.assign(m.mapState, { clipWater: true, legendPos: 'br' });
+    c.rect(pad, pad, bh, bh, { fill: c.navy, opacity: 0.96, name: 'Logo square' });
+    const lg = c.logo(pad + 14 * u, pad + 14 * u, bh - 28 * u); if (lg) lg.set({ width: bh - 28 * u });
+    else c.text(((brand.orgName || '').match(/\b\w/g) || ['']).join('').slice(0, 4).toUpperCase(), pad, pad + bh / 2 - 26 * u, bh, { size: 44 * u, weight: 800, align: 'center', fill: '#FFFFFF', name: 'Logo initials' });
+    c.rect(bx, pad, bw, bh, { fill: accent, role: 'accent', name: 'Title banner' });
+    c.text('\u25B6  ' + title, bx + inner, pad + (bh - probe.height) / 2, bw - inner * 2, { size: fs, weight: 800, fill: '#FFFFFF', key: 'title', fmt: 'upper', tpl: '\u25B6  {v}', name: 'Title', cs: 20 });
+    c.shadowText(String(o.subtitle || '').toUpperCase(), pad, pad + bh + 26 * u, W - pad * 2, { size: 36 * u, weight: 800, fill: '#FFFFFF', align: 'center', key: 'subtitle', fmt: 'upper', name: 'Subtitle', cs: 10 });
+    const cw = Math.min(W * (W / H < 1.4 ? 0.5 : 0.42), 760 * u * 1.4), cy = W / H < 1.4 ? H * 0.56 : H * 0.68;   // tall shapes: narrower and higher, clear of the legend card
+    c.shadowText(String(o.callout || '').toUpperCase(), pad * 3, cy, cw, { size: 50 * u, weight: 800, fill: accent, role: 'accent', key: 'callout', fmt: 'upper', name: 'Callout', lh: 1.0, cs: 10 });
+    c.shadowText('', pad * 3, H - 46 * u, W * 0.5, { size: 18 * u, weight: 700, fill: '#E8EDF3', key: 'source', fmt: 'upper', tpl: 'SOURCE: {v}', name: 'Source', showIf: 'attribution', family: brand.fonts.body, cs: 30 });
+    if (o.sample) c.sample(pad, pad + bh + 90 * u);
+    const fields = { title, subtitle: o.subtitle || '', callout: o.callout || '', accent, source: o.source || [brand.orgName, 'NOAA / NWS'].filter(Boolean).join(' · '), attribution: true, org: brand.orgName, validTime: isoNow() };
+    const defs = [F.title, F.subtitle, { key: 'callout', label: 'Callout on the map', type: 'textarea' }, Object.assign({}, F.accent, { label: 'Banner / callout color' }), F.source, F.attribution];
+    return finish(c, { canvas: { w: W, h: H, bg: { transparent: false, color: c.land } }, fields, fieldDefs: defs });
+  }
+  const RISK_SAMPLE = { title: 'FLASH FLOODING RISK TODAY', subtitle: 'WPC EXCESSIVE RAINFALL OUTLOOK OVER THE WPC RAINFALL FORECAST', callout: '', color: '#E040A0', view: 'Lower 48', sample: true,
+    layers: [['rain-fcst', { smooth: true }], ['ero-d1', { outline: true }]], source: 'NOAA / WPC' };
   const stormPanel = c => {
     const x = 1920 - 520, y = 160; c.rect(x, y, 496, 400, { fill: c.navy, opacity: 0.88, name: 'Storm info panel' });
     c.text('', x + 20, y + 14, 456, { size: 46, weight: 800, fill: c.acc, role: 'accent', key: 'stormName', fmt: 'upper', name: 'Storm name' });
@@ -441,8 +474,15 @@
     return true;
   };
 
+  [['risk-headline', 'Risk headline (4:3 social)', 'social', 1800, 1350], ['risk-headline-hd', 'Risk headline (16:9 broadcast)', 'broadcast', 1920, 1080]].forEach(([id, name, cat, w, h]) => {
+    def(id, name, cat, w, h, 'Rainfall forecast with the excessive rainfall risk outlined on top, title banner in the risk color, callout and legend card. Live WPC data; the title and callout are sample text until you edit them. Make the other sizes with the format tabs in the editor.',
+      brand => riskHeadline(brand, Object.assign({}, RISK_SAMPLE, { w, h })), ['risk', 'flood', 'rain', 'social', 'broadcast', 'headline']);
+    T[T.length - 1].layout = (brand, W, H, f) => riskHeadline(brand, Object.assign({}, RISK_SAMPLE, { w: W, h: H, sample: false }, f ? { title: f.title, subtitle: f.subtitle, callout: f.callout, color: f.accent, source: f.source } : {}));
+  });
   NS.Templates = {
-    alertGraphic, modelGraphic,
+    alertGraphic, modelGraphic, riskHeadline,
+    /* A template's layout for another canvas size (format tabs), if it has one. */
+    layoutFor: id => { const t = T.find(x => x.id === id) || (id === 'todays-risks-headline' ? T.find(x => x.id === 'risk-headline') : null); return t && t.layout; },
     list: T,
     async instantiate(t, brand) {
       await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);

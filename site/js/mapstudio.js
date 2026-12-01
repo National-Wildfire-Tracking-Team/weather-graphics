@@ -293,7 +293,9 @@
               oninput: e => { cfg.colors = Object.assign({}, cfg.colors, { [k]: e.target.value }); changed = true; const d = state.layerData[p.id]; if (d && d.data) NS.evacColor(d.data, cfg); scene.installOverlays(); } }),
             { order: 'Order', warning: 'Warning', shelter: 'Shelter in place' }[k]))),
           (() => { const d = state.layerData[p.id] && state.layerData[p.id].data; return d && d.stale ? h('div', { class: 'hint', 'data-evac-stale': '' }, d.stale + '.') : null; })()));
-        if (cfg.on && p.id === 'nws-custom') row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, h('input', { type: 'checkbox', id: 'nwsOutline', checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; changed = true; scene.installOverlays(); } }), ' Outline only (alert borders over a model or radar layer)'));
+        if (cfg.on && p.style && p.style.kind === 'poly' && p.mode === 'geojson') row.append(h('div', { class: 'hint', style: 'grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px 12px' },
+          h('label', {}, h('input', { type: 'checkbox', id: p.id === 'nws-custom' ? 'nwsOutline' : 'outline-' + p.id, 'data-outline': p.id, checked: !!cfg.outline, onchange: e => { cfg.outline = e.target.checked; if (cfg.outline) cfg.smooth = false; changed = true; scene.installOverlays(); renderLeft(); } }), ' Outline only', h('span', { class: 'hint' }, ' (thick lines; data underneath stays visible)')),
+          p.smoothable ? h('label', {}, h('input', { type: 'checkbox', 'data-smooth': p.id, checked: !!cfg.smooth && !cfg.outline, disabled: !!cfg.outline, onchange: e => { cfg.smooth = e.target.checked; changed = true; scene.installOverlays(); renderLeft(); } }), ' Smooth', h('span', { class: 'hint' }, ' (blend WPC\'s contour bands)')) : null));
         const det = h('details', { style: 'grid-column:2/4' }, h('summary', { class: 'hint' }, 'About this layer'), h('div', { class: 'hint' }, p.supplies, h('br'), 'Updates: ' + p.updateFreq, h('br'), 'Limitations: ' + p.limitations)); row.append(det); return row;
       }
       /* ---------- model timeline: a Pivotal Weather style bar under the map ----------
@@ -562,6 +564,7 @@
           }
         }
         if (f.kind === 'region') box.append(h('div', { class: 'prop' }, h('label', {}, 'Region'), h('select', { id: 'focusRegion', 'aria-label': 'Region', onchange: e => { f.region = e.target.value; apply(); zoomFocus(); } }, Object.keys(NS.Focus.REGIONS).map(r => h('option', { value: r, selected: r === f.region }, r)))));
+        box.append(h('label', { class: 'hint', style: 'display:block;margin:4px 0' }, h('input', { type: 'checkbox', id: 'clipWater', checked: !!state.clipWater, onchange: e => { state.clipWater = e.target.checked; changed = true; scene.installOverlays(); } }), ' Hide data over oceans and lakes'));
         if (f.kind && f.kind !== 'off') box.append(
           h('div', { class: 'prop' }, h('label', {}, 'Outside'), h('div', { class: 'ctl', style: 'display:flex;gap:6px;align-items:center' },
             h('select', { id: 'focusMode', 'aria-label': 'Outside the area', onchange: e => { f.mode = e.target.value; apply(); } }, [['hide', 'Hide'], ['dim', 'Dim']].map(([v, l]) => h('option', { value: v, selected: v === (f.mode || 'hide') }, l))),

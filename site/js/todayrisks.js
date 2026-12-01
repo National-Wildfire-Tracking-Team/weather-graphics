@@ -48,7 +48,7 @@
 
   NS.TodayRisksView = async function () {
     const items = RISKS.map(r => Object.assign({}, r, { p: NS.Providers.find(p => p.id === r.id), status: 'loading', data: null, info: null, err: '', on: false }));
-    const opt = { layout: 'auto', region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: "TODAY'S WEATHER RISKS", subtitle: today(), burns: true };
+    const opt = { layout: 'auto', region: 'fit', style: NS.config.style ? 'broadcast' : 'dark', title: "TODAY'S WEATHER RISKS", subtitle: today(), burns: true, look: 'standard' };
     let busy = false, loadedAt = null;
     const root = h('div', {}, h('h1', {}, "Today's Risks"),
       h('p', { class: 'sub' }, 'Every official risk in place for today, from the SPC, WPC and NHC Day 1 products and the NWS warnings in effect right now. Tick the risks to show, then create one graphic: a map per risk, or all of them on one map.'));
@@ -104,8 +104,11 @@
         [['auto', 'Automatic (panels for 2+ risks)'], ['panels', 'One map per risk (panels, up to 9)'], ['combined', 'All risks on one map']].map(([v, l]) => h('option', { value: v, selected: v === opt.layout }, l)));
       const reg = h('select', { id: 'trRegion', 'aria-label': 'Region', onchange: e => { opt.region = e.target.value; } }, h('option', { value: 'fit', selected: opt.region === 'fit' }, 'Fit to the selected risks'), Object.keys(NS.VIEWS).map(k => h('option', { value: k, selected: opt.region === k }, k)));
       const sty = h('select', { id: 'trStyle', 'aria-label': 'Basemap', onchange: e => { opt.style = e.target.value; } }, Object.entries(NS.STYLES).filter(([k]) => k !== 'custom' && (k !== 'broadcast' || NS.config.style)).map(([k, v]) => h('option', { value: k, selected: opt.style === k }, v.name)));
-      const tooMany = layout() === 'panels' && sel.length > 9;
-      form.append(h('h2', {}, 'Graphic'), f('Layout', lay, layout() === 'panels' ? 'Each panel is a map with one risk and its own legend, all framed on the same area so they compare at a glance.' : 'All ticked risks are drawn on one map (winter and flooding underneath, severe weather and warnings on top) with one combined legend.'),
+      const look = h('select', { id: 'trLook', 'aria-label': 'Look', onchange: e => { opt.look = e.target.value; drawForm(); } },
+        [['standard', 'Standard (title bar, filled risk areas)'], ['headline', 'Risk headline (banner in the risk color, outlined risks, legend card)']].map(([v, l]) => h('option', { value: v, selected: v === opt.look }, l)));
+      const tooMany = opt.look !== 'headline' && layout() === 'panels' && sel.length > 9;
+      form.append(h('h2', {}, 'Graphic'), f('Look', look, opt.look === 'headline' ? 'One map with every ticked risk drawn as thick outlines (flash flooding also gets the WPC rainfall forecast, smoothed, underneath), a title banner in the color of the highest risk and a callout with that risk\'s official definition. Make the social sizes with the format tabs in the editor.' : null),
+        opt.look === 'headline' ? null : f('Layout', lay, layout() === 'panels' ? 'Each panel is a map with one risk and its own legend, all framed on the same area so they compare at a glance.' : 'All ticked risks are drawn on one map (winter and flooding underneath, severe weather and warnings on top) with one combined legend.'),
         sel.some(i => i.id === 'ero-d1') ? f('Burn scars', h('label', {}, h('input', { type: 'checkbox', id: 'trBurns', checked: opt.burns, onchange: e => { opt.burns = e.target.checked; } }), ' Show 2024 and 2025 burn scars inside the flash-flood risk area'), 'Burned ground floods and produces debris flows in much less rain. Only wildfire perimeters (100+ acres, NIFC) that touch the Excessive Rainfall area are drawn' + (layout() === 'panels' ? ', on the flash-flooding map.' : '.')) : null,
         f('Region', reg), f('Basemap', sty),
         f('Title', h('input', { type: 'text', id: 'trTitle', value: opt.title, oninput: e => { opt.title = e.target.value; } })),
@@ -122,9 +125,35 @@
       try {
         let burns = [];
         if (opt.burns && sel.some(i => i.id === 'ero-d1')) burns = await Promise.all([2025, 2024].map(async y => { const id = 'burn-' + y, cfg = { on: true, opacity: 0.85, within: 'ero', minAcres: 100 }; return { id, cfg, data: await NS.Providers.find(p => p.id === id).fetch(cfg) }; }));
-        await NS.App.createProject(await build(sel, layout(), burns));
+        await NS.App.createProject(opt.look === 'headline' ? await buildHeadline(sel, burns) : await build(sel, layout(), burns));
       }
       catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); if (btn) { btn.disabled = false; btn.textContent = 'Create graphic'; } }
+    }
+    /* Risk headline look: one map, every risk outlined (flash flooding also gets the WPC Day 1 rainfall forecast, smoothed, underneath),
+       banner in the color of the highest risk, callout = that risk's level and official definition (legend wording). */
+    async function buildHeadline(sel, burns) {
+      const brand = await NS.getBrand(); await NS.prepareFonts([brand.fonts.display, brand.fonts.body]);
+      const extent = opt.region === 'fit' ? (bbox(sel.map(i => i.data)) || NS.VIEWS['Lower 48']) : NS.VIEWS[opt.region];
+      const style = opt.style === 'broadcast' && !NS.config.style ? 'dark' : opt.style, projection = style === 'broadcast' && inLower48(extent) ? 'albers' : 'mercator';
+      const ordered = sel.slice().sort((a, b) => rank(a.id) - rank(b.id)), withQpf = sel.some(i => i.id === 'ero-d1');
+      const lvl = (id, q) => /^ero/.test(id) ? (+q.dn || 0) / 4 : /overview$/.test(id) ? Math.max(0, (+q.dn - 2) / 6) : 0.3;
+      let top = null; ordered.forEach(i => ((i.data && i.data.features) || []).forEach(f => { const q = f.properties || {}, v = lvl(i.id, q), col = q.fill || q.color; if (col && (!top || v > top.v)) top = { v, color: col }; }));
+      const attribution = [...new Set(sel.map(i => (i.p.attribution || '').replace(/\s*\(.*\)$/, '')).concat(withQpf ? ['NOAA / WPC'] : []).concat(burns.length ? ['NIFC fire perimeters'] : []))].join('; ');
+      const r = NS.Templates.riskHeadline(brand, { w: 1920, h: 1080, title: opt.title || "TODAY'S WEATHER RISKS", subtitle: opt.subtitle, color: top && top.color, style, projection, layers: [], source: attribution });
+      const m = r.objects.find(o => o.type === 'MapFrame'), st = m.mapState;
+      st.fit = { extent, padding: st.fit && st.fit.padding }; st.extent = extent; st.projection = projection;
+      if (withQpf) {
+        try { const d = await NS.Providers.find(p => p.id === 'rain-fcst').fetch({}); st.layers['rain-fcst'] = { on: true, opacity: 0.85, smooth: true }; st.layerData['rain-fcst'] = { fetchedAt: Date.now(), data: d }; st.layerOrder.push('rain-fcst'); }
+        catch (e) { toast('The WPC rainfall forecast could not be loaded (' + e.message + '); the graphic shows the risk outlines only.', 'err', 8000); }
+      }
+      ordered.forEach(i => { st.layers[i.id] = { on: true, opacity: 0.85, outline: true }; st.layerData[i.id] = { fetchedAt: Date.now(), data: i.data }; st.layerOrder.push(i.id); });
+      burns.forEach(b => { st.layers[b.id] = Object.assign({}, b.cfg); st.layerData[b.id] = { fetchedAt: Date.now(), data: b.data }; st.layerOrder.push(b.id); });
+      const ent = top && NS.legendEntries(st).find(e => e.line && (e.fill === top.color || e.stroke === top.color));
+      const callout = ent ? ent.title.replace(/^\d\/\d\s*/, '') + ' RISK\n' + ent.sub.toUpperCase() : '';
+      const p = NS.blankProject(1920, 1080, opt.title || "Today's risks", 'weather');
+      Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: Object.assign(r.fields, { callout }), fieldDefs: r.fieldDefs, templateId: 'risk-headline-hd', format: 'broadcast' });
+      p.name = (opt.title || "Today's risks") + ' ' + new Date().toISOString().slice(0, 10);
+      return p;
     }
     async function build(sel, mode, burns) {
       burns = burns || [];
