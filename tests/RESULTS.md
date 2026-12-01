@@ -58,3 +58,12 @@ Not covered: a hosted Supabase project, OBS's own CEF browser, real email delive
 - Smooth model loading: `modelloop` 9/9 (every animation frame watched during an hour step: all 68 patches visible throughout, old → old+new → new), `models` 21, `gif` 10.
 - Model display quality (smoothing, 10 dBZ radar start, patch overlap, edge feather, WebP 0.98, full color, white labels): before/after renders checked; `models` 21, `modelloop` 9, `gif` 10, `regional` 12.
 - Hour-to-hour transitions: `modelloop` 11/11 (map crossfade: old hour fades to 0 with a transition, Play fade = 75% of speed), `gif` 13/13 (3 hours + 2 blends each = 7 frames, 300/220/220 ms timing, blend frames lie between the hours).
+
+## Phase 4: Live Map, Producer Deck, OBS map output (2026-12-01)
+Local Supabase stack (CLI 2.122.1) with all migrations including `20261201120000` / `20261201120500`, headless Chromium (software WebGL), real public data (MRMS via Sentinel's CDN, NEXRAD Level 3 from the Unidata bucket, NWS, NIFC).
+- `tests/livemap-unit.test.mjs`: 37 passed, 0 failed (state schema, Sentinel wire round-trip, shared-clock frame timing, annotations, action validation, macros, live-mode guard, default profiles, import validation).
+- `tests/cloud/livemap.test.mjs`: 73 passed, 0 failed. Found and fixed while writing it: a preview save created the map row with an empty live state at version 0, which `bc_map_output_state` handed to OBS outputs (Sentinel's output would have drawn a default map instead of standing by).
+- `tests/cloud/livemap.e2e.mjs`: 62 passed, 0 failed (Studio A → Deck C → OBS output B at 1920×1080 and 3840×2160; Take Live reached the output in ~0.1 s locally). Found and fixed: the output's standby card stayed visible after Take Live (CSS `display:flex` overrode `hidden` on the output page).
+- Existing cloud suites: `backend` 114/114 (115 on a fresh DB: one check runs only with a single admin; the per-token rate-limit check is a fixed-window timing flake that passed on re-run), `map` 41/41, `relay` 14/14, `live.e2e` 63/63, `reporters.e2e` 11/11 (the last two updated for `#/live/<id>/graphics`). `controlcenter.e2e` needs a Sentinel dev server and was not run.
+- `run-all.sh` (27 suites): all pass except `tabs` (CAL FIRE CORS on a local server, no Netlify proxy), `modelruns` (live HRRR run-picker labelling) and `animate` (GIF stage timeout); each fails the same way on the pre-change commit `4461400`. `modelloop` timed out once and passed 14/14 on re-run.
+- Not validated in OBS itself.

@@ -5,10 +5,13 @@
   NS.config = { token: '', style: '', projection: null, brand: null };
   NS.loadConfig = async function () {
     try {
-      const r = await fetch('config.json', { cache: 'no-store' });
+      const r = await fetch(NS.configUrl || 'config.json', { cache: 'no-store' });   // pages at deep paths (Producer Deck, OBS outputs) set NS.configUrl = '/config.json'
       if (r.ok) { const c = await r.json(); ['token', 'style'].forEach(k => { if (typeof c[k] === 'string' && !/REPLACE_ME/.test(c[k])) NS.config[k] = c[k]; }); NS.config.projection = c.projection || null;
         if (c.supabase && typeof c.supabase === 'object') NS.config.supabase = { url: c.supabase.url, anonKey: c.supabase.anonKey };   // validated in cloud.js
         // Sentinel (embedded live map panel in Live Broadcast Control): https origin, local http for development, or "off".
+        // Live Map: Sentinel's MRMS radar-mosaic frames (CDN base, or "off") and GOES GLM lightning file (public bucket base).
+        if (typeof c.mrmsFrames === 'string' && (c.mrmsFrames === 'off' || /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(c.mrmsFrames))) NS.config.mrmsFrames = c.mrmsFrames;
+        if (typeof c.lightningUrl === 'string' && /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(c.lightningUrl)) NS.config.lightningUrl = c.lightningUrl;
         if (c.modelCache === false) NS.config.modelCache = false;   // Supabase model-render cache off
         if (typeof c.modelFrames === 'string' && /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(c.modelFrames)) NS.config.modelFrames = c.modelFrames;   // AWS model frames (Sentinel's weather-models CDN)
         if (typeof c.sentinelUrl === 'string' && (c.sentinelUrl === 'off' || /^https:\/\/[\w.-]+(:\d+)?\/?$|^http:\/\/([\w-]+\.)?(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(c.sentinelUrl))) NS.config.sentinelUrl = c.sentinelUrl;

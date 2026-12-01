@@ -39,8 +39,8 @@ await A.ev(() => { const e = NS.App.editor.ed; Object.assign(e.p.fields, { sourc
 const srcProject = await A.ev(() => NS.App.editor.ed.p.id);
 await back(A); await A.page.goto(SITE + 'index.html#/live'); await A.page.waitForSelector('#newSessionTitle');
 await A.page.fill('#newSessionTitle', 'Test Fire live ' + tag); await A.page.selectOption('#newSessionType', 'wildfire'); await A.page.fill('#newSessionIncident', 'Test Fire');
-await A.page.click('#createSession'); await A.page.waitForSelector('#liveSession #liveStatus', { timeout: 15000 });
-const sessionId = A.page.url().split('#/live/')[1];
+await A.page.click('#createSession'); await A.page.waitForFunction(() => /^#\/live\/[0-9a-f-]{36}$/.test(location.hash), null, { timeout: 15000 });   // lands on the session's Live Map (Phase 4)
+const sessionId = A.page.url().split('#/live/')[1]; await A.page.goto(SITE + 'index.html#/live/' + sessionId + '/graphics'); await A.page.waitForSelector('#liveSession #liveStatus', { timeout: 15000 });
 check('A: broadcast session created and opened', /^[0-9a-f-]{36}$/.test(sessionId), sessionId);
 await A.page.waitForFunction(() => /Realtime connected/.test(document.getElementById('liveConn').textContent), null, { timeout: 15000 }).catch(() => {});
 check('A: console shows Realtime connection status', /Realtime connected/.test(await A.page.innerText('#liveConn')), await A.page.innerText('#liveConn'));
@@ -83,7 +83,7 @@ check('A: console shows the output as healthy (it reported rendering seq 1)', aw
 check('A: console shows who changed the live graphic and when', /Last change: take by producer/.test(await A.page.innerText('#liveLast')));
 
 // ---------------- Computer C: second producer cannot publish
-const Cc = await computer('C'); await signIn(Cc, 'producer2'); await Cc.page.goto(SITE + 'index.html#/live/' + sessionId); await Cc.page.waitForSelector('#liveStatus');
+const Cc = await computer('C'); await signIn(Cc, 'producer2'); await Cc.page.goto(SITE + 'index.html#/live/' + sessionId + '/graphics'); await Cc.page.waitForSelector('#liveStatus');
 // Regression: overlapping re-renders (one superseded before it is attached) must not stop the visible console.
 await Cc.ev(id => NS.Live.view(id), sessionId);   // a console built but never attached (what a superseded render leaves behind)
 await Cc.page.waitForTimeout(3000);
@@ -94,7 +94,7 @@ check('C: calling the server directly is refused too (server-side enforcement)',
 
 // ---------------- Update Live with a full-screen card and a cut
 await A.ev(() => NS.App.newFromTemplate('nwtt-technical')); await A.page.waitForSelector('#workspace canvas'); await A.page.click('#saveBtn'); await A.page.waitForTimeout(500);
-const card = await A.ev(() => NS.App.editor.ed.p.id); await back(A); await A.page.goto(SITE + 'index.html#/live/' + sessionId); await A.page.waitForSelector('#pickGraphic');
+const card = await A.ev(() => NS.App.editor.ed.p.id); await back(A); await A.page.goto(SITE + 'index.html#/live/' + sessionId + '/graphics'); await A.page.waitForSelector('#pickGraphic');
 await A.page.selectOption('#pickGraphic', 'l:' + card); await A.page.click('#sendPreview'); await A.page.selectOption('#pvTransition', 'cut'); await confirmDlg(A.page, 'Preview');
 await A.page.waitForFunction(() => !document.getElementById('updateLive').disabled, null, { timeout: 30000 });
 await A.page.click('#updateLive'); await confirmDlg(A.page, 'Update Live');
@@ -189,7 +189,7 @@ check('viewer cannot create OBS outputs (server refuses)', !!vTry, vTry);
 // ---------------- ending the session revokes outputs and blocks publishing
 const B2url = await (async () => { const r = await U.producer2.c.rpc('bc_issue_output_token', { p_session: sessionId, p_label: 'second' }); return SITE + 'broadcast/output.html#t=' + r.data.token; })();
 const B2 = await computer('B2', { viewport: { width: 1920, height: 1080 } }); await B2.page.goto(B2url); await waitOut(B2, () => /rendered|idle/.test(window.__nwttOutput.status));
-await Cc.page.goto(SITE + 'index.html#/live/' + sessionId); await Cc.page.waitForSelector('[data-status="ended"]');
+await Cc.page.goto(SITE + 'index.html#/live/' + sessionId + '/graphics'); await Cc.page.waitForSelector('[data-status="ended"]');
 await Cc.page.click('[data-status="ended"]'); await confirmDlg(Cc.page, 'End session');
 check('ending the session stops its outputs immediately', await waitOut(B2, () => /ended|revoked/.test(window.__nwttOutput.status) && !document.querySelector('#stage img'), null, 15000), await out(B2));
 
@@ -227,7 +227,7 @@ check('cloud unreachable: Studio still loads and local editing works', await dp.
 await dp.goto(SITE + 'index.html#/live'); await dp.waitForTimeout(1500);
 check('cloud unreachable: Live Broadcast Control says so and offers the PNG fallback', /unreachable|Sign in/.test(await dp.innerText('main')) && await dp.isVisible('text=Download fallback holding cards'), await dp.innerText('main'));
 const E = await b.newContext(); await E.route('**/config.json', async r => { const res = await r.fetch(); const j = await res.json(); delete j.supabase; r.fulfill({ response: res, json: j }); }); const ep = await E.newPage(); await ep.goto(SITE + 'index.html#/live'); await ep.waitForSelector('#nav a', { state: 'attached' }); await ep.waitForTimeout(1000);
-check('no cloud configured: Live Broadcast Control explains it and keeps the Phase 1 PNG workflow', /needs the shared cloud/.test(await ep.innerText('main')) && !(await ep.isVisible('#cloudChip')));
+check('no cloud configured: Live Broadcast Control explains it and keeps the Phase 1 PNG workflow', /needs? the shared cloud/.test(await ep.innerText('main')) && !(await ep.isVisible('#cloudChip')));
 check('a service-role key in config.json is refused by the browser', await ep.evaluate(sk => NS.Cloud.safeConfig({ url: 'https://x.supabase.co', anonKey: sk }) === 'secret' && NS.Cloud.safeConfig({ url: 'https://x.supabase.co', anonKey: 'sb_secret_abc' }) === 'secret', (await import('./env.mjs')).SERVICE));
 await D.close(); await E.close();
 

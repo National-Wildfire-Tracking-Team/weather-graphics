@@ -1,0 +1,421 @@
+/* Live Map renderer (Phase 4): draws a Live Map state (lmstate.js) on a Mapbox GL map, with on-air overlays.
+   The SAME renderer runs the Studio's preview and on-air monitor, the Producer Deck previews and the OBS output, so
+   a producer previews exactly what airs. The map is created once and updated in place (style swaps only when the
+   basemap changes); sources are shared feeds (lmdata.js) and only change when their data changes.
+   Camera zoom in the state is the zoom at a 1920 px wide output; a smaller or larger container adds log2(width/1920)
+   so every screen frames the same geography. Radar frames are picked from the server clock (State.frameIndex), so
+   every screen shows the same frame at the same moment.
+   Honesty rules: the overlays name the frame actually on screen (not the one requested), label past frames, delayed
+   radar and stale data, and never show an expired warning as current. */
+(function () {
+  const S = () => NS.LiveMap.State, D = () => NS.LiveMap.Data;
+  const fmtT = (t, opts) => t ? new Date(t).toLocaleTimeString([], Object.assign({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }, opts || {})) : '—';
+  const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'; };
+  const EMPTY = { type: 'FeatureCollection', features: [] };
+  const BLANK = (() => { try { const c = document.createElement('canvas'); c.width = c.height = 1; return c.toDataURL(); } catch (e) { return ''; } })();
+  const TRANSPARENT_STYLE = { version: 8, name: 'Transparent', glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: {}, layers: [] };
+  const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'], FONT_M = ['DIN Pro Medium', 'Arial Unicode MS Regular'];
+
+  class Renderer {
+    constructor(el, opts) {
+      this.el = el; this.opts = Object.assign({ interactive: true, overlays: true, mode: 'preview' }, opts || {});
+      this.now = this.opts.now || (() => Date.now());
+      this.state = null; this.map = null; this.styleId = null; this.unsubs = new Map(); this.frameShown = null; this.destroyed = false; this.conn = { ok: true };
+      this.wrap = document.createElement('div'); this.wrap.className = 'lm-wrap'; el.append(this.wrap);
+      this.mapEl = document.createElement('div'); this.mapEl.className = 'lm-map'; this.wrap.append(this.mapEl);
+      if (this.opts.overlays) { this.ov = new Overlays(this.wrap, this); }
+      this.ready = this._init();
+    }
+    zoff() { return Math.log2(Math.max(50, this.mapEl.clientWidth || S().DESIGN_W) / S().DESIGN_W); }
+    styleUrl(id) {
+      if (id === 'transparent') return TRANSPARENT_STYLE;
+      const st = NS.STYLES[id] || NS.STYLES.dark; const u = st.url; return u || NS.STYLES.dark.url;
+    }
+    async _init() {
+      if (!NS.config.token) throw new Error('No Mapbox token configured (config.json → token).');
+      mapboxgl.accessToken = NS.config.token;
+      const s = this.state || S().defaultState();
+      this.styleId = s.style;
+      this.map = new mapboxgl.Map({ container: this.mapEl, style: this.styleUrl(s.style), center: s.camera.center, zoom: s.camera.zoom + this.zoff(), bearing: s.camera.bearing, pitch: s.camera.pitch,
+        projection: 'mercator', interactive: this.opts.interactive, attributionControl: false, logoPosition: 'bottom-right', fadeDuration: 0, preserveDrawingBuffer: !!this.opts.preserve,
+        maxPitch: 60, dragRotate: this.opts.interactive, pitchWithRotate: false });
+      this.map.on('error', e => { this.lastError = (e && e.error && e.error.message) || String(e); });
+      await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
+      this.map.on('style.load', () => this._installAll());
+      this.map.on('moveend', e => { if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); });
+      this.map.on('zoom', () => { if (this.ov) this.ov.scaleBar(); });
+      if (this.opts.onPick) this.map.on('click', e => this._pick(e));
+      this._ro = new ResizeObserver(() => { if (this.map) { this.map.resize(); if (this.state) this._camera(this.state, true); if (this.ov) this.ov.fit(); } }).observe(this.mapEl);
+      this._installAll();
+      this.tick = setInterval(() => this._tick(), 120);
+      this.slow = setInterval(() => { if (this.ov) this.ov.update(); this._applyData(); }, 5000);
+      return this;
+    }
+    camera() { const m = this.map, c = m.getCenter(); return { center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +(m.getZoom() - this.zoff()).toFixed(3), bearing: +m.getBearing().toFixed(1), pitch: +m.getPitch().toFixed(1) }; }
+
+    /* ---------- state ---------- */
+    async setState(st, o) {
+      o = o || {}; const prev = this.state, s = this.state = S().normalize(st);
+      await this.ready;
+      if (this.destroyed) return;
+      if (s.style !== this.styleId) { this.styleId = s.style; this.map.setStyle(this.styleUrl(s.style)); /* style.load → _installAll */ }
+      if (!o.keepCamera) this._camera(s, !prev || o.instant, prev);
+      this._subscribe(); this._applyAll();
+      if (this.ov) this.ov.update();
+    }
+    _camera(s, instant, prev) {
+      const m = this.map, c = s.camera, z = c.zoom + this.zoff(), cur = m.getCenter();
+      if (Math.abs(cur.lng - c.center[0]) < 1e-5 && Math.abs(cur.lat - c.center[1]) < 1e-5 && Math.abs(m.getZoom() - z) < 0.005 && Math.abs(m.getBearing() - c.bearing) < 0.1 && Math.abs(m.getPitch() - c.pitch) < 0.1) return;
+      const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const opts = { center: c.center, zoom: z, bearing: c.bearing, pitch: c.pitch };
+      if (instant || reduce || s.transition.type === 'cut' || s.transition.durationMs === 0 || (prev && prev === s)) m.jumpTo(opts);
+      else if (s.transition.type === 'ease') m.easeTo(Object.assign(opts, { duration: s.transition.durationMs }));
+      else m.flyTo(Object.assign(opts, { duration: s.transition.durationMs, essential: true }));
+    }
+    setConnection(c) { this.conn = c; if (this.ov) this.ov.update(); }
+
+    /* ---------- feeds in use ---------- */
+    wanted() {
+      const s = this.state, L = k => s.layers[k].on, w = [];
+      if (L('radar')) { if (s.radar.source === 'mosaic') w.push(['mrms', D().feeds.mrms]); else { w.push(['stations', D().feeds.stations]); const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product)]); } }
+      if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
+      [['fires', 'fires'], ['perimeters', 'perimeters'], ['tropical', 'tropical'], ['counties', 'counties'], ['lsr', 'lsr'], ['lightning', 'lightning'], ['obs', 'obs']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
+      if (s.selected.incident && !L('fires')) w.push(['fires', D().feeds.fires]);
+      if (L('satellite')) w.push(['sat', D().satFeed(s.satellite.product)]);
+      return w;
+    }
+    _subscribe() {
+      const want = new Map(this.wanted().map(([k, f]) => [f.id, f]));
+      for (const [id, un] of this.unsubs) if (!want.has(id)) { un(); this.unsubs.delete(id); }
+      for (const [id, f] of want) if (!this.unsubs.has(id)) this.unsubs.set(id, f.use(() => { this._applyData(); if (this.ov) this.ov.update(); }));
+    }
+    siteId() {
+      const s = this.state; if (s.radar.source !== 'site') return null;
+      if (s.radar.site && !s.radar.autoSite) return s.radar.site;
+      const st = D().feeds.stations.data; if (!st) return s.radar.site;
+      const n = NS.Nexrad.nearestStation(st, s.camera.center[0], s.camera.center[1], s.radar.product === 'reflectivity' || s.radar.product === 'velocity');
+      return s.radar.autoSite ? (n && n.id) || s.radar.site : s.radar.site || (n && n.id);
+    }
+
+    /* ---------- map layers ---------- */
+    _before() { const ls = (this.map.getStyle() || {}).layers || []; const l = ls.find(x => x.type === 'symbol' && !/^lm-/.test(x.id)); return l ? l.id : undefined; }
+    _installAll() {
+      const m = this.map; if (!m || !m.getStyle()) return;
+      const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
+      const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
+      this._satKey = null;
+      add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
+      add({ id: 'lm-counties-line', type: 'line', source: 'lm-counties', layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.3, 8, 0.9] } });
+      add({ id: 'lm-perim-fill', type: 'fill', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'fill-color': '#FF6A1F', 'fill-opacity': 0.35 } });
+      add({ id: 'lm-perim-line', type: 'line', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'line-color': '#FFB15C', 'line-width': 2 } });
+      add({ id: 'lm-alerts-fill', type: 'fill', source: 'lm-alerts', layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['case', ['>=', ['get', 'rank'], 4], 0.18, 0.12] } });
+      add({ id: 'lm-alerts-case', type: 'line', source: 'lm-alerts', layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': '#05080C', 'line-width': ['case', ['>=', ['get', 'rank'], 4], 5.5, 3.5], 'line-opacity': 0.85 } });
+      add({ id: 'lm-alerts-line', type: 'line', source: 'lm-alerts', layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['>=', ['get', 'rank'], 4], 3, 1.8] } });
+      add({ id: 'lm-trop-fill', type: 'fill', source: 'lm-trop', filter: ['==', ['get', 'nhcKind'], 'cone'], layout: { visibility: 'none' }, paint: { 'fill-color': '#E8EDF3', 'fill-opacity': 0.22 } });
+      add({ id: 'lm-trop-line', type: 'line', source: 'lm-trop', filter: ['in', ['get', 'nhcKind'], ['literal', ['cone', 'forecastTrack', 'pastTrack']]], layout: { visibility: 'none' },
+        paint: { 'line-color': ['match', ['get', 'nhcKind'], 'forecastTrack', '#F2B53D', '#E8EDF3'], 'line-width': ['match', ['get', 'nhcKind'], 'cone', 1.4, 3], 'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } });
+      add({ id: 'lm-trop-pts', type: 'circle', source: 'lm-trop', filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]], layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1.2 } });
+      add({ id: 'lm-lsr', type: 'circle', source: 'lm-lsr', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 8, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.2 } });
+      add({ id: 'lm-ltg', type: 'circle', source: 'lm-ltg', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 3.5], 'circle-color': ['get', 'color'], 'circle-opacity': 0.95 } });
+      add({ id: 'lm-obs', type: 'symbol', source: 'lm-obs', minzoom: 5.5, layout: { visibility: 'none', 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 13, 'text-padding': 6 }, paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.6 } });
+      // Top of the stack: incidents, the selected warning / incident, annotations, drawing draft.
+      add({ id: 'lm-fires', type: 'circle', source: 'lm-fires', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['case', ['==', ['get', 'big'], 1], 5, 3], 9, ['case', ['==', ['get', 'big'], 1], 10, 6]], 'circle-color': '#FF5A1F', 'circle-stroke-color': '#FFF3E0', 'circle-stroke-width': 1.5 } }, true);
+      add({ id: 'lm-fires-lbl', type: 'symbol', source: 'lm-fires', filter: ['==', ['get', 'big'], 1], minzoom: 5, layout: { visibility: 'none', 'text-field': ['upcase', ['get', 'name']], 'text-font': FONT, 'text-size': 13, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#FFD9C2', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.6 } }, true);
+      add({ id: 'lm-focus-case', type: 'line', source: 'lm-focus', paint: { 'line-color': '#05080C', 'line-width': 8, 'line-opacity': 0.9 } }, true);
+      add({ id: 'lm-focus-line', type: 'line', source: 'lm-focus', paint: { 'line-color': '#FFFFFF', 'line-width': 3.5 } }, true);
+      add({ id: 'lm-focus-pt', type: 'circle', source: 'lm-focus', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 18, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3 } }, true);
+      if (!m.hasImage('lm-arrowhead')) { const N = 64, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(N / 2, 4); x.lineTo(N - 8, N - 8); x.lineTo(N / 2, N - 20); x.lineTo(8, N - 8); x.closePath(); x.fill(); m.addImage('lm-arrowhead', x.getImageData(0, 0, N, N), { sdf: true, pixelRatio: 2 }); }
+      const P = ['==', ['geometry-type'], 'Polygon'], Ln = ['==', ['geometry-type'], 'LineString'], Pt = ['==', ['geometry-type'], 'Point'];
+      add({ id: 'lm-ann-fill', type: 'fill', source: 'lm-ann', filter: ['all', P, ['==', ['get', 'kind'], 'area']], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.25 } }, true);
+      add({ id: 'lm-ann-case', type: 'line', source: 'lm-ann', filter: ['any', P, Ln], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#05080C', 'line-width': ['+', ['get', 'width'], 3], 'line-opacity': 0.75 } }, true);
+      add({ id: 'lm-ann-line', type: 'line', source: 'lm-ann', filter: ['any', P, Ln], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': ['case', ['==', ['get', 'kind'], 'measure'], ['literal', [2, 1.2]], ['literal', [1, 0]]] } }, true);
+      add({ id: 'lm-ann-head', type: 'symbol', source: 'lm-ann', filter: ['==', ['get', 'kind'], 'arrowhead'], layout: { 'icon-image': 'lm-arrowhead', 'icon-size': ['/', ['+', ['get', 'width'], 6], 9], 'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': '#05080C', 'icon-halo-width': 1.5 } }, true);
+      add({ id: 'lm-ann-pt', type: 'circle', source: 'lm-ann', filter: ['all', Pt, ['==', ['get', 'kind'], 'marker']], paint: { 'circle-radius': ['+', ['get', 'width'], 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5 } }, true);
+      add({ id: 'lm-ann-text', type: 'symbol', source: 'lm-ann', filter: ['all', ['has', 'text'], ['!=', ['get', 'kind'], 'arrowhead']], layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['case', ['==', ['get', 'kind'], 'label'], 26, 18],
+        'symbol-placement': ['case', ['==', ['get', 'kind'], 'measure'], 'line-center', 'point'], 'text-anchor': ['case', ['==', ['get', 'kind'], 'marker'], 'top', 'center'], 'text-offset': ['case', ['==', ['get', 'kind'], 'marker'], ['literal', [0, 1.1]], ['literal', [0, 0]]],
+        'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 14 }, paint: { 'text-color': ['case', ['==', ['get', 'kind'], 'label'], ['get', 'color'], '#FFFFFF'], 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
+      add({ id: 'lm-draft-line', type: 'line', source: 'lm-draft', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'color'], '#FFFFFF'], 'line-width': ['coalesce', ['get', 'width'], 3], 'line-dasharray': [1.5, 1] } }, true);
+      add({ id: 'lm-draft-pt', type: 'circle', source: 'lm-draft', filter: Pt, paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF' } }, true);
+      this._radarKey = null; this._rcKey = null; this._dataKeys = {}; this._data = {}; this._alertKey = null;
+      if (this.state) this._applyAll();
+    }
+    _vis(ids, on) { ids.forEach(id => { if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }); }
+    _applyAll() { if (!this.map || !this.state || !this.map.getLayer('lm-radar')) return; this._applyBase(); this._applyData(); this._applyAnn(); this._radar(true); }
+    _applyBase() {
+      const m = this.map, s = this.state, layers = (m.getStyle() || {}).layers || [];
+      S().LAYERS.filter(l => l.base).forEach(l => { const t = (NS.STYLE_TOGGLES || []).find(x => x.id === l.base); if (!t) return;
+        layers.forEach(x => { if (!/^lm-/.test(x.id) && t.re.test(x.id)) { try { m.setLayoutProperty(x.id, 'visibility', s.layers[l.key].on ? 'visible' : 'none'); } catch (e) {} } }); });
+    }
+    _set(src, key, data) { if (this._dataKeys[src] === key) return; const so = this.map.getSource(src); if (!so) return; so.setData(data || EMPTY); this._dataKeys[src] = key; (this._data = this._data || {})[src] = data || EMPTY; }
+    _applyData() {
+      const m = this.map, s = this.state; if (!m || !s || !m.getLayer('lm-radar')) return;
+      const L = k => s.layers[k].on, F = D().feeds, now = this.now();
+      this._vis(['lm-counties-line'], L('counties')); if (L('counties') && F.counties.data) this._set('lm-counties', F.counties.fetchedAt, F.counties.data);
+      this._vis(['lm-perim-fill', 'lm-perim-line'], L('perimeters')); if (L('perimeters') && F.perimeters.data) { this._set('lm-perim', F.perimeters.fetchedAt, F.perimeters.data); m.setPaintProperty('lm-perim-fill', 'fill-opacity', 0.45 * s.layers.perimeters.opacity); }
+      this._vis(['lm-trop-fill', 'lm-trop-line', 'lm-trop-pts'], L('tropical')); if (L('tropical') && F.tropical.data) this._set('lm-trop', F.tropical.fetchedAt, F.tropical.data);
+      this._vis(['lm-lsr'], L('lsr')); if (L('lsr') && F.lsr.data) this._set('lm-lsr', F.lsr.fetchedAt, F.lsr.data);
+      this._vis(['lm-obs'], L('obs')); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
+      this._vis(['lm-fires', 'lm-fires-lbl'], L('fires')); if (F.fires.data) { this._set('lm-fires', F.fires.fetchedAt, F.fires.data); this._follow(); }
+      this._vis(['lm-ltg'], L('lightning'));
+      if (L('lightning') && F.lightning.data) {   // age bands recomputed each refresh; flashes older than 15 min dropped
+        const k = F.lightning.fetchedAt + '|' + Math.floor(now / 30000);
+        if (this._dataKeys['lm-ltg'] !== k) this._set('lm-ltg', k, { type: 'FeatureCollection', features: F.lightning.data.features.map(f => { const a = (now - f.properties.t) / 60000; return a > 15 ? null : { type: 'Feature', geometry: f.geometry, properties: { color: a < 2 ? '#FFFFFF' : a < 5 ? '#FFE14D' : a < 10 ? '#FF9F1C' : '#FF4D2E' } }; }).filter(Boolean) });
+      }
+      // alerts (only types switched on; expired alerts dropped)
+      const events = D().eventsFor(s.layers), anyAlerts = events === null || events.length;
+      this._vis(['lm-alerts-fill', 'lm-alerts-case', 'lm-alerts-line'], !!anyAlerts);
+      if (F.alerts.data && (anyAlerts || s.selected.warning)) {
+        const key = F.alerts.fetchedAt + '|' + JSON.stringify(events) + '|' + Math.floor(now / 60000);
+        if (this._alertKey !== key) { this._alertKey = key; const my = key;
+          D().alertFeatures(anyAlerts ? events : []).then(fc => { if (this._alertKey !== my || this.destroyed) return; this.alertNotes = fc.notes; this._set('lm-alerts', my, fc); this._focus(); if (this.ov) this.ov.update(); }); }
+      }
+      this._satellite(); this._focus();
+    }
+    _satellite() {
+      const m = this.map, s = this.state, on = s.layers.satellite.on, f = on && D().satFeed(s.satellite.product), d = f && f.data;
+      const key = on && d ? d.tiles : null;
+      if (key !== this._satKey) {
+        if (m.getLayer('lm-sat')) m.removeLayer('lm-sat'); if (m.getSource('lm-sat')) m.removeSource('lm-sat');
+        if (key) { m.addSource('lm-sat', { type: 'raster', tiles: [d.tiles], tileSize: 256, maxzoom: d.maxzoom }); m.addLayer({ id: 'lm-sat', type: 'raster', source: 'lm-sat', paint: { 'raster-fade-duration': 0 } }, 'lm-radar'); }
+        this._satKey = key;
+      }
+      if (m.getLayer('lm-sat')) m.setPaintProperty('lm-sat', 'raster-opacity', s.layers.satellite.opacity);
+    }
+    /* Selected warning outline (official polygon / zones) or incident ring. An expired warning loses its outline. */
+    _focus() {
+      const s = this.state, w = s.selected.warning, i = s.selected.incident, feats = [];
+      if (w && !(w.expires && Date.parse(w.expires) <= this.now())) {
+        const data = this._data && this._data['lm-alerts'];
+        const fs = (data ? data.features : []).filter(f => f.properties.id === w.id);
+        if (fs.length) fs.forEach(f => feats.push({ type: 'Feature', geometry: f.geometry, properties: {} }));
+        else { const a = (D().feeds.alerts.data || []).find(x => x.id === w.id); if (a && a.geometry) feats.push({ type: 'Feature', geometry: a.geometry, properties: {} }); }
+      }
+      if (i) { const f = this.incident(); const c = f ? f.geometry.coordinates : i.center; if (c) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} }); }
+      this._set('lm-focus', JSON.stringify([w && w.id, i && i.id, feats.length, D().feeds.alerts.fetchedAt, D().feeds.fires.fetchedAt]), { type: 'FeatureCollection', features: feats });
+    }
+    incident() { const i = this.state && this.state.selected.incident, d = D().feeds.fires.data; return i && d ? d.features.find(f => f.properties.id === i.id) : null; }
+    /* Follow the selected incident: re-centre when its reported location moves (data permitting). */
+    _follow() {
+      const s = this.state; if (!s.selected.follow || !s.selected.incident || !this.opts.follow) return;
+      const f = this.incident(); if (!f) return; const c = f.geometry.coordinates, cur = this.map.getCenter();
+      if (S().distKm([cur.lng, cur.lat], c) > 1) this.map.easeTo({ center: c, duration: 1500 });
+    }
+    _applyAnn() {
+      const fs = []; this.state.annotations.features.forEach(f => { fs.push(f);
+        if (f.properties.kind === 'arrow' && f.geometry.coordinates.length > 1) fs.push({ type: 'Feature', geometry: { type: 'Point', coordinates: f.geometry.coordinates[f.geometry.coordinates.length - 1] }, properties: { kind: 'arrowhead', heading: f.properties.heading || 0, color: f.properties.color, width: f.properties.width } }); });
+      this._set('lm-ann', JSON.stringify(this.state.annotations), { type: 'FeatureCollection', features: fs });
+    }
+    setDraft(fc) { const so = this.map && this.map.getSource('lm-draft'); if (so) so.setData(fc || EMPTY); }
+
+    /* ---------- radar ---------- */
+    radarFrames() {
+      const s = this.state; if (!s || !s.layers.radar.on) return null;
+      if (s.radar.source === 'mosaic') {
+        const f = D().feeds.mrms; if (f.unconfigured) return { error: 'Radar mosaic not configured (config.json → mrmsFrames)', feed: f };
+        const m = f.data; if (!m) return { error: f.error, loading: !f.error, feed: f };
+        const p = m.products[s.radar.product]; if (!p || p.status !== 'ok' || !(p.frames || []).length) return { error: (p && p.error) || 'This radar product is unavailable right now', feed: f };
+        return { kind: 'mosaic', feed: f, frames: p.frames.map(x => ({ id: x.id, time: Date.parse(x.time) })), product: p, manifest: m, stale: Date.now() - Date.parse(p.latest || p.frames[p.frames.length - 1].time) > (m.staleAfterSeconds || 600) * 1000 };
+      }
+      const site = this.siteId(); if (!site) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No radar station selected' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
+      const f = D().siteFeed(site, s.radar.product); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
+      return { kind: 'site', feed: f, site, station: f.data.site, frames: f.data.scans.map(x => ({ id: x.key, time: x.time })), stale: Date.now() - f.data.scans[f.data.scans.length - 1].time > 20 * 60000 };
+    }
+    _tick() { if (this.state && this.state.layers.radar.on) this._radar(false); if (this.ov && Date.now() - (this._ovT || 0) > 1000) { this._ovT = Date.now(); this.ov.clock(); } }
+    _radar(force) {
+      const m = this.map, s = this.state; if (!m || !m.getLayer('lm-radar')) return;
+      const R = this.rf = this.radarFrames();
+      if (!R || !R.frames) { this._vis(['lm-radar'], false); this.frameShown = null; return; }
+      const times = R.frames.map(f => new Date(f.time).toISOString()), idx = S().frameIndex(s.radar, times, this.now());
+      const want = R.frames[idx], key = R.kind + '|' + want.id + '|' + s.radar.product;
+      this.frameWanted = want;
+      if (R.kind === 'site' && s.radar.playing) this._prefetch(R);   // decode the loop's scans in the background
+      if (key === this._radarKey && !force) { m.setPaintProperty('lm-radar', 'raster-opacity', s.layers.radar.opacity); return; }
+      if (R.kind === 'mosaic') {
+        const res = !s.radar.playing && m.getZoom() > 5.5 ? 'hi' : 'lo', url = D().mrmsFrameUrl(R.manifest, s.radar.product, want.id, res);
+        this._radarKey = key; this._show(url, R.manifest.image.coordinates, D().mrmsRasterColor(R.product), want);
+        if (s.radar.playing) R.frames.slice(Math.max(0, R.frames.length - s.radar.frames)).forEach(f => { const im = new Image(); im.src = D().mrmsFrameUrl(R.manifest, s.radar.product, f.id, 'lo'); });   // warm the cache
+      } else {
+        const p = D().scanImage(want.id); this._radarKey = key;
+        p.then(img => { if (this._radarKey !== key || this.destroyed) return; this._show(img.url, img.coordinates, null, want, img); },
+          e => { if (this._radarKey === key) { this.radarError = e.message; this._radarKey = null; } });
+      }
+    }
+    _prefetch(R) { const k = R.frames.map(f => f.id).join(); if (this._pref === k) return; this._pref = k;
+      (async () => { for (const f of R.frames.slice(Math.max(0, R.frames.length - this.state.radar.frames))) { if (this._pref !== k || this.destroyed) return; try { await D().scanImage(f.id); } catch (e) {} await new Promise(r => setTimeout(r, 30)); } })(); }
+    _show(url, coords, rasterColor, frame, img) {
+      const m = this.map, src = m.getSource('lm-radar'); if (!src) return;
+      try { src.updateImage({ url, coordinates: coords }); } catch (e) { return; }
+      if (rasterColor) { if (this._rcKey !== rasterColor) { m.setPaintProperty('lm-radar', 'raster-color', rasterColor); this._rcKey = rasterColor; } m.setPaintProperty('lm-radar', 'raster-resampling', 'linear'); }
+      else { if (this._rcKey) { m.setPaintProperty('lm-radar', 'raster-color', null); this._rcKey = null; } m.setPaintProperty('lm-radar', 'raster-resampling', 'nearest'); }
+      m.setPaintProperty('lm-radar', 'raster-opacity', this.state.layers.radar.opacity);
+      this._vis(['lm-radar'], true); this.frameShown = frame; this.scanMeta = img || null; this.radarError = null;
+      if (this.ov) this.ov.radar();
+    }
+
+    /* ---------- picking ---------- */
+    _pick(e) {
+      const m = this.map, ls = ['lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+      const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ls })[0];
+      this.opts.onPick(f ? { layer: f.layer.id, props: f.properties, geometry: f.geometry } : null, e.lngLat);
+    }
+    destroy() { this.destroyed = true; if (this._ro) this._ro.disconnect(); clearInterval(this.tick); clearInterval(this.slow); this.unsubs.forEach(u => u()); this.unsubs.clear(); try { this.map && this.map.remove(); } catch (e) {} this.map = null; this.wrap.remove(); }
+  }
+
+  /* ---------- on-air overlays (DOM, scaled to the output: 1 em = 16 px at 1920 wide × overlay size) ---------- */
+  class Overlays {
+    constructor(parent, r) {
+      this.r = r; this.el = document.createElement('div'); this.el.className = 'lm-ov'; parent.append(this.el);
+      this.slots = {}; S().POSITIONS.forEach(p => { const d = document.createElement('div'); d.className = 'lm-slot lm-' + p; this.el.append(d); this.slots[p] = d; });
+      this.standby = document.createElement('div'); this.standby.className = 'lm-standby'; this.standby.hidden = true; parent.append(this.standby);
+      this.items = {}; this.fit();
+    }
+    fit() { const w = this.r.mapEl.clientWidth || 1920, k = (this.r.state ? this.r.state.overlayScale : 1); this.el.style.fontSize = (16 * w / 1920 * k) + 'px'; this.standby.style.fontSize = (16 * w / 1920) + 'px'; }
+    item(key, cls) { let e = this.items[key]; if (!e) { e = this.items[key] = document.createElement('div'); e.dataset.ov = key; } e.className = 'lm-item ' + (cls || ''); return e; }
+    put(key, pos, html, cls) {
+      const e = this.item(key, cls); if (html == null) { e.remove(); return; }
+      if (e.innerHTML !== html) e.innerHTML = html;
+      const slot = this.slots[pos]; if (e.parentNode !== slot) slot.append(e);
+    }
+    on(k) { const s = this.r.state; return s && s.overlays[k].on; }
+    pos(k) { return this.r.state.overlays[k].pos; }
+    clock() {
+      const s = this.r.state; if (!s) return;
+      const t = this.r.now();
+      this.put('clock', this.pos('clock'), this.on('clock') ? '<b>' + esc(new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: undefined, timeZoneName: 'short' })) + '</b><span>' + esc(new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })) + '</span>' : null, 'lm-clock');
+      if (this.on('zoom') && this.r.map) this.put('zoom', this.pos('zoom'), 'ZOOM ' + (this.r.map.getZoom() - this.r.zoff()).toFixed(1), 'lm-chip'); else this.put('zoom', 'br', null);
+      this.conn();
+    }
+    conn() {
+      const c = this.r.conn || { ok: true };
+      this.put('connection', this.pos('connection') || 'tr', this.on('connection') && !c.ok ? '● ' + esc(c.label || 'RECONNECTING — showing the last received map') : null, 'lm-chip lm-warn');
+    }
+    radar() {
+      const r = this.r, s = r.state, R = r.rf, f = r.frameShown;
+      const on = s && s.layers.radar.on;
+      this.put('title', this.pos('title'), this.on('title') && on ? '<span class="lm-live">' + (s.radar.source === 'mosaic' ? 'NATIONAL RADAR' : 'SINGLE-SITE RADAR') + '</span>' + esc(S().radarTitle(Object.assign({}, s, { radar: Object.assign({}, s.radar, { site: R && R.site || s.radar.site }) }))) : null, 'lm-title');
+      let line = null, warn = false;
+      if (on && R) {
+        if (!R.frames) { line = R.loading ? 'RADAR LOADING…' : 'RADAR UNAVAILABLE' + (R.error ? ' — ' + R.error : ''); warn = !R.loading; }
+        else if (f) {
+          const last = R.frames[R.frames.length - 1];
+          if (s.radar.playing) { const first = R.frames[Math.max(0, R.frames.length - s.radar.frames)]; line = 'LOOP ' + fmtT(first.time, { timeZoneName: undefined }) + ' – ' + fmtT(last.time) + ' · FRAME ' + fmtT(f.time); }
+          else if (f.id !== last.id) { line = 'PAST FRAME ' + fmtT(f.time) + ' — NOT CURRENT'; warn = true; }
+          else line = 'FRAME ' + fmtT(f.time);
+        }
+      }
+      this.put('frameTime', this.pos('frameTime'), this.on('frameTime') && line ? esc(line) : null, 'lm-chip' + (warn ? ' lm-warn' : ''));
+      const latest = on && R && R.frames && R.frames[R.frames.length - 1];
+      this.put('latestScan', this.pos('latestScan'), this.on('latestScan') && latest ? (R.stale ? 'RADAR DELAYED · LATEST SCAN ' + fmtT(latest.time) + ' (' + ago(latest.time) + ' ago)' : 'LATEST SCAN ' + fmtT(latest.time)) : null, 'lm-chip' + (R && R.stale ? ' lm-warn' : ''));
+      const st = R && R.station;
+      this.put('station', this.pos('station'), this.on('station') && on && s.radar.source === 'site' && R && R.site ? esc(R.site + (st ? ' · ' + st.name : '') + (r.scanMeta ? ' · ' + r.scanMeta.elevation.toFixed(1) + '° · VCP ' + r.scanMeta.vcp : '') + (st && st.down ? ' · NWS REPORTS RADAR DOWN' : '')) : null, 'lm-chip');
+      this.legend();
+    }
+    legend() {
+      const r = this.r, s = r.state, R = r.rf; let html = null;
+      if (this.on('legend') && s.layers.radar.on && R && R.frames) {
+        let stops, unit, label;
+        if (R.kind === 'mosaic') { const p = R.product; unit = p.units; label = p.label; stops = (p.palette || []).filter(x => x[2] > 0).map(x => [x[0], x[1]]); }
+        else { const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops; }
+        if (stops && stops.length > 1) {
+          const n = stops.length, grad = stops.map((x, i) => x[1] + ' ' + (i / (n - 1) * 100).toFixed(1) + '%').join(',');
+          const ticks = stops.filter((x, i) => i % Math.ceil(n / 7) === 0 || i === n - 1).map(x => '<span style="left:' + (stops.indexOf(x) / (n - 1) * 100).toFixed(1) + '%">' + esc(String(Math.round(x[0] * 100) / 100)) + '</span>').join('');
+          html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + ' <small>' + esc(unit || '') + '</small></div><div class="lm-lg-bar" style="background:linear-gradient(90deg,' + grad + ')"></div><div class="lm-lg-t">' + ticks + '</div>';
+        }
+      }
+      this.put('legend', this.pos('legend'), html, 'lm-legend');
+    }
+    scaleBar() {
+      const r = this.r, s = r.state; if (!s || !r.map || !this.on('scale')) { this.put('scale', 'br', null); return; }
+      const lat = r.map.getCenter().lat, mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, r.map.getZoom())), maxMi = mpp * (r.mapEl.clientWidth * 0.12) / 1609.34;
+      const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].reduce((b, x) => x <= maxMi ? x : b, 1), px = nice * 1609.34 / mpp, em = px / parseFloat(this.el.style.fontSize || 16);
+      this.put('scale', this.pos('scale'), '<div class="lm-scalebar" style="width:' + em.toFixed(2) + 'em"></div>' + nice + ' MI', 'lm-chip lm-scale');
+    }
+    update() {
+      const r = this.r, s = r.state; if (!s) return;
+      this.fit(); this.radar(); this.clock(); this.scaleBar();
+      this.put('region', this.pos('region'), this.on('region') && s.region ? esc(s.region.toUpperCase()) : null, 'lm-chip lm-region');
+      const b = NS.config.brand || {};
+      this.put('brand', this.pos('brand'), this.on('brand') ? '<b>' + esc((b.orgName || 'NWTT').toUpperCase()) + '</b><span>' + esc((b.tagline || 'LIVE MAP').toUpperCase()) + '</span>' : null, 'lm-brand');
+      // selected warning / incident (an expired warning is not shown as current)
+      let sel = null; const w = s.selected.warning, i = s.selected.incident;
+      if (this.on('selected')) {
+        if (w) { const exp = w.expires && Date.parse(w.expires); sel = exp && exp <= r.now() ? null : '<b>' + esc((w.event || w.label).toUpperCase()) + '</b>' + (exp ? ' UNTIL ' + esc(fmtT(exp)) : '') + (w.label && w.label !== w.event ? '<span>' + esc(w.label) + '</span>' : ''); }
+        else if (i) { const f = r.incident(), p = f ? f.properties : i; sel = '<b>' + esc(String(p.name || i.label || '').toUpperCase()) + '</b>' + (p.acres != null ? ' · ' + Math.round(p.acres).toLocaleString() + ' ACRES' : '') + (p.contained != null ? ' · ' + Math.round(p.contained) + '% CONTAINED' : '') + '<span>Source: NIFC WFIGS' + (f ? '' : ' (no longer listed)') + '</span>'; }
+      }
+      this.put('selected', this.pos('selected'), sel, 'lm-selected');
+      // data freshness (only problems are shown on air)
+      const probs = [];
+      r.wanted().forEach(([k, f]) => { const st = f.status(); if (st === 'stale') probs.push(f.label.toUpperCase() + ' DELAYED' + (f.dataTime ? ' · ' + ago(f.dataTime) + ' old' : '')); if (st === 'error') probs.push(f.label.toUpperCase() + ' UNAVAILABLE'); if (st === 'off' && k !== 'mrms') probs.push(f.label.toUpperCase() + ' NOT CONFIGURED'); });
+      (r.alertNotes || []).forEach(n => probs.push(n.toUpperCase()));
+      this.put('freshness', this.pos('freshness'), this.on('freshness') && probs.length ? probs.slice(0, 4).map(esc).join('<br>') : null, 'lm-chip lm-warn');
+      // attribution: basemap + every data source shown
+      const src = new Set([s.style === 'transparent' ? null : D().ATTRIBUTION_BASE]);
+      r.wanted().forEach(([k, f]) => { if (k === 'site') src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
+      this.put('attribution', this.pos('attribution'), this.on('attribution') ? esc([...src].filter(Boolean).join(' · ')) : null, 'lm-attr');
+      // standby card
+      this.standby.hidden = !s.fallback; if (s.fallback) this.standby.innerHTML = '<b>' + esc((b.orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(s.fallback.reason || 'STANDING BY') + '</span>';
+    }
+    showStandby(text) { this.standby.hidden = !text; if (text) this.standby.innerHTML = '<b>' + esc(((NS.config.brand || {}).orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(text) + '</span>'; }
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------- annotation drawing (geographic, so it stays anchored when the map moves) ---------- */
+  class Draw {
+    constructor(r, onAdd) { this.r = r; this.onAdd = onAdd; this.tool = null; this.pts = []; this.style = { color: '#F2453D', width: 4 }; this._h = {}; }
+    setTool(t) {
+      const m = this.r.map; this.cancel(); this.tool = t;
+      const pan = !t || t === 'select'; ['dragPan', 'boxZoom', 'doubleClickZoom'].forEach(k => m[k] && m[k][pan ? 'enable' : 'disable']());
+      m.getCanvas().style.cursor = t && t !== 'select' ? 'crosshair' : '';
+      if (!this._bound) { this._bound = true;
+        m.on('mousedown', e => this._down(e)); m.on('mousemove', e => this._move(e)); m.on('mouseup', e => this._up(e)); m.on('dblclick', e => this._dbl(e));
+        m.on('touchstart', e => { if (e.points.length === 1) this._down(e); }); m.on('touchmove', e => this._move(e)); m.on('touchend', e => this._up(e)); }
+    }
+    cancel() { this.pts = []; this.dragging = false; this.r.setDraft(null); }
+    _ll(e) { return [e.lngLat.lng, e.lngLat.lat]; }
+    _draft(extra) {
+      const cs = this.pts.concat(extra ? [extra] : []), f = [];
+      if (this.tool === 'circle' && cs.length === 2) f.push(S().annotation('circle', cs, this.style));
+      else if (cs.length > 1) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: this.tool === 'area' ? cs.concat([cs[0]]) : cs }, properties: this.style });
+      cs.forEach(c => f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} }));
+      if (this.tool === 'measure' && cs.length > 1) this.r.map.getCanvas().title = S().fmtDist(S().pathKm(cs));
+      this.r.setDraft({ type: 'FeatureCollection', features: f });
+    }
+    _down(e) {
+      const t = this.tool; if (!t || t === 'select') return;
+      if (e.preventDefault) e.preventDefault();
+      const p = this._ll(e);
+      if (t === 'freehand' || t === 'circle' || t === 'arrow') { this.pts = [p]; this.dragging = true; return; }
+      if (t === 'label' || t === 'marker') { this._finish([p]); return; }
+      this.pts.push(p); this._draft();
+    }
+    _move(e) {
+      const t = this.tool; if (!t || t === 'select') return;
+      const p = this._ll(e);
+      if (this.dragging && t === 'freehand') { const m = this.r.map, a = m.project(this.pts[this.pts.length - 1]), b = e.point; if (Math.hypot(a.x - b.x, a.y - b.y) > 4) { this.pts.push(p); this._draft(); } return; }
+      if (this.dragging) { this._draft(p); return; }
+      if (this.pts.length) this._draft(p);
+    }
+    _up(e) {
+      const t = this.tool; if (!this.dragging) return; this.dragging = false;
+      const p = this._ll(e);
+      if (t === 'freehand') { if (this.pts.length > 1) this._finish(this.pts); else this.cancel(); return; }
+      const a = this.r.map.project(this.pts[0]), b = e.point || this.r.map.project(p);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 6) { this.cancel(); return; }   // a click, not a drag
+      this._finish([this.pts[0], p]);
+    }
+    _dbl(e) { const t = this.tool; if (!['line', 'area', 'measure'].includes(t)) return; e.preventDefault(); const cs = this.pts.slice(0, -1); if (cs.length >= (t === 'area' ? 3 : 2)) this._finish(cs); else this.cancel(); }
+    finishPending() { const t = this.tool; if (['line', 'area', 'measure'].includes(t) && this.pts.length >= (t === 'area' ? 3 : 2)) this._finish(this.pts); }
+    async _finish(cs) {
+      const t = this.tool, o = Object.assign({}, this.style);
+      if (t === 'label') { o.text = this.askText ? await this.askText('Label text') : 'Label'; if (!o.text) { this.cancel(); return; } }
+      if (t === 'marker' && this.askText) { const x = await this.askText('Marker label (optional)'); if (x) o.text = x; }
+      if (t === 'freehand') cs = S().simplify(cs, 0.05);
+      const f = S().annotation(t, cs, o); this.cancel(); this.r.map.getCanvas().title = '';
+      this.onAdd(f);
+    }
+  }
+
+  NS.LiveMap = Object.assign(NS.LiveMap || {}, { Renderer, Draw, fmtT, ago, esc });
+})();

@@ -27,8 +27,8 @@ await pa.click('#signInBtn'); await pa.fill('#loginEmail', U.producer.email); aw
 await pa.click('dialog[aria-label="Sign in"] .btn.primary'); await pa.waitForFunction(() => NS.Cloud.signedIn(), null, { timeout: 15000 });
 await pa.goto(SITE + 'index.html#/live'); await pa.waitForSelector('#newSessionTitle', { timeout: 15000 });
 await pa.fill('#newSessionTitle', 'Control center ' + tag); await pa.click('#createSession');
-await pa.waitForSelector('#liveSession #liveStatus', { timeout: 15000 });
-const sessionId = pa.url().split('#/live/')[1];
+await pa.waitForFunction(() => /^#\/live\/[0-9a-f-]{36}$/.test(location.hash), null, { timeout: 15000 });   // Phase 4: lands on the Live Map; Sentinel's panel is in the graphics console
+const sessionId = pa.url().split('#/live/')[1]; await pa.goto(SITE + 'index.html#/live/' + sessionId + '/graphics'); await pa.waitForSelector('#liveSession #liveStatus', { timeout: 15000 });
 check('graphics and map are on one page (Live map panel present)', await pa.isVisible('#liveMap #liveMapFrame'));
 const map = pa.frameLocator('#liveMapFrame');
 await map.locator('[data-broadcast-control]').waitFor({ timeout: 45000 }).catch(() => {});

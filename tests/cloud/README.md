@@ -38,6 +38,14 @@ Docker, Node 22 and the pre-installed Playwright Chromium are required.
    node map.test.mjs
    ```
 
+   ```bash
+   node livemap.test.mjs
+   ```
+
+   ```bash
+   node livemap.e2e.mjs
+   ```
+
 If the Supabase CLI isn't on your PATH as `npx supabase`, set `SUPABASE_CLI=/path/to/supabase`, or provide `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` from `supabase status -o env`.
 
 ## What they cover
@@ -76,3 +84,5 @@ The browser side of Phase 3 (Computer A control center → Computer B OBS output
 - **`controlcenter.e2e.mjs`** (11 checks), the one control center: Graphics Studio's Live Broadcast Control with Sentinel's map control embedded. Needs a Sentinel dev server (see the file header) and `SENTINEL_URL`; skipped otherwise. Covers: one page with graphics and the Live map panel, sign-in handed to the panel (no second sign-in), Take Live from the panel reaching an OBS map output, token refresh hand-over, Sentinel's standalone pages redirecting to the control center, a page on another origin unable to sign the panel in, and sign-out.
 - **`relay.test.mjs`** (14 checks): the field reporter relay preview login (`relay_config`, `gs_relay_preview`, `gs_set_relay_config`): admins set it, every approved role reads it, unapproved/anonymous/direct table access refused, audit without the password.
 - **`reporters.e2e.mjs`** (11 checks): the Field reporters panel in Live Broadcast Control with a simulated relay (WHEP): not configured, offline and refused states, WHEP offer + Basic auth sent only to the relay, automatic retry, list changes, unapproved accounts see nothing. Real video needs the deployed relay and a phone.
+- **`livemap.test.mjs`** (73 checks), Phase 4 backend: Map Operator role and assignment; shared preview (version conflicts, roles, validation, never on air); Take Live of an exact preview version; Sentinel's direct publish still working; lock (blocks publish / Take Live, preview still editable, admin unlock); heartbeats (server time, presence, output health); acquire / release / disconnected / admin override / transfer to an operator, audited with reasons; operators refused for graphics, members and ending; rename / remove member; deck profiles RLS; ending stops map outputs.
+- **`livemap.e2e.mjs`** (62 checks), Phase 4 browser end to end with real public data: Studio on computer A, OBS output on computer B (1920×1080 and 3840×2160), Producer Deck on computer C (another producer) and on a second device: standby, preview privacy, Take Live latency, identical framing at both resolutions, real MRMS radar and a decoded NEXRAD Level 3 velocity scan on the output, Deck button state from the synchronized state, Preview vs Live mode and control, macros, shared loop timing, annotations with undo / redo, layout persistence across devices, closing the Deck, refresh, an offline output catching up, lock, presets, viewer restrictions and revocation. Network-dependent checks are skipped (not failed) if a public source is down.

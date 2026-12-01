@@ -5,7 +5,7 @@
 (function () {
   const { h, toast } = NS.ui;
   const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js', LIB_SRI = 'sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK';
-  const ROLE_LABEL = { admin: 'Administrator', producer: 'Producer', editor: 'Graphics Editor', broadcaster: 'Broadcaster', viewer: 'Viewer' };
+  const ROLE_LABEL = { admin: 'Administrator', producer: 'Producer', operator: 'Map Operator', editor: 'Graphics Editor', broadcaster: 'Broadcaster', viewer: 'Viewer' };
   const listeners = new Set();
   const C = NS.Cloud = { configured: false, client: null, user: null, me: null, status: 'off', error: null, ROLE_LABEL, LIB };
 
@@ -99,6 +99,7 @@
     root.append(h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Role', 'Can'].map(x => h('th', {}, x)))), h('tbody', {}, [
       ['Administrator', 'Manage members and roles, organisation settings, every session; override control (audited).'],
       ['Producer', 'Create and run broadcast sessions, approve graphics, Preview / Take Live / Update Live / Clear, create OBS outputs.'],
+      ['Map Operator', 'Prepare the Live Map of sessions they are assigned to and run it when they hold control (Take Live of the map, Producer Deck). Cannot create sessions, run graphics or change members.'],
       ['Graphics Editor', 'Create and edit shared graphics, templates and assets; submit graphics for approval; send approved graphics to a session preview they are part of. Cannot publish.'],
       ['Broadcaster', 'See assigned sessions, create and monitor the OBS outputs for them. Cannot change what is live.'],
       ['Viewer', 'Read shared projects and previews. No editing or publishing.']].map(([a, b]) => h('tr', {}, h('td', {}, h('b', {}, a)), h('td', {}, b))))));

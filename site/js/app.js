@@ -20,7 +20,7 @@
   };
   const ALIAS = { today: ['data', 'today'], studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
-  const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Broadcast Control', '#/live']];
+  const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Map', '#/live']];
   const TAB_OF = { incident: 'incidents' };   // sub-routes that belong to a top tab
   const tabOf = route => TAB_OF[route] || (TABS.some(t => t[0] === route) ? route : 'studio-home');
   const main = document.getElementById('main'), nav = document.getElementById('nav'), tabs = document.getElementById('tabs'), appEl = document.getElementById('app');
@@ -74,7 +74,7 @@
     const usage = await settings('usage', { counts: {} }); const f = await settings('favorites', { ids: [] });
     root.append(h('h2', {}, 'Create new'), h('div', { class: 'row' }, [['Blank 1920×1080', () => App.newBlank(1920, 1080)], ['Map graphic', () => location.hash = '#/new/map'], ["Today's risks", () => location.hash = '#/data/today'], ['NWS alert graphic', () => location.hash = '#/data/alerts'], ['HRRR / GFS forecast map', () => location.hash = '#/data/models'], ['Week-ahead hazards', () => location.hash = '#/data/hazards'], ['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')]].map(([l, fn]) => h('button', { class: 'btn', onclick: fn }, l))));
     const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'Today\'s risks, NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/animate', 'Animations', 'Combine graphics and model loops into an MP4 video or GIF.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
-      ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Broadcast Control', 'Take graphics live to OBS.']];
+      ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Map', 'Live broadcast map, Producer Deck and OBS outputs; graphics take-live per session.']];
     root.append(h('h2', {}, 'Where things are'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
       h('p', { class: 'hint' }, 'Tip: type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). HRRR and GFS data can be added to any graphic in the editor: Add → Weather data.'));
     root.append(h('h2', {}, 'Recent projects'));
@@ -219,7 +219,7 @@
     return root;
   };
   views.headlines = () => NS.HeadlinesView();
-  views.live = arg => NS.Live.view(arg);
+  views.live = (arg, sub) => !arg || sub === 'graphics' ? NS.Live.view(arg) : NS.LiveMap.studioView(arg);   // #/live (sessions), #/live/<id> (Live Map Studio), #/live/<id>/graphics (graphics console)
   views.team = () => NS.Cloud.teamView();
   views.incidents = () => NS.IncidentsView();
   views.incident = key => NS.IncidentPageView(key);
@@ -239,7 +239,7 @@
   /* ---------- router ---------- */
   let seq = 0;
   async function render() {
-    const my = ++seq, hash = location.hash.replace(/^#\//, '') || 'dashboard'; let [route, arg] = hash.split('/');
+    const my = ++seq, hash = location.hash.replace(/^#\//, '') || 'dashboard'; let [route, arg, sub] = hash.split('/');
     if (ALIAS[route]) [route, arg] = ALIAS[route];   // old routes open the combined page on the right sub-tab
     if (App.editor) { const ed = App.editor; const ok = await ed.closeGuard(); if (!ok) { location.hash = '#/edit/' + ed.project.id; return; } ed.destroy(); App.editor = null; }
     if (my !== seq) return;
@@ -255,7 +255,7 @@
         if (sessionStorage.getItem('nsgs.openMap') === p.id) { sessionStorage.removeItem('nsgs.openMap'); const m = v.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); if (m) { v.ed.canvas.setActiveObject(m); setTimeout(() => document.getElementById('editMapBtn') && document.getElementById('editMapBtn').click(), 100); } }
         return;
       }
-      const v = views[route] || views.dashboard; const el = await v(arg); if (my !== seq) return; main.append(el);
+      const v = views[route] || views.dashboard; const el = await v(arg, sub); if (my !== seq) return; main.append(el);
     } catch (e) { main.append(h('div', { class: 'empty' }, 'Something went wrong: ' + e.message)); console.error(e); }
   }
   App.render = render;
@@ -265,7 +265,7 @@
   NAV.forEach(([id, l, kw]) => { if (id === 'sep') return; const href = id.startsWith('ext:') ? id.slice(4) : '#/' + id;
     if (SECTIONS[id]) SECTIONS[id].forEach(([sub, sl, skw]) => FIND.push({ label: l + ' › ' + sl, href: '#/' + id + '/' + sub, text: (l + ' ' + sl + ' ' + (skw || '')).toLowerCase() }));
     else FIND.push({ label: l, href, text: (l + ' ' + (kw || '')).toLowerCase(), ext: id.startsWith('ext:') }); });
-  TABS.slice(1).forEach(([id, l, href]) => FIND.push({ label: l + ' (top tab)', href, text: (l + ' ' + { headlines: 'headlines briefing today tomorrow on-air', incidents: 'incident detection wildfire evacuation nifc cal fire inciweb ipaws social', live: 'live broadcast control session take live obs output map sentinel reporters' }[id]).toLowerCase() }));
+  TABS.slice(1).forEach(([id, l, href]) => FIND.push({ label: l + ' (top tab)', href, text: (l + ' ' + { headlines: 'headlines briefing today tomorrow on-air', incidents: 'incident detection wildfire evacuation nifc cal fire inciweb ipaws social', live: 'live map broadcast control session take live obs output radar producer deck stream deck graphics reporters' }[id]).toLowerCase() }));
   const findInp = h('input', { type: 'search', id: 'navFind', placeholder: 'Find a page or tool…', 'aria-label': 'Find a page or tool', autocomplete: 'off' });
   const findBox = h('div', { class: 'navfind' }, findInp), findList = h('div', { class: 'navresults', id: 'navResults', hidden: true, role: 'listbox' });
   function clearFind() { findInp.value = ''; findList.hidden = true; nav.hidden = false; }

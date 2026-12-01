@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>NWTT live map output</title>
+<!-- OBS Browser Source: the session's LIVE map only (Phase 4 Live Map). Read-only, no controls, no cursor.
+     Credential: a map-scoped, expiring, revocable output token in the URL fragment (#t=…), never sent to servers. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css">
+<link rel="stylesheet" href="/livemap.css">
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent !important; cursor: none; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  #stage .lm-wrap { position: absolute; inset: 0; }
+</style>
+</head>
+<body class="lm-output">
+<div id="stage" aria-hidden="true"></div>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="/js/store.js"></script>
+<script src="/js/providers.js"></script>
+<script src="/js/mapscene.js"></script>
+<script src="/js/nexrad.js"></script>
+<script src="/js/lmstate.js"></script>
+<script src="/js/lmdata.js"></script>
+<script src="/js/lmrender.js"></script>
+<script src="/js/lmoutput.js"></script>
+</body>
+</html>

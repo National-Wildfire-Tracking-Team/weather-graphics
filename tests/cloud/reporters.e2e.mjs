@@ -38,7 +38,7 @@ const session = (await U.producer.c.rpc('bc_create_session', { p_title: 'Field '
 await U.admin.c.rpc('gs_set_relay_config', { p_whep_base: RELAY, p_preview_user: 'preview', p_preview_pass: 'x'.repeat(20), p_reporters: [] }); // make sure the row exists, then clear it
 await (await import('./env.mjs')).admin.from('relay_config').delete().eq('id', true);
 const A = await computer('producer');
-await A.goto(SITE + 'index.html#/live/' + session.id); await A.waitForSelector('#liveReporters', { timeout: 15000 });
+await A.goto(SITE + 'index.html#/live/' + session.id + '/graphics'); await A.waitForSelector('#liveReporters', { timeout: 15000 });
 await A.waitForFunction(() => !/Loading/.test(document.getElementById('reportersNote').textContent), null, { timeout: 15000 });
 check('panel says the relay is not configured yet', /not configured/.test(await A.innerText('#reportersNote')), await A.innerText('#reportersNote'));
 
@@ -67,7 +67,7 @@ check('graphics console still renders with the panel', await A.isVisible('#liveS
 
 // 5. an account waiting for approval never sees reporters (the console itself is closed to it)
 const O = await computer('outsider');
-await O.goto(SITE + 'index.html#/live/' + session.id); await sleep(4000);
+await O.goto(SITE + 'index.html#/live/' + session.id + '/graphics'); await sleep(4000);
 check('an unapproved account gets no reporter previews', (await O.locator('[data-reporter]').count()) === 0);
 
 await b.close();
