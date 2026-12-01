@@ -215,7 +215,8 @@
       const seen = new Set(), feats = [];
       (d.features || []).forEach(f => { const p = f.properties || {}; if (!f.geometry || seen.has(p.id) || p.temp == null) return; seen.add(p.id);
         const tf = Math.round(p.temp * 9 / 5 + 32), kt = p.wspd != null ? Math.round(p.wspd) : null;
-        feats.push({ type: 'Feature', geometry: f.geometry, properties: { id: p.id, tf, label: tf + '°' + (kt != null ? ' ' + (kt === 0 ? 'calm' : kt + (p.wgst ? 'G' + Math.round(p.wgst) : '') + 'kt') : ''), t: Date.parse(p.obsTime) } }); });
+        const wd = typeof p.wdir === 'number' ? p.wdir : null, df = p.dewp != null ? Math.round(p.dewp * 9 / 5 + 32) : null;
+        feats.push({ type: 'Feature', geometry: f.geometry, properties: { id: p.id, tf, df: df == null ? '' : String(df), wdir: wd == null ? 0 : wd, barb: kt == null ? '' : 'lm-barb-' + (kt < 3 ? 0 : Math.round(kt / 5) * 5) + (wd == null && kt >= 3 ? '-vrb' : ''), label: tf + '°' + (kt != null ? ' ' + (kt === 0 ? 'calm' : kt + (p.wgst ? 'G' + Math.round(p.wgst) : '') + 'kt') : ''), t: Date.parse(p.obsTime) } }); });
       return { data: FC(feats), dataTime: Date.now() };
     } });
 

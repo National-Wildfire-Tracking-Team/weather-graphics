@@ -34,6 +34,11 @@ check('station dropdown follows the map click', await until(id => document.getEl
 await p.selectOption('#lmsProduct', 'rain1h');
 check('station 1-hour rainfall drawn from AWS Level 3 (or "no precipitation detected")', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'site' && r.frameShown && r.scanMeta && r.scanMeta.productCode === 170; }, null, 60000));
 check('… title and legend in inches', await until(() => /1-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent)));
+await p.selectOption('#lmsProduct', 'reflectivity');
+check('single-site radar drawn as true polar gates on the GPU (custom sweep layer, no resampled image)', await until(() => { const r = NS.LiveMap.debug.pv; return !!r.map.getLayer('lm-sweep') && r.rf && r.rf.kind === 'site' && r.scanMeta && r.scanMeta.sweep && r.scanMeta.productCode === 153 && r.map.getLayoutProperty('lm-radar', 'visibility') === 'none'; }, null, 60000));
+await p.check('input[data-layer="stormTracks"]');
+check('storm tracks (NEXRAD NST from AWS) loaded for the view (empty is valid when no storms are tracked)', await until(() => { const r = NS.LiveMap.debug.pv; return r._data['lm-trk'] && !r.tracksError; }, null, 90000));
+console.log('    storm-track features in view:', await p.evaluate(() => NS.LiveMap.debug.pv._data['lm-trk'].features.length));
 // National 3-hour rainfall decoded straight from NOAA's MRMS bucket on AWS
 await p.click('#lmsSrcMosaic'); await p.selectOption('#lmsProduct', 'qpe3h');
 check('national 3-hour rainfall (MRMS on AWS) drawn on the preview', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'qpe' && r.frameShown && /3-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, null, 60000));

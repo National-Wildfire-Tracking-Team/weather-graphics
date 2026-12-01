@@ -40,6 +40,8 @@ All radar comes from **NOAA data on AWS** (no third-party tile service).
   - **3-hour rainfall**, **total rainfall (24 hours)** and **storm total rainfall (72 hours)** update hourly and are read straight from NOAA's MRMS bucket on AWS (`noaa-mrms-pds`) and decoded in the browser (about 1–2 s per hour of data).
   - Radar-only estimates, not gauge-corrected. Rainfall is shown in inches.
 - **Single NEXRAD station** (NOAA NEXRAD Level 3 on AWS, Unidata bucket; decoder ported from Sentinel): base reflectivity, **1-hour rainfall** (DAA), **3-hour rainfall** (DU3, hourly), **storm total rainfall** (DTA), base velocity, correlation coefficient and differential reflectivity. TDWR stations have reflectivity and velocity only. A station with no rain sends "no precipitation detected"; the map is then clear and the station label says so. Precipitation *rate* per station uses a format the decoder doesn't read yet, so use the national precipitation rate.
+- **How it looks:** single-station radar is drawn as true polar gates on the GPU (each bin follows the beam and the range rings, nothing smoothed or resampled), the RadarScope-style look. For the classic look use the **Satellite with labels** basemap (highway shields, city labels), turn on **Radar sites**, **Storm tracks**, the warning types and **Lightning**.
+- **Storm tracks:** every storm cell the WSR-88Ds near the view are tracking (NEXRAD Storm Tracking Information, Level 3 NST on AWS): past track (dashed, with past positions), forecast track with a cross tick at 15, 30, 45 and 60 minutes, refreshed every 2 minutes and when the map moves. Part of the Tornado coverage macro.
 - **Choosing a station:** pick it from the list, tick **Auto** for the nearest operating station to the map centre, or turn on **Radar sites** and **click a station on the map** (Studio preview or the Deck's preview). Sites are green (WSR-88D), teal (TDWR) or grey (reported down by NWS); the selected one is ringed and labelled. A clicked TDWR falls back to reflectivity for products it doesn't have.
 - **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. Rainfall accumulations loop by hour. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
 
@@ -47,14 +49,14 @@ All radar comes from **NOAA data on AWS** (no third-party tile service).
 
 | Layer | Source | Refresh |
 |---|---|---|
-| NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; zone-based alerts drawn from NWS zone shapes; official NWS hazard colours | 1 min; expired alerts are removed |
+| NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; drawn as bold outlines in the official NWS hazard colours with a white edge (radar stays visible inside); zone-based alerts from NWS zone shapes | 1 min; expired alerts are removed |
 | Wildfire incidents | NIFC WFIGS incident locations | 5 min |
 | Wildfire perimeters | NIFC WFIGS perimeters | 15 min |
 | Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time) or NASA GIBS GeoColor | 5 min |
 | Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
 | Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet; click a report on the preview for its type, magnitude, place, time, source and remarks (operator screens only, never on air) | 5 min |
 | Radar sites | NWS radar station list (api.weather.gov), click to select | 10 min |
-| Observations | Aviation Weather Center METARs (temperature, wind), shown from zoom 5.5 | 10 min |
+| Observations | Aviation Weather Center METARs as station plots: wind barb, temperature (yellow), dew point (blue, from zoom 6.5); shown from zoom 5.5 | 10 min |
 | Tropical cyclones | NHC forecast cone, track and points | 15 min |
 | County lines | US Census via us-atlas | static |
 | Highways, city labels, state lines, water | the basemap style | — |

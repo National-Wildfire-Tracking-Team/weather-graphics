@@ -696,10 +696,11 @@ async function loadScan(key) {
   const buf = await (await getWithTimeout(`${BUCKET}/${encodeURI(key)}`, 30000)).arrayBuffer();
   const { scan, sweep } = decodeSweep(buf);
   if (scan.noPrecip) {   // "No precipitation detected": nothing to draw, but a valid, current product
-    const d = 0.01; return { url: BLANK_PNG, coordinates: [[scan.lon - d, scan.lat + d], [scan.lon + d, scan.lat + d], [scan.lon + d, scan.lat - d], [scan.lon - d, scan.lat - d]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon }, noPrecip: true };
+    const d = 0.01; return { url: BLANK_PNG, coordinates: [[scan.lon - d, scan.lat + d], [scan.lon + d, scan.lat + d], [scan.lon + d, scan.lat - d], [scan.lon - d, scan.lat - d]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon }, noPrecip: true, sweep: null };
   }
-  const b = sweep.bounds, url = await rasterize(sweep);
-  return { url, coordinates: [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon } };
+  // Drawn as true polar gates on the GPU (js/radarsweep.js); rasterize() remains for anything that needs a plain image.
+  const b = sweep.bounds;
+  return { sweep, url: null, coordinates: [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon } };
 }
 /** Legend rows for a site product kind: [[value, colour], …] and unit. */
 const LEGENDS = {
@@ -713,6 +714,6 @@ const LEGENDS = {
 };
 
 window.NS = window.NS || {};
-NS.Nexrad = { SITE_PRODUCTS, siteProduct, loadStations, nearestStation, listScans, loadScan, keyTime, parseLevel3, decodeSweep, bunzip2, LEGENDS,
+NS.Nexrad = { rasterize, SITE_PRODUCTS, siteProduct, loadStations, nearestStation, listScans, loadScan, keyTime, parseLevel3, decodeSweep, bunzip2, LEGENDS,
   REFLECTIVITY_SCALE, VELOCITY_SCALE, CC_SCALE, ZDR_SCALE, ATTRIBUTION: 'Radar: NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS)' };
 })();
