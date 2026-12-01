@@ -208,6 +208,57 @@
     return out;
   };
 
+  /* ---------- satellite fire hotspots: NASA FIRMS VIIRS (S-NPP, NOAA-20, NOAA-21) via Esri's public Living Atlas service ---------- */
+  feed('hotspots', { label: 'VIIRS fire hotspots', attribution: 'NASA FIRMS VIIRS (Esri Living Atlas)', refreshMs: 10 * MIN, staleMs: 6 * 3600000,
+    async load() {
+      const base = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/Satellite_VIIRS_Thermal_Hotspots_and_Fire_Activity/FeatureServer/0/query?';
+      const q = { where: 'hours_old <= 24', geometry: '-170,15,-60,72', geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: 'frp,confidence,acq_time,satellite,daynight,hours_old', outSR: '4326', f: 'geojson', resultRecordCount: '2000' };
+      const out = []; let newest = 0;
+      for (let page = 0; page < 15; page++) {
+        const d = await getJSON(base + new URLSearchParams(Object.assign({}, q, { resultOffset: String(page * 2000) })), 40000);
+        (d.features || []).forEach(f => { if (!f.geometry) return; const p = f.properties || {}; newest = Math.max(newest, p.acq_time || 0);
+          out.push({ type: 'Feature', geometry: f.geometry, properties: { frp: p.frp || 0, conf: p.confidence || '', t: p.acq_time || null, sat: p.satellite || '', dn: p.daynight || '', age: p.hours_old } }); });
+        if (!(d.properties && d.properties.exceededTransferLimit) && !d.exceededTransferLimit) break;
+      }
+      return { data: FC(out), dataTime: newest || Date.now() };
+    } });
+
+  /* ---------- smoke: NOAA NDGD near-surface smoke forecast (HRRR-Smoke based ImageServer, hourly, transparent PNG tiles) ---------- */
+  const SMOKE = 'https://mapservices.weather.noaa.gov/raster/rest/services/air_quality/ndgd_smoke_sfc_1hr_avg_time/ImageServer';
+  feed('smoke', { label: 'Smoke forecast', attribution: 'NOAA NWS NDGD smoke forecast', refreshMs: 15 * MIN, staleMs: 3 * 3600000,
+    async load() {
+      const info = await getJSON(SMOKE + '?f=json', 20000), ext = info.timeInfo && info.timeInfo.timeExtent;
+      if (!ext) throw new Error('Smoke forecast has no valid times');
+      const hour = Math.floor(Date.now() / 3600000) * 3600000, t = Math.min(Math.max(hour, ext[0]), ext[1]);
+      let legend = [];
+      try { const lg = await getJSON(SMOKE + '/legend?f=json', 20000); legend = ((lg.layers || [])[0] || { legend: [] }).legend.map(x => ({ label: x.label, img: 'data:' + (x.contentType || 'image/png') + ';base64,' + x.imageData })); } catch (e) {}
+      return { data: { time: t, tiles: SMOKE + '/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&time=' + t + '&f=image', legend, first: ext[0], last: ext[1] }, dataTime: t };
+    } });
+
+  /* ---------- river gauges at or above action stage (NWS NWPS via the NOAA riv_gauges MapServer) ---------- */
+  D.RIVER_COLORS = { action: '#FFFF00', minor: '#FF9900', moderate: '#FF0000', major: '#CC33FF' };
+  D.RIVER_NAMES = { action: 'Action stage', minor: 'Minor flooding', moderate: 'Moderate flooding', major: 'Major flooding' };
+  feed('rivers', { label: 'River gauges', attribution: 'NOAA NWS river observations (NWPS)', refreshMs: 15 * MIN, staleMs: 3 * 3600000,
+    async load() {
+      const d = await getJSON('https://mapservices.weather.noaa.gov/eventdriven/rest/services/water/riv_gauges/MapServer/0/query?' + new URLSearchParams({ where: "status IN ('action','minor','moderate','major')", outFields: 'gaugelid,status,location,waterbody,state,obstime,url,units,flood,moderate,major,action,observed,wfo', outSR: '4326', f: 'geojson' }), 40000);
+      const rank = { action: 1, minor: 2, moderate: 3, major: 4 };
+      const fs = (d.features || []).filter(f => f.geometry && f.properties && rank[f.properties.status]).map(f => { const p = f.properties;
+        return { type: 'Feature', geometry: f.geometry, properties: { id: p.gaugelid, status: p.status, rank: rank[p.status], color: D.RIVER_COLORS[p.status], name: p.location, river: p.waterbody, st: p.state, obs: p.observed, units: p.units, action: p.action, flood: p.flood, moderate: p.moderate, major: p.major, obstime: p.obstime, url: String(p.url || '').replace(/^http:/, 'https:'), wfo: p.wfo } }; })
+        .sort((a, b) => a.properties.rank - b.properties.rank);
+      return { data: FC(fs), dataTime: Date.now() };
+    } });
+
+  /* ---------- NHC wind speed probabilities (5-day, 34 / 50 / 64 kt) ---------- */
+  const WP_LAYER = { 34: 395, 50: 396, 64: 397 }, wpFeeds = {};
+  D.windProbFeed = kt => wpFeeds[kt] || (wpFeeds[kt] = new Feed({ id: 'wprob:' + kt, label: 'NHC ' + kt + ' kt wind probabilities', attribution: 'NOAA / National Hurricane Center', refreshMs: 15 * MIN, staleMs: 8 * 3600000,
+    async load() {
+      const d = await getJSON('https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer/' + WP_LAYER[kt] + '/query?' + new URLSearchParams({ where: '1=1', outFields: 'percentage,idp_filedate', outSR: '4326', geometryPrecision: '3', f: 'geojson' }), 40000);
+      const fs = (d.features || []).filter(f => f.geometry && f.properties).map(f => { const pct = parseFloat(String(f.properties.percentage).replace(/[^0-9.]/g, '')) || 0; return { type: 'Feature', geometry: f.geometry, properties: { pct, label: String(f.properties.percentage || pct + '%') } }; }).sort((a, b) => a.properties.pct - b.properties.pct);
+      const t = (d.features || []).reduce((m, f) => Math.max(m, (f.properties && f.properties.idp_filedate) || 0), 0);
+      return { data: FC(fs), dataTime: t || Date.now(), note: fs.length ? '' : 'No active tropical cyclones' };
+    } }));
+  D.WIND_PROB_SCALE = [[5, '#2f8ad3'], [10, '#3fb6d6'], [20, '#4fd18b'], [30, '#9ee04a'], [40, '#e8e83a'], [50, '#f2b230'], [60, '#f07c28'], [70, '#e64427'], [80, '#c41f3a'], [90, '#9b1b8f']];
+
   /* ---------- storm reports, lightning, observations ---------- */
   feed('lsr', { label: 'Storm reports', attribution: 'NWS Local Storm Reports via Iowa Environmental Mesonet', refreshMs: 5 * MIN, staleMs: 30 * MIN,
     async load() {
@@ -246,7 +297,14 @@
     ir: { iem: 'conus_ch13', json: 'conus/channel13/GOES-19_C13.json', label: 'GOES-East Clean IR (Band 13)' },
     vis: { iem: 'conus_ch02', json: 'conus/channel02/GOES-19_C02.json', label: 'GOES-East Visible (Band 2)' },
     wv: { iem: 'conus_ch09', json: 'conus/channel09/GOES-19_C09.json', label: 'GOES-East Water Vapor (Band 9)' },
-    geocolor: { gibs: 'GOES-East_ABI_GeoColor', level: 7, label: 'GOES-East GeoColor (NASA GIBS)' }
+    geocolor: { gibs: 'GOES-East_ABI_GeoColor', level: 7, label: 'GOES-East GeoColor (NASA GIBS)' },
+    airmass: { gibs: 'GOES-East_ABI_Air_Mass', level: 6, label: 'GOES-East Air Mass RGB (NASA GIBS)' },
+    dust: { gibs: 'GOES-East_ABI_Dust', level: 7, label: 'GOES-East Dust RGB (NASA GIBS)' },
+    firetemp: { gibs: 'GOES-East_ABI_FireTemp', level: 7, label: 'GOES-East Fire Temperature RGB (NASA GIBS)' },
+    geocolorW: { gibs: 'GOES-West_ABI_GeoColor', level: 7, label: 'GOES-West GeoColor (NASA GIBS)' },
+    irW: { gibs: 'GOES-West_ABI_Band13_Clean_Infrared', level: 6, label: 'GOES-West Clean IR (NASA GIBS)' },
+    visW: { gibs: 'GOES-West_ABI_Band2_Red_Visible_1km', level: 7, label: 'GOES-West Visible (NASA GIBS)' },
+    airmassW: { gibs: 'GOES-West_ABI_Air_Mass', level: 6, label: 'GOES-West Air Mass RGB (NASA GIBS)' }
   };
   const satFeeds = {};
   D.satFeed = function (product) {

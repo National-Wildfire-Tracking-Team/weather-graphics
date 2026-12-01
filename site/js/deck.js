@@ -196,7 +196,7 @@
       h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), lists);
     liveR = new LM.Renderer(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
     pvR = new LM.Renderer(pvBox, { interactive: true, mode: 'preview', now: () => sync.now(), onCamera: cam => commitPv(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; return s; }),
-      onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
+      onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
     placeSide(); updatePreviews(); drawLists();
   }
   function placeSide() {   // hidden previews keep running off-screen so radar frame lists stay available to the buttons

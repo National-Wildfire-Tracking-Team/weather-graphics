@@ -35,6 +35,10 @@
     { key: 'alertsAll', label: 'All NWS warnings, watches and advisories', short: 'All alerts', group: 'NWS alerts', kind: 'official', events: null },
     { key: 'fires', label: 'Wildfire incidents', short: 'Fires', group: 'Wildfire', kind: 'official' },
     { key: 'perimeters', label: 'Wildfire perimeters', short: 'Perimeters', group: 'Wildfire', kind: 'official', opacity: true },
+    { key: 'hotspots', label: 'Satellite fire hotspots (VIIRS, last 24 h)', short: 'Hotspots', group: 'Wildfire', kind: 'observed' },
+    { key: 'smoke', label: 'Smoke forecast (near surface, NOAA)', short: 'Smoke', group: 'Wildfire', kind: 'forecast', opacity: true },
+    { key: 'rivers', label: 'River gauges at or above action stage (NWS)', short: 'Rivers', group: 'Weather', kind: 'observed' },
+    { key: 'windProb', label: 'NHC wind speed probabilities (5 days)', short: 'Wind prob', group: 'Weather', kind: 'forecast', opacity: true },
     { key: 'satellite', label: 'Satellite imagery (GOES)', short: 'Satellite', group: 'Weather', kind: 'observed', opacity: true },
     { key: 'lightning', label: 'Lightning (GOES GLM, last 15 min)', short: 'Lightning', group: 'Weather', kind: 'observed' },
     { key: 'lsr', label: 'Storm reports (last 24 h)', short: 'Reports', group: 'Weather', kind: 'observed' },
@@ -64,7 +68,10 @@
   LM.SPC_DAYS = [1, 2, 3];
   LM.SPC_TYPES = [['cat', 'Categorical'], ['torn', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']];   // probabilities: Days 1-2
   LM.SITE_RAIN = ['rate', 'rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DPR / DAA / DU3 / DTA (WSR-88D only)
-  LM.SATELLITE_PRODUCTS = [['ir', 'Clean infrared (Band 13)'], ['vis', 'Visible (Band 2)'], ['wv', 'Water vapor (Band 9)'], ['geocolor', 'GeoColor (10-min mosaic)']];
+  LM.SATELLITE_PRODUCTS = [['ir', 'Clean infrared (Band 13)'], ['vis', 'Visible (Band 2)'], ['wv', 'Water vapor (Band 9)'], ['geocolor', 'GeoColor (10-min mosaic)'],
+    ['airmass', 'Air Mass RGB'], ['dust', 'Dust RGB'], ['firetemp', 'Fire Temperature RGB'],
+    ['geocolorW', 'GeoColor (GOES-West)'], ['irW', 'Clean infrared (GOES-West)'], ['visW', 'Visible (GOES-West)'], ['airmassW', 'Air Mass RGB (GOES-West)']];
+  LM.WIND_PROB = [[34, '34 kt (tropical-storm-force)'], [50, '50 kt'], [64, '64 kt (hurricane-force)']];
   LM.SPEEDS = [1200, 900, 700, 500, 350, 250, 150];   // frame interval (ms), slow → fast
   LM.LOOP_LENGTHS = [6, 10, 15, 20, 30];
 
@@ -131,7 +138,7 @@
       v: 1, camera: LM.fitCamera(LM.REGIONS[0].bounds), transition: { type: 'fly', durationMs: 2500 },
       style: o.style || 'broadcast', layers,
       radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, tilt: 0, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
-      satellite: { product: 'ir' }, spc: { day: 1, type: 'cat' },
+      satellite: { product: 'ir' }, windProb: { kt: 34 }, spc: { day: 1, type: 'cat' },
       selected: { warning: null, incident: null, follow: false },
       overlays: LM.defaultOverlays(), overlayScale: 1,
       annotations: { type: 'FeatureCollection', features: [] },
@@ -167,6 +174,7 @@
       radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0),
         playing: !!r.playing, frameMs: clamp(r.frameMs, 100, 2000, 500), frames: clamp(r.frames, 2, 30, 10), playEpoch: clamp(r.playEpoch, 0, 4e12, 0), frameTime: typeof r.frameTime === 'string' && Number.isFinite(Date.parse(r.frameTime)) ? r.frameTime : null },
       satellite: { product: pick(s.satellite && s.satellite.product, LM.SATELLITE_PRODUCTS.map(p => p[0]), 'ir') },
+      windProb: { kt: pick(s.windProb && s.windProb.kt, [34, 50, 64], 34) },
       spc: { day: spcDay, type: spcDay > 2 ? 'cat' : pick(spc.type, LM.SPC_TYPES.map(t => t[0]), 'cat') },
       selected: { warning: normSel(sel.warning, 'warning'), incident: normSel(sel.incident, 'incident'), follow: !!sel.follow },
       overlays: ov, overlayScale: clamp(s.overlayScale, 0.6, 1.8, 1),
@@ -193,7 +201,7 @@
       annotations: { type: 'FeatureCollection', features: s.annotations.features },   // Sentinel draws the kinds it knows (SENTINEL_ANN)
       chrome: { timestamps: s.overlays.frameTime.on, attribution: s.overlays.attribution.on, legend: s.overlays.legend.on, safeArea: 'none' },
       fallback: s.fallback,
-      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, spc: s.spc, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition }
+      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, spc: s.spc, windProb: s.windProb, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition }
     };
   };
   LM.SENTINEL_ANN = SENTINEL_ANN;
@@ -224,7 +232,7 @@
     const A = LM.normalize(a), B = LM.normalize(b), out = [];
     const ca = A.camera, cb = B.camera;
     if (Math.abs(ca.center[0] - cb.center[0]) > 1e-3 || Math.abs(ca.center[1] - cb.center[1]) > 1e-3 || Math.abs(ca.zoom - cb.zoom) > 0.02 || Math.abs(ca.bearing - cb.bearing) > 0.5 || Math.abs(ca.pitch - cb.pitch) > 0.5) out.push('camera');
-    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', spc: 'SPC outlook', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays' };
+    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', spc: 'SPC outlook', windProb: 'wind probabilities', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays' };
     Object.keys(lab).forEach(k => { if (JSON.stringify(k === 'radar' ? Object.assign({}, A.radar, { playEpoch: 0 }) : A[k]) !== JSON.stringify(k === 'radar' ? Object.assign({}, B.radar, { playEpoch: 0 }) : B[k]) && !out.includes(lab[k])) out.push(lab[k]); });
     return out;
   };

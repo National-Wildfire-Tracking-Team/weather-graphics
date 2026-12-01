@@ -128,7 +128,7 @@
       if (/^lm-ann/.test(f.layer) && !ro) { if (await NS.ui.confirm('Remove annotation', 'Remove this ' + (f.props.kind || 'annotation') + ' from the preview?', 'Remove', true)) edit(s => { s.annotations.features = s.annotations.features.filter(x => x.properties.id !== f.props.id); return s; }, { ann: true }); return; }
       if (f.layer === 'lm-alerts-fill') { const a = D().activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) selectAlert(a, false); }
       if (f.layer === 'lm-fires') selectFire(f.props, f.geometry.coordinates, false);
-      if (/^lm-(lsr|meso|md-line)$/.test(f.layer)) pv.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]);
+      if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pv.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]);
       if (f.layer === 'lm-sites') selectSite(f.props);
     }
     /* Clicked radar site → single-site radar from that station (a TDWR has no CC / ZDR: falls back to reflectivity). */
@@ -172,6 +172,8 @@
         h('h3', {}, 'SPC outlook'),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsSpcDay', 'aria-label': 'SPC day', disabled: dis, onchange: e => edit(s2 => { s2.spc = { day: +e.target.value, type: +e.target.value > 2 ? 'cat' : s2.spc.type }; s2.layers.spc.on = true; return s2; }) }, S().SPC_DAYS.map(d => opt(d, 'Day ' + d, s.spc.day))),
           h('select', { id: 'lmsSpcType', 'aria-label': 'SPC outlook type', disabled: dis || s.spc.day > 2, style: 'flex:1', onchange: e => edit(s2 => { s2.spc = { day: s2.spc.day, type: e.target.value }; s2.layers.spc.on = true; return s2; }) }, S().SPC_TYPES.map(([v, l]) => opt(v, l + (v === 'cat' ? '' : ' probability'), s.spc.type)))),
+        h('h3', {}, 'NHC wind probability'),
+        h('div', { class: 'lms-row' }, h('select', { id: 'lmsWindProb', 'aria-label': 'NHC wind speed probability threshold', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.windProb = { kt: +e.target.value }; s2.layers.windProb.on = true; return s2; }) }, S().WIND_PROB.map(([v, l]) => opt(v, l, s.windProb.kt)))),
         h('h3', {}, 'New warning alerts'),
         h('div', { class: 'lms-row' }, h('label', { title: 'A tone when a new warning is issued (on this computer only; never on air)' }, h('input', { type: 'checkbox', id: 'lmsWarnSound', checked: LM().WarnWatch.settings().sound, onchange: e => LM().WarnWatch.save({ sound: e.target.checked }) }), ' Sound'),
           h('select', { id: 'lmsWarnScope', 'aria-label': 'Which new warnings to announce', onchange: e => LM().WarnWatch.save({ scope: e.target.value }) }, [['severe', 'Tornado, severe, flash flood + emergencies'], ['tornado', 'Tornado + emergencies only']].map(([v, l]) => opt(v, l, LM().WarnWatch.settings().scope)))),

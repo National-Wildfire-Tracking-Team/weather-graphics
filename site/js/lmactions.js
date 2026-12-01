@@ -38,6 +38,8 @@
     apply: s => { setL(s, 'radar', true); s.radar.source = 'future'; s.radar.product = 'reflectivity'; s.radar.frameTime = null; return s; }, active: s => L(s, 'radar') && s.radar.source === 'future' });
   def({ id: 'spc.set', label: 'SPC outlook', group: 'layers', icon: 'outlook', params: [{ name: 'day', type: 'enum', options: [1, 2, 3] }, { name: 'type', type: 'enum', options: ['cat', 'torn', 'wind', 'hail'], optional: true }],
     apply: (s, p) => { setL(s, 'spc', true); s.spc = { day: p.day, type: p.day > 2 ? 'cat' : p.type || 'cat' }; return s; }, active: (s, p) => L(s, 'spc') && s.spc.day === p.day && s.spc.type === (p.day > 2 ? 'cat' : p.type || 'cat') });
+  def({ id: 'windProb.set', label: 'NHC wind probability', group: 'layers', icon: 'hurricane', params: [{ name: 'kt', type: 'enum', options: [34, 50, 64] }],
+    apply: (s, p) => { setL(s, 'windProb', true); s.windProb = { kt: p.kt }; return s; }, active: (s, p) => L(s, 'windProb') && s.windProb.kt === p.kt });
   def({ id: 'radar.site', label: 'Select radar station', group: 'radar', icon: 'tower', params: [{ name: 'site', type: 'string', pattern: /^[KTPR][A-Z0-9]{3}$/, optional: true }],
     apply: async (s, p, ctx) => { let site = p.site; if (!site && ctx && ctx.pickSite) site = await ctx.pickSite(s); if (!site) return null; setL(s, 'radar', true); s.radar.source = 'site'; s.radar.site = site; s.radar.autoSite = false; s.radar.frameTime = null; return s; },
     active: (s, p) => s.radar.source === 'site' && (!p.site || s.radar.site === p.site) && !s.radar.autoSite, badge: s => s.radar.source === 'site' ? s.radar.site || '' : '' });
@@ -196,7 +198,7 @@
     zdr: 'M5 18V6M5 18h14M9 14l3-5 3 3 3-6', bolt: 'M13 2L4 14h7l-1 8 9-12h-7z', report: 'M5 3h10l4 4v14H5zM9 12h6M9 16h6M9 8h3', obs: 'M12 3v10M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 5h3M15 8h3', hurricane: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3c-5 0-8 4-8 7M12 21c5 0 8-4 8-7',
     county: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z', road: 'M8 3L4 21M16 3l4 18M12 5v3M12 11v3M12 17v3', city: 'M3 21V9l6-3v15M9 21V3l9 4v14M13 8v1M13 12v1M13 16v1', snow: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9'
   };
-  A.LAYER_ICONS = { mesos: 'meso', spc: 'outlook', spcMd: 'outlook', radar: 'radar', radarSites: 'tower', stormTracks: 'latest', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
+  A.LAYER_ICONS = { hotspots: 'fire', smoke: 'layers', rivers: 'opacity', windProb: 'hurricane', mesos: 'meso', spc: 'outlook', spcMd: 'outlook', radar: 'radar', radarSites: 'tower', stormTracks: 'latest', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
   /* Default label / icon / colour for a button spec. */
   A.describe = function (spec) {
     const d = REG.get(spec.action) || { label: '?', group: 'nav', icon: 'clear' }, p = spec.params || {}, S = LMS();
@@ -215,6 +217,7 @@
     if (spec.action === 'radar.tilt') label = 'Tilt ' + ((p.tilt || 0) + 1);
     if (spec.action === 'radar.tiltStep') label = p.delta > 0 ? 'Tilt up' : 'Tilt down';
     if (spec.action === 'radar.future') label = 'Future radar';
+    if (spec.action === 'windProb.set') label = p.kt + ' kt prob';
     if (spec.action === 'spc.set') label = 'SPC D' + p.day + (p.day <= 2 && p.type && p.type !== 'cat' ? ' ' + { torn: 'TOR', wind: 'WIND', hail: 'HAIL' }[p.type] : '');
     if (spec.action === 'select.newestWarning') label = { tornado: 'Newest TOR', severe: 'Newest SVR', 'flash-flood': 'Newest FFW', any: 'Newest warning' }[p.event];
     if (spec.action === 'select.nextWarning') label = { tornado: 'Next TOR', severe: 'Next SVR', 'flash-flood': 'Next FFW', any: 'Next warning' }[p.event];
@@ -243,12 +246,12 @@
   const regionsPage = () => ({ id: 'regions', name: 'Regions', buttons: LMS().REGIONS.map(r => rg(r.id)) });
   const bcPage = () => ({ id: 'broadcast', name: 'Broadcast', buttons: [B('bc.target', { mode: 'preview' }), B('bc.target', { mode: 'live' }), B('bc.takeLive'), B('bc.lock'), B('bc.autoSync'), B('bc.control'),
     B('overlay.toggle', { overlay: 'legend' }), B('overlay.toggle', { overlay: 'info' }), B('overlay.toggle', { overlay: 'brand' }), B('overlay.toggle', { overlay: 'all' }), B('ann.undo'), B('ann.clear'), B('bc.standby'), B('bc.reset'), B('deck.preview'), B('deck.fullscreen')] });
-  const layersPage = () => ({ id: 'layers', name: 'Layers', buttons: ['warnTor', 'warnSvr', 'warnFfw', 'watches', 'alertsAll', 'fires', 'perimeters', 'satellite', 'lsr', 'lightning', 'tropical', 'obs', 'counties', 'roads', 'cities', 'spc', 'spcMd'].map(lt).concat([B('spc.set', { day: 1 }), B('spc.set', { day: 2 }), B('spc.set', { day: 3 })]) });
+  const layersPage = () => ({ id: 'layers', name: 'Layers', buttons: ['warnTor', 'warnSvr', 'warnFfw', 'watches', 'alertsAll', 'fires', 'perimeters', 'satellite', 'lsr', 'lightning', 'tropical', 'obs', 'counties', 'roads', 'cities', 'spc', 'spcMd', 'hotspots', 'smoke', 'rivers', 'windProb'].map(lt).concat([B('spc.set', { day: 1 }), B('spc.set', { day: 2 }), B('spc.set', { day: 3 }), B('satellite.product', { product: 'airmass' }), B('satellite.product', { product: 'firetemp' }), B('satellite.product', { product: 'geocolorW' })]) });
   const M = (label, steps, icon) => B('macro', { steps }, { label, icon: icon || 'macro' });
   const S_ = (a, p) => ({ action: a, params: p || {} });
   A.MACROS = {
     tornado: () => M('Tornado coverage', [S_('layer.set', { layer: 'warnTor', on: true }), S_('radar.product', { product: 'reflectivity' }), S_('layer.set', { layer: 'counties', on: true }), S_('layer.set', { layer: 'cities', on: true }), S_('layer.set', { layer: 'stormTracks', on: true }), S_('layer.set', { layer: 'mesos', on: true }), S_('overlay.set', { overlay: 'info', on: true }), S_('overlay.set', { overlay: 'legend', on: true }), S_('layer.set', { layer: 'radar', on: true })], 'warning'),
-    wildfire: () => M('Wildfire coverage', [S_('layer.set', { layer: 'radar', on: false }), S_('layer.set', { layer: 'fires', on: true }), S_('layer.set', { layer: 'perimeters', on: true }), S_('layer.set', { layer: 'fireWx', on: true }), S_('basemap.set', { style: 'satellite-labels' })], 'fire'),
+    wildfire: () => M('Wildfire coverage', [S_('layer.set', { layer: 'radar', on: false }), S_('layer.set', { layer: 'fires', on: true }), S_('layer.set', { layer: 'perimeters', on: true }), S_('layer.set', { layer: 'hotspots', on: true }), S_('layer.set', { layer: 'fireWx', on: true }), S_('basemap.set', { style: 'satellite-labels' })], 'fire'),
     hurricane: () => M('Hurricane coverage', [S_('layer.set', { layer: 'tropical', on: true }), S_('layer.set', { layer: 'satellite', on: true }), S_('satellite.product', { product: 'ir' }), S_('layer.set', { layer: 'tropicalAlerts', on: true }), S_('region.go', { region: 'gulf' })], 'hurricane'),
     winter: () => M('Winter coverage', [S_('layer.set', { layer: 'winterAlerts', on: true }), S_('radar.mosaic', { product: 'reflectivity' }), S_('layer.set', { layer: 'obs', on: true }), S_('layer.set', { layer: 'cities', on: true })], 'snow'),
     disaster: () => M('Disaster overview', [S_('layer.set', { layer: 'alertsAll', on: true }), S_('layer.set', { layer: 'fires', on: true }), S_('layer.set', { layer: 'tropical', on: true }), S_('radar.mosaic', {}), S_('nav.resetView')], 'us')
@@ -261,8 +264,8 @@
         lt('warnTor'), lt('warnSvr'), lt('warnFfw'), lt('watches'), lt('lsr'), B('select.nextWarning', { event: 'tornado' }), B('nav.gotoWarning'), B('select.clear'), B('bc.lock'), B('bc.takeLive'),
         rg('plains'), rg('southeast'), rg('midwest'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 })] }),
       profile('Wildfire Coverage', { id: 'main', name: 'Wildfire', buttons: [A.MACROS.wildfire(), lt('fires'), lt('perimeters'), lt('fireWx'), lt('satellite'), B('satellite.product', { product: 'geocolor' }), B('nav.gotoIncident'), B('nav.follow'), lt('lightning'), B('bc.takeLive'),
-        rg('california'), rg('pnw'), rg('rockies'), rg('southwest'), B('basemap.set', { style: 'satellite-labels' }), B('basemap.set', { style: 'broadcast' }), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('ann.clear'), B('bc.lock')] }),
-      profile('Hurricane Coverage', { id: 'main', name: 'Hurricane', buttons: [A.MACROS.hurricane(), lt('tropical'), lt('tropicalAlerts'), lt('satellite'), B('satellite.product', { product: 'ir' }), B('satellite.product', { product: 'geocolor' }), lt('alertsAll'), lt('lsr'), lt('warnTor'), B('bc.takeLive'),
+        rg('california'), rg('pnw'), rg('rockies'), rg('southwest'), B('basemap.set', { style: 'satellite-labels' }), lt('hotspots'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), lt('smoke'), B('bc.lock')] }),
+      profile('Hurricane Coverage', { id: 'main', name: 'Hurricane', buttons: [A.MACROS.hurricane(), lt('tropical'), lt('tropicalAlerts'), lt('satellite'), B('satellite.product', { product: 'ir' }), B('satellite.product', { product: 'geocolor' }), lt('windProb'), B('windProb.set', { kt: 64 }), lt('warnTor'), B('bc.takeLive'),
         rg('gulf'), rg('florida'), rg('southeast'), rg('northeast'), lt('obs'), B('nav.search'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('select.nextWarning', { event: 'any' }), B('bc.lock')] }),
       profile('Winter Weather Coverage', { id: 'main', name: 'Winter', buttons: [A.MACROS.winter(), lt('winterAlerts'), lt('alertsAll'), lt('counties'), lt('obs'), lt('roads'), lt('cities'), B('nav.search'), B('overlay.toggle', { overlay: 'legend' }), B('bc.takeLive'),
         rg('northeast'), rg('midwest'), rg('nplains'), rg('rockies'), rg('pnw'), lt('satellite'), B('nav.zoom', { delta: 1 }), B('nav.zoom', { delta: -1 }), B('select.nextWarning', { event: 'any' }), B('bc.lock')] }),

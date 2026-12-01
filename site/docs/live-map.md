@@ -53,12 +53,17 @@ All Live Map radar is **NOAA NEXRAD Level 3 on AWS** (Unidata bucket; decoder po
 | NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; drawn as bold outlines in the official NWS hazard colours with a white edge (radar stays visible inside); zone-based alerts from NWS zone shapes | 1 min; expired alerts are removed |
 | Wildfire incidents | NIFC WFIGS incident locations | 5 min |
 | Wildfire perimeters | NIFC WFIGS perimeters | 15 min |
-| Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time) or NASA GIBS GeoColor | 5 min |
+| Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time); NASA GIBS (10-minute imagery): GeoColor, Air Mass, Dust and Fire Temperature RGBs, and GOES-West GeoColor, clean IR, visible and Air Mass | 5 min |
+| Fire hotspots | NASA FIRMS VIIRS (S-NPP, NOAA-20, NOAA-21) heat detections from the last 24 h, via Esri's public Living Atlas copy; red < 6 h, orange 6–12 h, yellow 12–24 h, size by fire radiative power; click for details. A heat detection, not a confirmed fire | 10 min |
+| Smoke forecast | NOAA NWS NDGD near-surface smoke (HRRR-Smoke based) for the current hour, with NOAA's own colour key and the valid time in the legend | 15 min |
+| River gauges | NWS river gauges at action stage or above (NOAA riv_gauges MapServer, from NWPS): yellow action, orange minor, red moderate, purple major flooding; click for stage, flood stages and the NWS hydrograph link | 15 min |
+| NHC wind probabilities | NHC 5-day probability of 34, 50 or 64 kt winds (NOAA MapServer), coloured by percentage; "No active tropical cyclones" in the legend when there are none | 15 min |
 | Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
 | Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet; click a report on the preview for its type, magnitude, place, time, source and remarks (operator screens only, never on air) | 5 min |
 | SPC convective outlook | NOAA MapServer (SPC_wx_outlks): Day 1-2 categorical / tornado / wind / hail probability, Day 3 categorical, SPC's colours, key in the legend overlay | 10 min |
 | SPC mesoscale discussions | NOAA MapServer (spc_mesoscale_discussion): dashed blue outline with number and expiry; click for a link to the text | 3 min |
 | Mesocyclones | NEXRAD MDA (Level 3 NMD on AWS) from the 30 radars nearest the view | 2 min |
+| Storm cells | Click a storm-track cell for its ID, direction and speed of motion and the length of its forecast track (NEXRAD NST) | 2 min |
 | Radar sites | NWS radar station list (api.weather.gov), click to select | 10 min |
 | Observations | Aviation Weather Center METARs as station plots: wind barb, temperature (yellow), dew point (blue, from zoom 6.5); shown from zoom 5.5 | 10 min |
 | Tropical cyclones | NHC forecast cone, track and points | 15 min |
