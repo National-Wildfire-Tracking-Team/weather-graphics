@@ -270,7 +270,7 @@ function bunzip2(input) {
 
 
 /** Range-gate size (km) per supported product code */
-const GATE_KM = { 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15, 170: 0.25, 172: 0.25, 173: 0.25 };   // Graphics Studio: + digital rainfall DAA (170), DTA (172), DU3 (173)
+const GATE_KM = { 153: 0.25, 154: 0.25, 159: 0.25, 161: 0.25, 180: 0.15, 182: 0.15, 170: 0.25, 172: 0.25, 173: 0.25, 176: 0.25 };   // + DPR precipitation rate (176, generic radial)   // Graphics Studio: + digital rainfall DAA (170), DTA (172), DU3 (173)
 /** Dual-pol products: threshold halfwords 31–34 hold float scale and offset. */
 const SCALE_OFFSET = new Set([159, 161, 170, 172, 173]);
 
@@ -368,6 +368,7 @@ function parseLevel3(input) {
     throw new Error('Level 3: no radial data');
   }
   const packetCode = sv.getUint16(p);
+  if (packetCode === 28 && header.productCode === 176) return parseGenericRadial(sv, p, header);
   if (packetCode !== 16) throw new Error(`Level 3: unsupported packet code ${packetCode}`);
   const firstGate = sv.getInt16(p + 2);
   const gates = sv.getInt16(p + 4);
@@ -385,6 +386,36 @@ function parseLevel3(input) {
   }
 
   return { ...header, firstGate, gates, radials };
+}
+
+/* Graphics Studio: DPR (176) Digital Precipitation Rate is a "generic radial" product (packet 28, XDR-encoded): per radial,
+   azimuth / elevation / width (float), bin count, an attributes string ("type = ushort; Unit = inches/hour"), then the bins
+   as 32-bit values in thousandths of an inch per hour. Converted to the same 8-bit radial form as the other products:
+   level 0 = no rain, level 2 + n = n × 0.02 in/h (capped at 5 in/h). Layout checked against live KTBW files. */
+const RATE_STEP = 0.02;
+function parseGenericRadial(sv, p, header) {
+  const str = o => { const n = sv.getInt32(o); return o + 4 + ((n + 3) & ~3); };
+  // Find the radial component by its signature (more robust than walking every header field): bin size (m), range of
+  // the first bin (m), parameter count 0, then the radial count twice (count + XDR array length).
+  let o = -1;
+  for (let q = p + 8; q + 20 <= sv.byteLength && q < p + 4096; q += 4) {
+    const bin = sv.getFloat32(q), first = sv.getFloat32(q + 4), n1 = sv.getInt32(q + 12);
+    if (bin >= 50 && bin <= 2000 && first >= 0 && first <= bin && sv.getInt32(q + 8) === 0 && n1 >= 100 && n1 <= 1000 && sv.getInt32(q + 16) === n1) { o = q; break; }
+  }
+  if (o < 0) throw new Error('Level 3 DPR: radial component not found');
+  const binKm = sv.getFloat32(o) / 1000, firstKm = sv.getFloat32(o + 4) / 1000; o += 12;
+  const nRad = sv.getInt32(o); o += 8;         // radial count (twice: count + XDR array length)
+  const radials = new Array(nRad); let gates = 0;
+  for (let r = 0; r < nRad; r++) {
+    const az = sv.getFloat32(o), width = sv.getFloat32(o + 8); o += 12;
+    const nb = sv.getInt32(o); o += 4; o = str(o);
+    const n = sv.getInt32(o); o += 4; gates = Math.max(gates, n);
+    const data = new Uint8Array(n);
+    for (let k = 0; k < n; k++) { const v = sv.getInt32(o + k * 4); data[k] = v <= 0 ? 0 : Math.min(255, 2 + Math.round(v / 1000 / RATE_STEP)); }
+    o += n * 4; radials[r] = { start: az, width: width || 1, data };
+    if (nb !== n) throw new Error('Level 3 DPR: bin count mismatch');
+  }
+  return { ...header, gateKm: binKm || 0.25, firstGate: Math.round((firstKm - binKm / 2) / (binKm || 0.25)), gates, radials, valueMin: 0, valueInc: RATE_STEP };
 }
 
 /** Product value (dBZ, m/s, dB, CC) for a data level (null for below-threshold / range-folded). */
@@ -489,7 +520,9 @@ const ZDR_SCALE = [
 /** Graphics Studio: rainfall bins in hundredths of an inch (DAA / DU3 / DTA), same colours as the MRMS rainfall scale (js/mrms.js). */
 const RAIN_SCALE = [[1, '#9be59c'], [10, '#3cb94a'], [25, '#16772a'], [50, '#f3f03b'], [75, '#f2c02d'], [100, '#f28c28'], [150, '#e63d27'],
   [200, '#b0102b'], [300, '#e23fe0'], [400, '#9a3fe6'], [600, '#5b4ae6'], [800, '#c9c8ff'], [1000, '#ffffff']];
+const RATE_SCALE = [[0.01, '#9be59c'], [0.05, '#3cb94a'], [0.1, '#16772a'], [0.25, '#f3f03b'], [0.5, '#f2c02d'], [0.75, '#f28c28'], [1, '#e63d27'], [1.5, '#b0102b'], [2, '#e23fe0'], [3, '#9a3fe6'], [4, '#ffffff']];
 const PRODUCT_COLORS = {
+  176: { scale: RATE_SCALE, stepped: true },
   170: { scale: RAIN_SCALE, stepped: true },
   172: { scale: RAIN_SCALE, stepped: true },
   173: { scale: RAIN_SCALE, stepped: true },
@@ -608,7 +641,7 @@ const NWS_RADAR_STATIONS = 'https://api.weather.gov/radar/stations?stationType=W
 const LEVEL2_SILENT_MS = 30 * 60 * 1000;
 /** Level 3 product per radar type and kind (Sentinel's SITE_PRODUCTS). TDWRs aren't dual-polarization: no CC or ZDR. */
 const SITE_PRODUCTS = {
-  wsr88d: { rain1h: { code: 'DAA', label: 'One-Hour Accumulation' }, rain3h: { code: 'DU3', label: 'Three-Hour Accumulation' }, rainTotal: { code: 'DTA', label: 'Storm Total Accumulation' }, reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
+  wsr88d: { rate: { code: 'DPR', label: 'Digital Precipitation Rate' }, rain1h: { code: 'DAA', label: 'One-Hour Accumulation' }, rain3h: { code: 'DU3', label: 'Three-Hour Accumulation' }, rainTotal: { code: 'DTA', label: 'Storm Total Accumulation' }, reflectivity: { code: 'N0B', label: 'Base Reflectivity' }, velocity: { code: 'N0G', label: 'Base Velocity' }, cc: { code: 'N0C', label: 'Correlation Coefficient' }, zdr: { code: 'N0X', label: 'Differential Reflectivity' } },
   tdwr: { reflectivity: { code: 'TZ0', label: 'TDWR Reflectivity' }, velocity: { code: 'TV0', label: 'TDWR Velocity' } }
 };
 const siteProduct = (site, kind) => (SITE_PRODUCTS[site && site.type] || {})[kind || 'reflectivity'] || null;
@@ -696,10 +729,11 @@ async function loadScan(key) {
   const buf = await (await getWithTimeout(`${BUCKET}/${encodeURI(key)}`, 30000)).arrayBuffer();
   const { scan, sweep } = decodeSweep(buf);
   if (scan.noPrecip) {   // "No precipitation detected": nothing to draw, but a valid, current product
-    const d = 0.01; return { url: BLANK_PNG, coordinates: [[scan.lon - d, scan.lat + d], [scan.lon + d, scan.lat + d], [scan.lon + d, scan.lat - d], [scan.lon - d, scan.lat - d]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon }, noPrecip: true };
+    const d = 0.01; return { url: BLANK_PNG, coordinates: [[scan.lon - d, scan.lat + d], [scan.lon + d, scan.lat + d], [scan.lon + d, scan.lat - d], [scan.lon - d, scan.lat - d]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon }, noPrecip: true, sweep: null };
   }
-  const b = sweep.bounds, url = await rasterize(sweep);
-  return { url, coordinates: [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon } };
+  // Drawn as true polar gates on the GPU (js/radarsweep.js); rasterize() remains for anything that needs a plain image.
+  const b = sweep.bounds;
+  return { sweep, url: null, coordinates: [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]], time: scan.time, elevation: scan.elevation, vcp: scan.vcp, productCode: scan.productCode, site: { lat: scan.lat, lon: scan.lon } };
 }
 /** Legend rows for a site product kind: [[value, colour], …] and unit. */
 const LEGENDS = {
@@ -707,12 +741,13 @@ const LEGENDS = {
   velocity: { unit: 'kt', stops: VELOCITY_SCALE.map(([v, c]) => [Math.round(v * 1.94384), c]) },   // m/s → kt for the legend labels only
   cc: { unit: 'CC', stops: CC_SCALE },
   zdr: { unit: 'dB', stops: ZDR_SCALE },
+  rate: { unit: 'in/h', stops: RATE_SCALE, stepped: true },
   rain1h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
   rain3h: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true },
   rainTotal: { unit: 'in', stops: RAIN_SCALE.map(([v, c]) => [v / 100, c]), stepped: true }
 };
 
 window.NS = window.NS || {};
-NS.Nexrad = { SITE_PRODUCTS, siteProduct, loadStations, nearestStation, listScans, loadScan, keyTime, parseLevel3, decodeSweep, bunzip2, LEGENDS,
+NS.Nexrad = { rasterize, SITE_PRODUCTS, siteProduct, loadStations, nearestStation, listScans, loadScan, keyTime, parseLevel3, decodeSweep, bunzip2, LEGENDS,
   REFLECTIVITY_SCALE, VELOCITY_SCALE, CC_SCALE, ZDR_SCALE, ATTRIBUTION: 'Radar: NOAA NEXRAD Level 3 (Unidata / NOAA Open Data on AWS)' };
 })();

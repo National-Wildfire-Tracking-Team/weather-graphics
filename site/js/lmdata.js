@@ -3,7 +3,7 @@
    something uses it, keeps its LAST GOOD data when a refresh fails (labelled stale, never replaced with sample data),
    retries with back-off, and reports its own data time so overlays can show freshness.
    Sources (reused from Graphics Studio and Project Sentinel wherever they exist):
-     radar mosaic    NOAA MRMS frames from Sentinel's MRMS builder (CDN, config mrmsFrames)
+     radar           NEXRAD Level 3 on AWS (Unidata bucket): one station, or every station in view as the mosaic
      single site     NEXRAD Level 3 from the Unidata/NOAA bucket (js/nexrad.js, ported from Sentinel)
      NWS alerts      api.weather.gov via NS.NWS (providers.js), zone shapes for zone-based alerts
      fires           NIFC WFIGS incident locations (the Incident Detection source)
@@ -60,35 +60,7 @@
   const feeds = D.feeds = {};
   const feed = (id, def) => (feeds[id] = new Feed(Object.defineProperties({ id }, Object.getOwnPropertyDescriptors(def))));
 
-  /* ---------- radar mosaic: MRMS (Sentinel's builder; manifest + 8-bit frames coloured on the GPU) ---------- */
-  D.mrmsBase = () => {
-    const c = NS.config || {};
-    if (c.mrmsFrames === 'off') return null;
-    if (typeof c.mrmsFrames === 'string') return c.mrmsFrames.replace(/\/+$/, '');
-    return c.modelFrames ? c.modelFrames.replace(/\/weather-models\/?$/, '/mrms') : null;
-  };
-  feed('mrms', { label: 'MRMS radar mosaic', attribution: 'Radar: NOAA MRMS (AWS Open Data)', refreshMs: MIN, staleMs: 12 * MIN,
-    get unconfigured() { return !D.mrmsBase(); },
-    async load() {
-      const m = await getJSON(D.mrmsBase() + '/v1/manifest.json', 15000);
-      if (!m || m.schemaVersion !== 1 || m.kind !== 'mrms-manifest' || !m.products || !m.image) throw new Error('Unexpected MRMS manifest');
-      return { data: m, dataTime: Date.parse(m.generatedAt) };
-    } });
-  D.mrmsFrameUrl = (m, productId, frameId, res) => { const p = m.products[productId]; return D.mrmsBase() + '/v1/' + productId + '/' + p.encodingId + '/' + (m.image.levels[res] ? res : 'lo') + '/' + frameId + '.png'; };
-  /* Palette → Mapbox raster-color expression over the 8-bit value (byte 0 = no coverage). Same encoding as Sentinel. */
-  D.mrmsRasterColor = function (p) {
-    const e = p.encoding, lo = e.lo, hi = e.hi, toByte = v => e.min + (v - lo) / (hi - lo) * (e.max - e.min);
-    const stops = ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)', Math.max(0.5, e.min - 0.5), 'rgba(0,0,0,0)'];
-    let last = Math.max(0.5, e.min - 0.5);   /* byte values 0-255 (raster-color-range [0, 255]) */
-    (p.palette || []).forEach(([v, hex, a]) => { const b = +Math.max(e.min, Math.min(e.max, toByte(v))).toFixed(3); if (b <= last + 0.001) return; last = b; const n = parseInt(hex.slice(1), 16); stops.push(b, `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`); });
-    return stops;
-  };
-
-  /* Hourly MRMS accumulations (3 h, 24 h, 72 h) listed straight from NOAA's AWS bucket (js/mrms.js decodes them). */
-  const qpeFeeds = {};
-  D.qpeFeed = id => qpeFeeds[id] || (qpeFeeds[id] = new Feed({ id: 'qpe:' + id, label: (NS.MRMS.PRODUCTS[id] || {}).label || id, attribution: NS.MRMS.ATTRIBUTION, refreshMs: 5 * MIN, staleMs: 150 * MIN,
-    async load() { const fr = await NS.MRMS.listFrames(id, 30); return { data: fr, dataTime: fr[fr.length - 1].time }; } }));
-
+  /* ---------- radar: NEXRAD Level 3 only (AWS). The mosaic is drawn from the per-site feeds below. ---------- */
   /* ---------- NEXRAD stations + per-site scan lists ---------- */
   feed('stations', { label: 'NEXRAD stations', refreshMs: 10 * MIN, staleMs: 0, async load() { return { data: await NS.Nexrad.loadStations(true) }; } });
   const siteFeeds = new Map();
@@ -106,7 +78,7 @@
     siteFeeds.set(k, f); return f;
   };
   /* Decoded scan images, shared and bounded (object URLs are revoked when evicted). */
-  const scanCache = new Map(), SCAN_MAX = 48;
+  const scanCache = new Map(), SCAN_MAX = 200;   // the Level 3 mosaic holds up to 30 radars × its loop
   D.scanImage = function (key) {
     if (scanCache.has(key)) { const v = scanCache.get(key); scanCache.delete(key); scanCache.set(key, v); return v; }
     const p = NS.Nexrad.loadScan(key); scanCache.set(key, p);
@@ -215,7 +187,8 @@
       const seen = new Set(), feats = [];
       (d.features || []).forEach(f => { const p = f.properties || {}; if (!f.geometry || seen.has(p.id) || p.temp == null) return; seen.add(p.id);
         const tf = Math.round(p.temp * 9 / 5 + 32), kt = p.wspd != null ? Math.round(p.wspd) : null;
-        feats.push({ type: 'Feature', geometry: f.geometry, properties: { id: p.id, tf, label: tf + '°' + (kt != null ? ' ' + (kt === 0 ? 'calm' : kt + (p.wgst ? 'G' + Math.round(p.wgst) : '') + 'kt') : ''), t: Date.parse(p.obsTime) } }); });
+        const wd = typeof p.wdir === 'number' ? p.wdir : null, df = p.dewp != null ? Math.round(p.dewp * 9 / 5 + 32) : null;
+        feats.push({ type: 'Feature', geometry: f.geometry, properties: { id: p.id, tf, df: df == null ? '' : String(df), wdir: wd == null ? 0 : wd, barb: kt == null ? '' : 'lm-barb-' + (kt < 3 ? 0 : Math.round(kt / 5) * 5) + (wd == null && kt >= 3 ? '-vrb' : ''), label: tf + '°' + (kt != null ? ' ' + (kt === 0 ? 'calm' : kt + (p.wgst ? 'G' + Math.round(p.wgst) : '') + 'kt') : ''), t: Date.parse(p.obsTime) } }); });
       return { data: FC(feats), dataTime: Date.now() };
     } });
 

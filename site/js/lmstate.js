@@ -20,6 +20,7 @@
      kind drives on-air labelling: official | observed | forecast. base: basemap style-layer group (NS.STYLE_TOGGLES). */
   LM.LAYERS = [
     { key: 'radar', label: 'Weather radar', short: 'Radar', group: 'Radar', kind: 'observed', opacity: true },
+    { key: 'stormTracks', label: 'Storm tracks (NEXRAD cell tracks and 15–60 min forecasts)', short: 'Tracks', group: 'Radar', kind: 'observed' },
     { key: 'radarSites', label: 'Radar sites (click one to select it)', short: 'Sites', group: 'Radar', kind: 'base' },
     { key: 'warnTor', label: 'Tornado warnings', short: 'TOR', group: 'NWS alerts', kind: 'official', events: ['Tornado Warning'] },
     { key: 'warnSvr', label: 'Severe thunderstorm warnings', short: 'SVR', group: 'NWS alerts', kind: 'official', events: ['Severe Thunderstorm Warning'] },
@@ -47,11 +48,12 @@
   LM.ALERT_LAYERS = LM.LAYERS.filter(l => l.group === 'NWS alerts');
 
   /* ---------- radar ----------
-     mosaic: NOAA MRMS national mosaic from AWS (2-minute frames built from noaa-mrms-pds; hourly accumulations decoded from it directly). site: one NEXRAD (WSR-88D / TDWR) Level 3 product. */
-  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['precipRate', 'Precipitation rate'], ['qpe1h', '1-hour rainfall'], ['qpe3h', '3-hour rainfall'], ['qpe24h', 'Total rainfall (24 h)'], ['qpe72h', 'Storm total rainfall (72 h)']];
-  LM.DIRECT_PRODUCTS = ['qpe3h', 'qpe24h', 'qpe72h'];   // read straight from NOAA's AWS bucket (js/mrms.js); the others are AWS-built frames
-  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
-  LM.SITE_RAIN = ['rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DAA / DU3 / DTA (WSR-88D only)
+     mosaic: every operating WSR-88D in view, NEXRAD Level 3 from AWS, each drawn as its own sweep (nearest on top). site: one NEXRAD (WSR-88D / TDWR) Level 3 product. */
+  /* All radar is NEXRAD Level 3 (AWS). Mosaic = every operating WSR-88D in view drawn together; site = one station. */
+  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['rate', 'Precipitation rate'], ['rain1h', '1-hour rainfall'], ['rain3h', '3-hour rainfall'], ['rainTotal', 'Storm total rainfall']];
+  LM.DIRECT_PRODUCTS = [];
+  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['rate', 'Precipitation rate', 'RATE'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
+  LM.SITE_RAIN = ['rate', 'rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DPR / DAA / DU3 / DTA (WSR-88D only)
   LM.SATELLITE_PRODUCTS = [['ir', 'Clean infrared (Band 13)'], ['vis', 'Visible (Band 2)'], ['wv', 'Water vapor (Band 9)'], ['geocolor', 'GeoColor (10-min mosaic)']];
   LM.SPEEDS = [1200, 900, 700, 500, 350, 250, 150];   // frame interval (ms), slow → fast
   LM.LOOP_LENGTHS = [6, 10, 15, 20, 30];
@@ -277,7 +279,7 @@
   LM.clone = s => JSON.parse(JSON.stringify(s));
   LM.radarTitle = function (s) {
     const r = s.radar;
-    if (r.source === 'mosaic') return 'RADAR · ' + ((LM.MOSAIC_PRODUCTS.find(p => p[0] === r.product) || [0, 'Reflectivity'])[1]).toUpperCase();
+    if (r.source === 'mosaic') return 'NEXRAD MOSAIC · ' + ((LM.MOSAIC_PRODUCTS.find(p => p[0] === r.product) || [0, 'Reflectivity'])[1]).toUpperCase();
     return (r.site || 'NEXRAD') + ' · ' + ((LM.SITE_PRODUCTS.find(p => p[0] === r.product) || [0, 'Base reflectivity'])[1]).toUpperCase();
   };
   LM.clamp = clamp;

@@ -1,6 +1,6 @@
 /* Phase 4 browser e2e: Live Map Studio (computer A) → Producer Deck (computer C, another producer) → OBS Browser Source
    output (computer B, no account), all through the local Supabase stack. Each "computer" is an isolated browser
-   context. Uses real public data (MRMS via Sentinel's CDN, NWS, NIFC); checks that need a source that happens to be
+   context. Uses real public data (NEXRAD Level 3 on AWS, NWS, NIFC); checks that need a source that happens to be
    down are reported as skipped rather than failed. Needs: local stack, static server on :8765, network.
    Run: node livemap.e2e.mjs  (see README.md) */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
@@ -68,11 +68,11 @@ check('standby card is gone once the map is live', await until(B.page, () => get
 const camA = await A.page.evaluate(() => NS.LiveMap.debug.sync.preview.camera), camB = await B.page.evaluate(() => { const r = window.__nwttLiveMap.renderer(); return r.camera(); });
 check('output frames the same camera as the preview (centre, zoom at 1920 px)', Math.abs(camA.center[0] - camB.center[0]) < 0.01 && Math.abs(camA.center[1] - camB.center[1]) < 0.01 && Math.abs(camA.zoom - camB.zoom) < 0.02, { camA, camB });
 check('Studio shows LIVE MAP ON AIR and preview matches air', await until(A.page, () => /ON AIR/.test(document.querySelector('#lmsOnAirTag').textContent) && /matches/.test(document.querySelector('#lmsDiff').textContent)));
-const radarOk = await until(B.page, () => { const r = window.__nwttLiveMap.renderer(); return r && r.frameShown; }, null, 30000);
+const radarOk = await until(B.page, () => { const r = window.__nwttLiveMap.renderer(); return r && r.frameShown && (r._sweeps || []).filter(l => l.hasSweep()).length >= 2; }, null, 90000);
 if (radarOk) {
-  check('output draws real radar (MRMS frame) with a frame-time overlay', await B.page.evaluate(() => /FRAME|LOOP/.test((document.querySelector('[data-ov="frameTime"]') || {}).textContent || '')));
-  check('output labels the radar source in its attribution', await B.page.evaluate(() => /MRMS/.test((document.querySelector('[data-ov="attribution"]') || {}).textContent || '')));
-} else console.log('  - skipped: MRMS radar did not load (network / CDN)');
+  check('output draws the NEXRAD Level 3 mosaic (several radars as GPU sweeps) with a frame-time overlay', await B.page.evaluate(() => { const r = window.__nwttLiveMap.renderer(); return r.rf && r.rf.kind === 'l3mosaic' && (r._sweeps || []).filter(l => l.hasSweep()).length >= 2; }) && await B.page.evaluate(() => /FRAME|LOOP/.test((document.querySelector('[data-ov="frameTime"]') || {}).textContent || '')));
+  check('output labels the radar source in its attribution', await B.page.evaluate(() => /NEXRAD Level 3/.test((document.querySelector('[data-ov="attribution"]') || {}).textContent || '')));
+} else console.log('  - skipped: Level 3 radar did not load (network / CDN)', await B.page.evaluate(() => { const r = window.__nwttLiveMap.renderer(), x = r.rf; return JSON.stringify({ on: r.state && r.state.layers.radar.on, src: r.state && r.state.radar.source, kind: x && x.kind, err: x && x.error, loading: x && x.loading, sites: x && x.sites && x.sites.length, frames: x && x.frames && x.frames.length, shown: !!r.frameShown, sweeps: (r._sweeps || []).length, drawn: (r._sweeps || []).filter(l => l.hasSweep()).length, sweepErr: r._sweepErr, st: NS.LiveMap.Data.feeds.stations.status(), stErr: NS.LiveMap.Data.feeds.stations.error, ms: r.mosaicSites().length }); }));
 check('OBS output health reported back to the Studio', await until(A.page, () => /1\/1 connected/.test(document.querySelector('#lmsOutputs').textContent), null, 25000));
 
 // ---------- 4K output frames the same geography ----------
@@ -98,7 +98,7 @@ await Cc.page.click('[data-page="layers"]');
 check('Deck button state follows the synchronized preview (Reports active)', await until(Cc.page, () => { const x = [...document.querySelectorAll('#dkGrid .dk-btn[data-action="layer.toggle"]')].find(e => /REPORTS/i.test(e.textContent)); return x && x.classList.contains('active'); }));
 // preview-mode press: radar velocity
 await Cc.page.click('[data-page="radar"]');
-await Cc.page.click('#dkGrid .dk-btn[data-action="radar.product"]:nth-child(2)');
+await Cc.page.evaluate(() => [...document.querySelectorAll('#dkGrid .dk-btn[data-action="radar.product"]')].find(e => /\bVEL\b/.test(e.textContent)).click());
 check('Deck (preview mode) switches the preview to base velocity', await until(A.page, () => NS.LiveMap.debug.sync.preview.radar.source === 'site' && NS.LiveMap.debug.sync.preview.radar.product === 'velocity'));
 check('… the preview selected a NEXRAD station automatically', await until(A.page, () => /^[KT][A-Z]{3}$/.test(NS.LiveMap.debug.sync.preview.radar.site || ''), null, 20000));
 check('… and the output did not change', await B.page.evaluate(() => window.__nwttLiveMap.version === 1 && window.__nwttLiveMap.state.radar.source === 'mosaic'));

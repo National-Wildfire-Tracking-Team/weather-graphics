@@ -33,13 +33,13 @@ One person **controls** the session at a time; only the controller can take the 
 
 ## Radar
 
-All radar comes from **NOAA data on AWS** (no third-party tile service).
+All Live Map radar is **NOAA NEXRAD Level 3 on AWS** (Unidata bucket; decoder ported from Sentinel). No MRMS, no third-party tile service. (The graphics editor's radar layers still use MRMS.)
 
-- **National mosaic (NOAA MRMS):**
-  - **Reflectivity**, **precipitation rate** and **1-hour rainfall** update every 2 minutes, as small frames built from the MRMS files on AWS (`mrmsFrames` in `config.json`).
-  - **3-hour rainfall**, **total rainfall (24 hours)** and **storm total rainfall (72 hours)** update hourly and are read straight from NOAA's MRMS bucket on AWS (`noaa-mrms-pds`) and decoded in the browser (about 1–2 s per hour of data).
-  - Radar-only estimates, not gauge-corrected. Rainfall is shown in inches.
-- **Single NEXRAD station** (NOAA NEXRAD Level 3 on AWS, Unidata bucket; decoder ported from Sentinel): base reflectivity, **1-hour rainfall** (DAA), **3-hour rainfall** (DU3, hourly), **storm total rainfall** (DTA), base velocity, correlation coefficient and differential reflectivity. TDWR stations have reflectivity and velocity only. A station with no rain sends "no precipitation detected"; the map is then clear and the station label says so. Precipitation *rate* per station uses a format the decoder doesn't read yet, so use the national precipitation rate.
+- **Mosaic (all radars in view):** every operating WSR-88D whose coverage reaches the view (the 30 nearest the centre at most), each drawn as its own sweep with the radar nearest the centre on top. Products: **reflectivity** (N0B), **precipitation rate** (DPR), **1-hour rainfall** (DAA), **3-hour rainfall** (DU3, hourly) and **storm total rainfall** (DTA). Frames are on a shared 5-minute grid (hourly for 3-hour rainfall); each radar shows its newest scan at or before the frame time, so a loop moves all radars together. Radars that are down or have no scan near the frame time leave a gap (never filled in). Zoomed far out, fewer radars than the view covers are drawn (cap of 30).
+- **Single NEXRAD station:** base reflectivity, **precipitation rate** (DPR), **1-hour rainfall** (DAA), **3-hour rainfall** (DU3), **storm total rainfall** (DTA), base velocity, correlation coefficient and differential reflectivity. TDWR stations have reflectivity and velocity only.
+- A radar with no rain sends "no precipitation detected"; it draws nothing and the station label says so. Rainfall and rate are radar-only estimates, in inches (rate in in/h).
+- **How it looks:** single-station radar is drawn as true polar gates on the GPU (each bin follows the beam and the range rings, nothing smoothed or resampled), the RadarScope-style look. For the classic look use the **Satellite with labels** basemap (highway shields, city labels), turn on **Radar sites**, **Storm tracks**, the warning types and **Lightning**.
+- **Storm tracks:** every storm cell the WSR-88Ds near the view are tracking (NEXRAD Storm Tracking Information, Level 3 NST on AWS): past track (dashed, with past positions), forecast track with a cross tick at 15, 30, 45 and 60 minutes, refreshed every 2 minutes and when the map moves. Part of the Tornado coverage macro.
 - **Choosing a station:** pick it from the list, tick **Auto** for the nearest operating station to the map centre, or turn on **Radar sites** and **click a station on the map** (Studio preview or the Deck's preview). Sites are green (WSR-88D), teal (TDWR) or grey (reported down by NWS); the selected one is ringed and labelled. A clicked TDWR falls back to reflectivity for products it doesn't have.
 - **Playback:** play / pause, previous / next frame, latest, speed and loop length. Every screen picks the frame from the shared server clock, so the Studio, the Deck and every OBS output show the same frame at the same moment. Rainfall accumulations loop by hour. A paused past frame is labelled **PAST FRAME — NOT CURRENT**; radar that has stopped updating is labelled **RADAR DELAYED** with the last scan time.
 
@@ -47,14 +47,14 @@ All radar comes from **NOAA data on AWS** (no third-party tile service).
 
 | Layer | Source | Refresh |
 |---|---|---|
-| NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; zone-based alerts drawn from NWS zone shapes; official NWS hazard colours | 1 min; expired alerts are removed |
+| NWS warnings, watches, advisories (tornado, severe, flash flood, watches, fire weather, tropical, winter, or all) | api.weather.gov; drawn as bold outlines in the official NWS hazard colours with a white edge (radar stays visible inside); zone-based alerts from NWS zone shapes | 1 min; expired alerts are removed |
 | Wildfire incidents | NIFC WFIGS incident locations | 5 min |
 | Wildfire perimeters | NIFC WFIGS perimeters | 15 min |
 | Satellite | GOES-East ABI via Iowa Environmental Mesonet (IR, visible, water vapor, with scan time) or NASA GIBS GeoColor | 5 min |
 | Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
 | Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet; click a report on the preview for its type, magnitude, place, time, source and remarks (operator screens only, never on air) | 5 min |
 | Radar sites | NWS radar station list (api.weather.gov), click to select | 10 min |
-| Observations | Aviation Weather Center METARs (temperature, wind), shown from zoom 5.5 | 10 min |
+| Observations | Aviation Weather Center METARs as station plots: wind barb, temperature (yellow), dew point (blue, from zoom 6.5); shown from zoom 5.5 | 10 min |
 | Tropical cyclones | NHC forecast cone, track and points | 15 min |
 | County lines | US Census via us-atlas | static |
 | Highways, city labels, state lines, water | the basemap style | — |
@@ -114,6 +114,6 @@ Layouts are **profiles** saved to your account, so they are the same on every de
 - Each screen fetches the data itself from the public sources, so OBS machines need internet access to them, and two screens can refresh a source a few seconds apart. Radar loops use the same frame list and clock, but a screen that refreshed the radar list a moment later can briefly have one more frame.
 - Single-site radar is decoded and drawn on the CPU (about 0.1 s per scan); a 30-frame loop takes a few seconds to prepare on a slow machine. Only the lowest elevation (0.5°) Level 3 products are available.
 - Observations need the site's `/proxy/awc` rewrite (Netlify); on a plain local server they show as unavailable.
-- Lightning depends on Sentinel's GLM builder and radar mosaic on its MRMS builder; if those pipelines stop, the layers are labelled delayed / unavailable.
+- Lightning depends on Sentinel's GLM builder; if it stops, the layer is labelled delayed / unavailable. The radar mosaic needs one listing and one scan download per radar (up to 30), so it takes longer to fill in than a single station.
 - The map uses the Web Mercator projection (radar and satellite imagery are exact in it).
 - Physical Elgato Stream Deck, OBS WebSocket scene switching, Restream automation and camera feeds are not part of this release; the action system is built so they can call the same actions later.
