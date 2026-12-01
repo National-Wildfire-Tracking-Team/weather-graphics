@@ -593,13 +593,16 @@
     },
     ...[[2025, '#FF9A3C'], [2024, '#FFD93B']].map(([y, col]) => burnScars(y, col)),
     evacZones(),
-    {
-      id: 'radar-nexrad', group: 'Radar', name: 'NEXRAD radar mosaic (current)', mode: 'raster', style: {},
-      tiles: ['https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 9,
-      supplies: 'CONUS base reflectivity mosaic tiles.', attribution: 'Radar: NEXRAD via Iowa Environmental Mesonet',
-      updateFreq: 'About every 5 minutes', staleAfter: 15 * MIN,
-      limitations: 'Raster tiles are always "current" and cannot be frozen: an exported graphic shows radar as of render time. CONUS only. Third-party service, no SLA; confirm terms for broadcast use.'
-    },
+    /* Radar: NOAA MRMS from AWS Open Data (js/mrms.js), no longer IEM. 'radar-nexrad' keeps its id so saved graphics keep their layer. */
+    ...[['radar-nexrad', 'reflectivity', 'Radar reflectivity (MRMS)'], ['radar-mrms-rate', 'precipRate', 'Precipitation rate (MRMS)'], ['radar-mrms-qpe1h', 'qpe1h', '1-hour rainfall (MRMS)'],
+      ['radar-mrms-qpe3h', 'qpe3h', '3-hour rainfall (MRMS)'], ['radar-mrms-qpe24h', 'qpe24h', 'Total rainfall, 24 hours (MRMS)'], ['radar-mrms-qpe72h', 'qpe72h', 'Storm total rainfall, 72 hours (MRMS)']].map(([id, prod, name]) => ({
+      id, group: 'Radar', name, mode: 'image', style: {}, mrms: prod,
+      supplies: 'CONUS ' + name.replace(/ \(MRMS\)$/, '').toLowerCase() + ' from NOAA MRMS on AWS Open Data' + (/qpe(3|24|72)h/.test(prod) ? ' (hourly files read and decoded in the browser).' : ' (2-minute frames built from the AWS files).'),
+      attribution: 'Radar: NOAA MRMS (AWS Open Data)', updateFreq: /qpe(3|24|72)h/.test(prod) ? 'Hourly' : 'Every 2 minutes', staleAfter: (/qpe(3|24|72)h/.test(prod) ? 150 : 15) * MIN,
+      limitations: 'Radar-only estimate, not gauge-corrected. CONUS only. Snapshot is frozen when fetched (valid time in the layer list); press Refresh to update.',
+      describe: d => 'MRMS ' + (d && d.meta && d.meta.valid ? 'valid ' + new Date(d.meta.valid).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : 'snapshot'),
+      async fetch() { if (!NS.MRMS) throw new Error('MRMS reader not loaded.'); return NS.MRMS.snapshot(prod); }
+    })),
     {
       id: 'us-counties', group: 'Boundaries', name: 'U.S. county boundaries', mode: 'geojson-static', style: { color: '#FFFFFF', kind: 'line', opacity: 0.25 },
       url: 'https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json',

@@ -27,7 +27,7 @@
   def({ id: 'radar.product', label: 'Single-site radar product', group: 'radar', icon: 'ref', params: [{ name: 'product', type: 'enum', options: () => enumOf(LMS().SITE_PRODUCTS) }],
     apply: (s, p, ctx) => { setL(s, 'radar', true); s.radar.source = 'site'; s.radar.product = p.product; s.radar.frameTime = null; if (!s.radar.site && !s.radar.autoSite) s.radar.autoSite = true; if (ctx && ctx.nearestSite) { const n = ctx.nearestSite(s); if (n && (s.radar.autoSite || !s.radar.site)) s.radar.site = n; } return s; },
     active: (s, p) => L(s, 'radar') && s.radar.source === 'site' && s.radar.product === p.product,
-    disabled: (s, p, ctx) => ctx && ctx.siteType && ctx.siteType(s) === 'tdwr' && ['cc', 'zdr'].includes(p.product) ? 'TDWR radars do not measure ' + p.product.toUpperCase() : null });
+    disabled: (s, p, ctx) => ctx && ctx.siteType && ctx.siteType(s) === 'tdwr' && ['cc', 'zdr', 'rain1h', 'rain3h', 'rainTotal'].includes(p.product) ? 'TDWR radars have no ' + (/rain/.test(p.product) ? 'rainfall' : p.product.toUpperCase()) + ' product' : null });
   def({ id: 'radar.site', label: 'Select radar station', group: 'radar', icon: 'tower', params: [{ name: 'site', type: 'string', pattern: /^[KTPR][A-Z0-9]{3}$/, optional: true }],
     apply: async (s, p, ctx) => { let site = p.site; if (!site && ctx && ctx.pickSite) site = await ctx.pickSite(s); if (!site) return null; setL(s, 'radar', true); s.radar.source = 'site'; s.radar.site = site; s.radar.autoSite = false; s.radar.frameTime = null; return s; },
     active: (s, p) => s.radar.source === 'site' && (!p.site || s.radar.site === p.site) && !s.radar.autoSite, badge: s => s.radar.source === 'site' ? s.radar.site || '' : '' });
@@ -187,8 +187,8 @@
     const d = REG.get(spec.action) || { label: '?', group: 'nav', icon: 'clear' }, p = spec.params || {}, S = LMS();
     let label = d.label, icon = d.icon;
     if (spec.action === 'layer.toggle' || spec.action === 'layer.set') { const l = S.layer(p.layer); label = l ? l.short : p.layer; icon = A.LAYER_ICONS[p.layer] || 'layers'; }
-    if (spec.action === 'radar.product') { const x = S.SITE_PRODUCTS.find(q => q[0] === p.product); label = x ? x[2] : p.product; icon = { reflectivity: 'ref', velocity: 'vel', cc: 'cc', zdr: 'zdr' }[p.product] || 'ref'; }
-    if (spec.action === 'radar.mosaic') label = p.product && p.product !== 'reflectivity' ? (S.MOSAIC_PRODUCTS.find(q => q[0] === p.product) || [0, p.product])[1] : 'Mosaic';
+    if (spec.action === 'radar.product') { const x = S.SITE_PRODUCTS.find(q => q[0] === p.product); label = x ? x[2] : p.product; icon = { reflectivity: 'ref', velocity: 'vel', cc: 'cc', zdr: 'zdr', rain1h: 'opacity', rain3h: 'opacity', rainTotal: 'opacity' }[p.product] || 'ref'; }
+    if (spec.action === 'radar.mosaic') { label = p.product && p.product !== 'reflectivity' ? (S.MOSAIC_PRODUCTS.find(q => q[0] === p.product) || [0, p.product])[1] : 'Mosaic'; if (/rain|rate/i.test(label)) icon = 'opacity'; }
     if (spec.action === 'nav.pan' && p.dir) { label = 'Pan ' + p.dir; icon = p.dir; }
     if (spec.action === 'nav.zoom') { label = p.delta > 0 ? 'Zoom in' : 'Zoom out'; icon = p.delta > 0 ? 'zoomin' : 'zoomout'; }
     if (spec.action === 'region.go') label = (S.REGIONS.find(r => r.id === p.region) || {}).name || p.region;
@@ -205,7 +205,7 @@
   /* ---------- default Producer Deck profiles ---------- */
   let bid = 0; const B = (action, params, extra) => Object.assign({ id: 'b' + (++bid).toString(36), action, params: params || {} }, extra || {});
   const lt = k => B('layer.toggle', { layer: k }), rg = r => B('region.go', { region: r });
-  const radarPage = () => ({ id: 'radar', name: 'Radar', buttons: [B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.product', { product: 'zdr' }), B('radar.mosaic', {}),
+  const radarPage = () => ({ id: 'radar', name: 'Radar', buttons: [B('radar.product', { product: 'reflectivity' }), B('radar.product', { product: 'velocity' }), B('radar.product', { product: 'cc' }), B('radar.product', { product: 'zdr' }), B('radar.product', { product: 'rain1h' }), B('radar.product', { product: 'rain3h' }), B('radar.product', { product: 'rainTotal' }), B('radar.mosaic', {}), B('radar.mosaic', { product: 'precipRate' }), B('radar.mosaic', { product: 'qpe1h' }), B('radar.mosaic', { product: 'qpe3h' }), B('radar.mosaic', { product: 'qpe24h' }),
     B('radar.site', {}), lt('radarSites'), B('radar.autoSite'), B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), B('radar.slower'), B('radar.faster'), lt('radar'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' })] });
   const navPage = () => ({ id: 'nav', name: 'Navigate', buttons: [B('nav.zoom', { delta: 1 }), B('nav.pan', { dir: 'north' }), B('nav.zoom', { delta: -1 }), B('nav.search'), B('nav.resetView'),
     B('nav.pan', { dir: 'west' }), B('nav.resetBearing'), B('nav.pan', { dir: 'east' }), B('nav.gotoWarning'), B('nav.gotoIncident'), B('select.clear'), B('nav.pan', { dir: 'south' }), B('nav.follow'), B('select.nextWarning', { event: 'tornado' }), B('select.nextWarning', { event: 'any' })] });

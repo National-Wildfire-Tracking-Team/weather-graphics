@@ -136,7 +136,7 @@
       if (ro) return;
       if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
       edit(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null;
-        if (p.type === 'tdwr' && ['cc', 'zdr'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
+        if (p.type === 'tdwr' && ['cc', 'zdr', 'rain1h', 'rain3h', 'rainTotal'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
       toast('Radar: ' + p.id + ' ' + p.name + ' (preview)', 'ok');
     }
     async function selectAlert(a, frameIt) {

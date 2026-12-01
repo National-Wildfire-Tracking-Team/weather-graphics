@@ -67,7 +67,7 @@
     if (typeof c.mrmsFrames === 'string') return c.mrmsFrames.replace(/\/+$/, '');
     return c.modelFrames ? c.modelFrames.replace(/\/weather-models\/?$/, '/mrms') : null;
   };
-  feed('mrms', { label: 'MRMS radar mosaic', attribution: 'Radar: NOAA MRMS', refreshMs: MIN, staleMs: 12 * MIN,
+  feed('mrms', { label: 'MRMS radar mosaic', attribution: 'Radar: NOAA MRMS (AWS Open Data)', refreshMs: MIN, staleMs: 12 * MIN,
     get unconfigured() { return !D.mrmsBase(); },
     async load() {
       const m = await getJSON(D.mrmsBase() + '/v1/manifest.json', 15000);
@@ -83,6 +83,11 @@
     (p.palette || []).forEach(([v, hex, a]) => { const b = +Math.max(e.min, Math.min(e.max, toByte(v))).toFixed(3); if (b <= last + 0.001) return; last = b; const n = parseInt(hex.slice(1), 16); stops.push(b, `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`); });
     return stops;
   };
+
+  /* Hourly MRMS accumulations (3 h, 24 h, 72 h) listed straight from NOAA's AWS bucket (js/mrms.js decodes them). */
+  const qpeFeeds = {};
+  D.qpeFeed = id => qpeFeeds[id] || (qpeFeeds[id] = new Feed({ id: 'qpe:' + id, label: (NS.MRMS.PRODUCTS[id] || {}).label || id, attribution: NS.MRMS.ATTRIBUTION, refreshMs: 5 * MIN, staleMs: 150 * MIN,
+    async load() { const fr = await NS.MRMS.listFrames(id, 30); return { data: fr, dataTime: fr[fr.length - 1].time }; } }));
 
   /* ---------- NEXRAD stations + per-site scan lists ---------- */
   feed('stations', { label: 'NEXRAD stations', refreshMs: 10 * MIN, staleMs: 0, async load() { return { data: await NS.Nexrad.loadStations(true) }; } });

@@ -520,7 +520,7 @@
     if (!cfg || !cfg.on) return { state: 'off', text: 'Off' };
     if (p.mode === 'raster') return { state: 'ok', text: 'Live tiles · current at render time' };
     if (p.mode === 'image') {
-      const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: 'Loading model data…' };
+      const live = NS.layerStatus[p.id] || {}; if (live.state === 'loading') return { state: 'loading', text: p.mrms ? 'Loading radar from AWS…' : 'Loading model data…' };
       if (live.state === 'error') return { state: 'error', text: 'Error: ' + live.error };
       const snap = state.layerData[p.id]; if (!snap || !snap.data) return { state: 'idle', text: 'No data fetched yet' };
       return { state: p.staleAfter && Date.now() - snap.fetchedAt > p.staleAfter ? 'stale' : 'ok', text: p.describe(snap.data) + ' · fetched ' + new Date(snap.fetchedAt).toLocaleTimeString() };

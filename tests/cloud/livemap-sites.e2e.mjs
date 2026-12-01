@@ -30,11 +30,25 @@ check('clicking a radar site selects it for the preview (' + target.id + ')', aw
 check('the clicked site is the highlighted one on the map', await until(id => NS.LiveMap.debug.pv.map.queryRenderedFeatures({ layers: ['lm-sites'] }).some(f => f.properties.id === id && f.properties.sel === 1), target.id));
 check('station dropdown follows the map click', await until(id => document.getElementById('lmsSite') && document.getElementById('lmsSite').value === id, target.id));
 
+// Station rainfall (NEXRAD Level 3 on AWS): pick a wet-season-proof station product and check it draws (or reports no rain)
+await p.selectOption('#lmsProduct', 'rain1h');
+check('station 1-hour rainfall drawn from AWS Level 3 (or "no precipitation detected")', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'site' && r.frameShown && r.scanMeta && r.scanMeta.productCode === 170; }, null, 60000));
+check('… title and legend in inches', await until(() => /1-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent)));
+// National 3-hour rainfall decoded straight from NOAA's MRMS bucket on AWS
+await p.click('#lmsSrcMosaic'); await p.selectOption('#lmsProduct', 'qpe3h');
+check('national 3-hour rainfall (MRMS on AWS) drawn on the preview', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'qpe' && r.frameShown && /3-HOUR RAINFALL/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, null, 60000));
+check('… legend in inches, attribution names AWS', await until(() => /IN/.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent) && /AWS/.test(document.querySelector('#lmsPreview [data-ov="attribution"]').textContent)));
+await p.selectOption('#lmsProduct', 'qpe24h');
+check('24-hour total rainfall drawn', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'qpe' && r.frameShown && /TOTAL RAINFALL \(24 H\)/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent); }, null, 60000));
+await p.selectOption('#lmsProduct', 'precipRate');
+check('precipitation rate (2-minute AWS frames) drawn', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'mosaic' && r.frameShown; }, null, 40000));
+
 // Storm reports: click one → details popup
 await p.check('input[data-layer="lsr"]');
 await p.click('button[data-region="conus"]');
 const rep = await until(() => NS.LiveMap.Data.feeds.lsr.data && NS.LiveMap.debug.pv.map.queryRenderedFeatures({ layers: ['lm-lsr'] }).length > 0, null, 40000);
 if (rep) {
+  await p.waitForFunction(() => !NS.LiveMap.debug.pv.map.isMoving(), null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(500);
   const pt = await p.evaluate(() => { const m = NS.LiveMap.debug.pv.map, b = m.getCanvas().getBoundingClientRect(), W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight, d = f => { const q = m.project(f.geometry.coordinates); return Math.hypot(q.x - W / 2, q.y - H / 2); }, f = m.queryRenderedFeatures({ layers: ['lm-lsr'] }).sort((a, c) => d(a) - d(c))[0], q = m.project(f.geometry.coordinates); return { x: b.left + q.x, y: b.top + q.y, text: f.properties.text }; });
   await p.mouse.click(pt.x, pt.y);
   check('clicking a storm report opens its details (type, place, time, source)', await until(() => { const e = document.querySelector('.lm-popup .lm-pop'); return e && /Local Storm Report/.test(e.textContent); }));
