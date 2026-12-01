@@ -18,10 +18,10 @@ const KM_PER_DEG = 111.32;
 const pad = (n) => String(n).padStart(2, '0');
 
 /** Newest NST key for a site, in the current UTC hour or the one before. */
-async function latestKey(site, now) {
+async function latestKey(site, now, prod = 'NST') {
   for (let h = 0; h <= 1; h++) {
     const d = new Date(now - h * 3600000);
-    const prefix = `${site.id.slice(1)}_NST_${d.getUTCFullYear()}_${pad(d.getUTCMonth() + 1)}_${pad(d.getUTCDate())}_${pad(d.getUTCHours())}_`;
+    const prefix = `${site.id.slice(1)}_${prod}_${d.getUTCFullYear()}_${pad(d.getUTCMonth() + 1)}_${pad(d.getUTCDate())}_${pad(d.getUTCHours())}_`;
     const res = await fetch(`${BUCKET}/?list-type=2&prefix=${encodeURIComponent(prefix)}`);
     if (!res.ok) throw new Error(`Radar archive HTTP ${res.status}`);
     const keys = [...(await res.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]).sort();
@@ -238,6 +238,72 @@ async function fetchStormTracks(view) {
   return { type: 'FeatureCollection', features };
 }
 
+/* ---------- Mesocyclones: NEXRAD Mesocyclone Detection Algorithm (Level 3 NMD, product 141) ----------
+   Each detection is a point feature packet (20): I, J (¼ km east / north of the radar), feature type, radius (¼ km),
+   followed by a text packet (8) with its circulation ID. Types 5 / 9: strength rank 5+ with a low base (≤ 1 km or below
+   the lowest beam), 6 / 10: rank 5+ elevated, 7 / 11: weaker circulations (rank < 5; not shown), 1-4 legacy meso / shear.
+   The radar only sends (and the bucket only keeps) NMD files while it detects something. Checked against live KLCH files. */
+const MESO_TYPES = { 1: 'mid', 3: 'mid', 5: 'low', 9: 'low', 6: 'mid', 10: 'mid' };
+function parseMesos(bytes) {
+  const m = messageStart(bytes);
+  const view = new DataView(bytes.buffer, bytes.byteOffset + m, bytes.length - m);
+  const lat = view.getInt32(20) / 1000, lon = view.getInt32(24) / 1000, symOffset = view.getInt32(108) * 2;
+  const out = [];
+  if (!(symOffset > 0 && symOffset + 10 <= view.byteLength && view.getInt16(symOffset) === -1)) return { lat, lon, mesos: out };
+  const blockEnd = Math.min(view.byteLength, symOffset + view.getInt32(symOffset + 4));
+  let o = symOffset + 10, last = null;
+  while (o + 6 <= blockEnd && view.getInt16(o) === -1) {
+    const layerEnd = Math.min(blockEnd, o + 6 + view.getInt32(o + 2)); o += 6;
+    while (o + 4 <= layerEnd) {
+      const code = view.getUint16(o), len = view.getUint16(o + 2), body = o + 4;
+      if (code === 20) for (let q = body; q + 8 <= body + len; q += 8) {
+        const type = view.getInt16(q + 4), level = MESO_TYPES[type];
+        last = level ? { x: view.getInt16(q) / 4, y: view.getInt16(q + 2) / 4, type, level, radiusKm: view.getInt16(q + 6) / 4, id: '' } : null;
+        if (last) out.push(last);
+      } else if (code === 8 && last && !last.id) {
+        let t = ''; for (let q = body + 6; q < body + len; q++) { const c = view.getUint8(q); if (c >= 32 && c < 127) t += String.fromCharCode(c); }
+        last.id = t.trim();
+      }
+      o = body + len;
+    }
+  }
+  // Strength rank, peak rotational velocity and TVS flag from the tabular block ("P 768  119/ 18 10L A0  71 …  77  N …").
+  let text = ''; for (let i = m; i < bytes.length; i++) { const c = bytes[i]; text += c >= 32 && c < 127 ? String.fromCharCode(c) : '\n'; }
+  const tab = new Map();
+  for (const line of text.split('\n')) {
+    const r = /^P\s*(\d+)\s+\d{3}\/\s*\d+\s+(\d+)([LM]?)\s+\S+\s+(\d+)\s+\d+\s+[<>]?\s*\d+\s+[<>]?\s*\d+\s+\d+\s+\d+\s+(\d+)\s+([YN])/.exec(line);
+    if (r) tab.set(r[1], { rank: +r[2], llrv: +r[4], maxRv: +r[5], tvs: r[6] === 'Y' });
+  }
+  out.forEach(ms => Object.assign(ms, tab.get(ms.id) || {}));
+  return { lat, lon, mesos: out };
+}
+const mesoCache = new Map();
+async function siteMesos(site, now) {
+  const hit = mesoCache.get(site.id); if (hit && now - hit.at < CACHE_MS) return hit.product;
+  let product = null;
+  try {
+    const key = await latestKey(site, now, 'NMD'), time = key ? keyTime(key) : NaN;
+    // NMD files exist only while something is detected: an old newest file means nothing is detected now.
+    if (key && now - time < 12 * 60000) { const res = await fetch(`${BUCKET}/${encodeURI(key)}`); if (!res.ok) throw new Error(`Mesocyclones HTTP ${res.status}`); product = { ...parseMesos(new Uint8Array(await res.arrayBuffer())), time }; }
+  } catch { product = hit && hit.product && now - hit.product.time < 12 * 60000 ? hit.product : null; }
+  mesoCache.set(site.id, { at: now, product }); return product;
+}
+/** Mesocyclones near the view: points with { level: 'low' | 'mid', id, radiusKm, siteId, time }. Nearer radar wins duplicates. */
+async function fetchMesos(view) {
+  const RADAR_SITES = await NS.Nexrad.loadStations(), now = Date.now();
+  const [w, s, e, n] = view.bounds, [cx, cy] = view.center;
+  const sites = RADAR_SITES.filter(x => x.type === 'wsr88d' && !x.down && x.lat >= s - 2 && x.lat <= n + 2 && (w <= e ? x.lon >= w - 2.5 && x.lon <= e + 2.5 : true))
+    .sort((a, b) => (a.lon - cx) ** 2 + (a.lat - cy) ** 2 - ((b.lon - cx) ** 2 + (b.lat - cy) ** 2)).slice(0, MAX_SITES);
+  const products = await mapLimit(sites, CONCURRENCY, x => siteMesos(x, now));
+  const features = [];
+  sites.forEach((site, i) => { const pr = products[i]; if (!pr) return;
+    pr.mesos.forEach(ms => { const here = toLngLat(pr.lat, pr.lon, [ms.x, ms.y]);
+      // the same circulation seen by a nearer radar: keep that one
+      if (features.some(f => Math.hypot((f.geometry.coordinates[0] - here[0]) * 85, (f.geometry.coordinates[1] - here[1]) * 111) < 8)) return;
+      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: here }, properties: { kind: 'meso', level: ms.level, id: ms.id, radiusKm: ms.radiusKm, rank: ms.rank || null, maxRv: ms.maxRv || null, tvs: !!ms.tvs, siteId: site.id, time: pr.time } }); }); });
+  return { type: 'FeatureCollection', features };
+}
+
 window.NS = window.NS || {};
-NS.StormTracks = { fetch: fetchStormTracks, parse: parseStormTracks };
+NS.StormTracks = { fetch: fetchStormTracks, parse: parseStormTracks, fetchMesos, parseMesos };
 })();

@@ -47,6 +47,10 @@
     setInterval(() => refresh('tick'), 1000);
     D.feeds.alerts.use(() => refresh('data')); D.feeds.stations.use(() => {});
     document.addEventListener('keydown', onKey);
+    // New-warning alerts: toast + tone on the Deck too; "Go to it" selects the warning on the preview (or live in live mode via the same commit path).
+    LM.WarnWatch.start(async a => { const b = await D.alertBounds(a).catch(() => null);
+      commitPv(s => { s.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b, center: null }; s.selected.incident = null;
+        if (b) { s.camera = S.fitCamera(b, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.transition = { type: 'fly', durationMs: 2500 }; } s.region = a.headline || a.event; return s; }); });
     window.__nwttDeck = { sync, press: id => pressById(id), profile: () => profile, state: () => targetState(), target: () => target, pvR: () => pvR, liveR: () => liveR };
   }
 
@@ -192,7 +196,7 @@
       h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), lists);
     liveR = new LM.Renderer(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
     pvR = new LM.Renderer(pvBox, { interactive: true, mode: 'preview', now: () => sync.now(), onCamera: cam => commitPv(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; return s; }),
-      onPick: f => { if (!f) return; if (f.layer === 'lm-lsr') pvR.showReport(f.props, f.geometry.coordinates); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
+      onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
     placeSide(); updatePreviews(); drawLists();
   }
   function placeSide() {   // hidden previews keep running off-screen so radar frame lists stay available to the buttons
@@ -209,7 +213,7 @@
   async function pickAlert(a) { const b = await D.alertBounds(a); commitPv(s => { s.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b }; s.selected.incident = null; if (b) { s.camera = S.fitCamera(b, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.transition = { type: 'fly', durationMs: 2500 }; } return s; }); }
   function pickSite(p) {
     if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
-    commitPv(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null; if (p.type === 'tdwr' && ['cc', 'zdr', 'rain1h', 'rain3h', 'rainTotal'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
+    commitPv(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null; if (p.type === 'tdwr' && !['reflectivity', 'velocity'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
     toast('Radar: ' + p.id + ' ' + p.name + ' (preview — Take Live to air it)', 'ok');
   }
   function pickFire(p, c) { commitPv(s => { s.selected.incident = { id: p.id, label: p.name, center: c, acres: p.acres, contained: p.contained, source: 'NIFC WFIGS' }; s.selected.warning = null; s.camera = { center: c, zoom: 9.5, bearing: 0, pitch: 0 }; s.region = p.name; s.transition = { type: 'fly', durationMs: 2500 }; return s; }); }

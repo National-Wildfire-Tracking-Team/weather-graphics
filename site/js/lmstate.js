@@ -22,6 +22,9 @@
     { key: 'radar', label: 'Weather radar', short: 'Radar', group: 'Radar', kind: 'observed', opacity: true },
     { key: 'stormTracks', label: 'Storm tracks (NEXRAD cell tracks and 15–60 min forecasts)', short: 'Tracks', group: 'Radar', kind: 'observed' },
     { key: 'radarSites', label: 'Radar sites (click one to select it)', short: 'Sites', group: 'Radar', kind: 'base' },
+    { key: 'mesos', label: 'Mesocyclones (NEXRAD MDA, strength rank 5+)', short: 'Mesos', group: 'Radar', kind: 'observed' },
+    { key: 'spc', label: 'SPC convective outlook', short: 'SPC', group: 'Outlooks', kind: 'official' },
+    { key: 'spcMd', label: 'SPC mesoscale discussions', short: 'MDs', group: 'Outlooks', kind: 'official' },
     { key: 'warnTor', label: 'Tornado warnings', short: 'TOR', group: 'NWS alerts', kind: 'official', events: ['Tornado Warning'] },
     { key: 'warnSvr', label: 'Severe thunderstorm warnings', short: 'SVR', group: 'NWS alerts', kind: 'official', events: ['Severe Thunderstorm Warning'] },
     { key: 'warnFfw', label: 'Flash flood warnings', short: 'FFW', group: 'NWS alerts', kind: 'official', events: ['Flash Flood Warning', 'Flash Flood Emergency'] },
@@ -50,9 +53,16 @@
   /* ---------- radar ----------
      mosaic: every operating WSR-88D in view, NEXRAD Level 3 from AWS, each drawn as its own sweep (nearest on top). site: one NEXRAD (WSR-88D / TDWR) Level 3 product. */
   /* All radar is NEXRAD Level 3 (AWS). Mosaic = every operating WSR-88D in view drawn together; site = one station. */
-  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['rate', 'Precipitation rate'], ['rain1h', '1-hour rainfall'], ['rain3h', '3-hour rainfall'], ['rainTotal', 'Storm total rainfall']];
+  LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['rate', 'Precipitation rate'], ['rain1h', '1-hour rainfall'], ['rain3h', '3-hour rainfall'], ['rainTotal', 'Storm total rainfall'], ['echoTops', 'Echo tops'], ['vil', 'Vertically integrated liquid']];
   LM.DIRECT_PRODUCTS = [];
-  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['rate', 'Precipitation rate', 'RATE'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
+  LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['srv', 'Storm-relative velocity', 'SRV'], ['hhc', 'Hydrometeor classification', 'HC'], ['echoTops', 'Echo tops', 'TOPS'], ['vil', 'Vertically integrated liquid', 'VIL'], ['rate', 'Precipitation rate', 'RATE'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
+  /* Future radar: HRRR simulated composite reflectivity (model forecast, never labelled as observed radar). */
+  LM.FUTURE_PRODUCTS = [['reflectivity', 'Future radar (HRRR)']];
+  /* Higher tilts (Level 3 N1/N2/N3 = the 2nd-4th elevation angles) for these station products; the rest are single products. */
+  LM.TILT_PRODUCTS = ['reflectivity', 'velocity', 'srv', 'cc', 'zdr', 'hhc'];
+  LM.TILTS = [[0, 'Lowest tilt (0.5°)'], [1, '2nd tilt'], [2, '3rd tilt'], [3, '4th tilt']];
+  LM.SPC_DAYS = [1, 2, 3];
+  LM.SPC_TYPES = [['cat', 'Categorical'], ['torn', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']];   // probabilities: Days 1-2
   LM.SITE_RAIN = ['rate', 'rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DPR / DAA / DU3 / DTA (WSR-88D only)
   LM.SATELLITE_PRODUCTS = [['ir', 'Clean infrared (Band 13)'], ['vis', 'Visible (Band 2)'], ['wv', 'Water vapor (Band 9)'], ['geocolor', 'GeoColor (10-min mosaic)']];
   LM.SPEEDS = [1200, 900, 700, 500, 350, 250, 150];   // frame interval (ms), slow → fast
@@ -120,8 +130,8 @@
     return {
       v: 1, camera: LM.fitCamera(LM.REGIONS[0].bounds), transition: { type: 'fly', durationMs: 2500 },
       style: o.style || 'broadcast', layers,
-      radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
-      satellite: { product: 'ir' },
+      radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, tilt: 0, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
+      satellite: { product: 'ir' }, spc: { day: 1, type: 'cat' },
       selected: { warning: null, incident: null, follow: false },
       overlays: LM.defaultOverlays(), overlayScale: 1,
       annotations: { type: 'FeatureCollection', features: [] },
@@ -143,8 +153,9 @@
     const d = LM.defaultState(), s = input && typeof input === 'object' ? input : {}, cam = s.camera || {};
     const center = Array.isArray(cam.center) && cam.center.length === 2 ? cam.center : d.camera.center;
     const layers = {}; LM.LAYERS.forEach(l => { const x = (s.layers || {})[l.key]; layers[l.key] = { on: x && typeof x === 'object' ? !!x.on : typeof x === 'boolean' ? x : d.layers[l.key].on, opacity: clamp(x && x.opacity, 0.05, 1, d.layers[l.key].opacity) }; });
-    const r = s.radar || {}, src = pick(r.source, ['mosaic', 'site'], 'mosaic');
-    const prods = (src === 'mosaic' ? LM.MOSAIC_PRODUCTS : LM.SITE_PRODUCTS).map(p => p[0]);
+    const r = s.radar || {}, src = pick(r.source, ['mosaic', 'site', 'future'], 'mosaic');
+    const prods = (src === 'mosaic' ? LM.MOSAIC_PRODUCTS : src === 'future' ? LM.FUTURE_PRODUCTS : LM.SITE_PRODUCTS).map(p => p[0]);
+    const spc = s.spc || {}, spcDay = pick(spc.day, LM.SPC_DAYS, 1);
     const ov = {}; LM.OVERLAYS.forEach(o => { const x = (s.overlays || {})[o.key]; ov[o.key] = { on: x && typeof x === 'object' && 'on' in x ? !!x.on : o.def, pos: pick(x && x.pos, LM.POSITIONS, o.pos) }; });
     const feats = (s.annotations && Array.isArray(s.annotations.features) ? s.annotations.features : []).filter(LM.isAnnotation).slice(0, LM.MAX_ANNOTATIONS);
     const sel = s.selected || {};
@@ -153,9 +164,10 @@
       camera: { center: [clamp(center[0], -180, 180, d.camera.center[0]), clamp(center[1], -85, 85, d.camera.center[1])], zoom: clamp(cam.zoom, 0, 20, d.camera.zoom), bearing: clamp(cam.bearing, -180, 180, 0), pitch: clamp(cam.pitch, 0, 60, 0) },
       transition: { type: pick(s.transition && s.transition.type, ['fly', 'ease', 'cut'], 'fly'), durationMs: clamp(s.transition && s.transition.durationMs, 0, 8000, 2500) },
       style: pick(s.style, STYLE_IDS, d.style), layers,
-      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite,
+      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0),
         playing: !!r.playing, frameMs: clamp(r.frameMs, 100, 2000, 500), frames: clamp(r.frames, 2, 30, 10), playEpoch: clamp(r.playEpoch, 0, 4e12, 0), frameTime: typeof r.frameTime === 'string' && Number.isFinite(Date.parse(r.frameTime)) ? r.frameTime : null },
       satellite: { product: pick(s.satellite && s.satellite.product, LM.SATELLITE_PRODUCTS.map(p => p[0]), 'ir') },
+      spc: { day: spcDay, type: spcDay > 2 ? 'cat' : pick(spc.type, LM.SPC_TYPES.map(t => t[0]), 'cat') },
       selected: { warning: normSel(sel.warning, 'warning'), incident: normSel(sel.incident, 'incident'), follow: !!sel.follow },
       overlays: ov, overlayScale: clamp(s.overlayScale, 0.6, 1.8, 1),
       annotations: { type: 'FeatureCollection', features: feats },
@@ -181,7 +193,7 @@
       annotations: { type: 'FeatureCollection', features: s.annotations.features },   // Sentinel draws the kinds it knows (SENTINEL_ANN)
       chrome: { timestamps: s.overlays.frameTime.on, attribution: s.overlays.attribution.on, legend: s.overlays.legend.on, safeArea: 'none' },
       fallback: s.fallback,
-      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition }
+      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, spc: s.spc, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition }
     };
   };
   LM.SENTINEL_ANN = SENTINEL_ANN;
@@ -212,7 +224,7 @@
     const A = LM.normalize(a), B = LM.normalize(b), out = [];
     const ca = A.camera, cb = B.camera;
     if (Math.abs(ca.center[0] - cb.center[0]) > 1e-3 || Math.abs(ca.center[1] - cb.center[1]) > 1e-3 || Math.abs(ca.zoom - cb.zoom) > 0.02 || Math.abs(ca.bearing - cb.bearing) > 0.5 || Math.abs(ca.pitch - cb.pitch) > 0.5) out.push('camera');
-    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays' };
+    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', spc: 'SPC outlook', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays' };
     Object.keys(lab).forEach(k => { if (JSON.stringify(k === 'radar' ? Object.assign({}, A.radar, { playEpoch: 0 }) : A[k]) !== JSON.stringify(k === 'radar' ? Object.assign({}, B.radar, { playEpoch: 0 }) : B[k]) && !out.includes(lab[k])) out.push(lab[k]); });
     return out;
   };
@@ -224,8 +236,9 @@
   LM.DWELL = 3;   // the newest frame holds for 3 extra steps at the end of each loop
   LM.frameIndex = function (radar, frameTimes, serverNow) {
     const n = frameTimes.length; if (!n) return -1;
+    const future = radar.source === 'future';   // future radar starts at the first forecast hour (now), observed radar at the newest scan
     if (!radar.playing) {
-      if (!radar.frameTime) return n - 1;
+      if (!radar.frameTime) return future ? 0 : n - 1;
       const t = Date.parse(radar.frameTime); let best = 0;
       frameTimes.forEach((ft, i) => { if (Math.abs(Date.parse(ft) - t) < Math.abs(Date.parse(frameTimes[best]) - t)) best = i; });
       return best;
@@ -279,8 +292,10 @@
   LM.clone = s => JSON.parse(JSON.stringify(s));
   LM.radarTitle = function (s) {
     const r = s.radar;
+    if (r.source === 'future') return 'FUTURE RADAR · HRRR MODEL FORECAST';
+    const tilt = r.source === 'site' && r.tilt && LM.TILT_PRODUCTS.includes(r.product) ? ' · TILT ' + (r.tilt + 1) : '';
     if (r.source === 'mosaic') return 'NEXRAD MOSAIC · ' + ((LM.MOSAIC_PRODUCTS.find(p => p[0] === r.product) || [0, 'Reflectivity'])[1]).toUpperCase();
-    return (r.site || 'NEXRAD') + ' · ' + ((LM.SITE_PRODUCTS.find(p => p[0] === r.product) || [0, 'Base reflectivity'])[1]).toUpperCase();
+    return (r.site || 'NEXRAD') + ' · ' + ((LM.SITE_PRODUCTS.find(p => p[0] === r.product) || [0, 'Base reflectivity'])[1]).toUpperCase() + tilt;
   };
   LM.clamp = clamp;
 

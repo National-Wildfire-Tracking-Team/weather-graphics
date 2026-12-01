@@ -16,6 +16,7 @@
      observations    Aviation Weather Center METARs (through the /proxy/awc rewrite; AWC sends no CORS headers) */
 (function () {
   const MIN = 60000;
+  const S = () => NS.LiveMap.State;
   const D = {};
   async function get(url, ms, opts) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 25000);
@@ -64,14 +65,15 @@
   /* ---------- NEXRAD stations + per-site scan lists ---------- */
   feed('stations', { label: 'NEXRAD stations', refreshMs: 10 * MIN, staleMs: 0, async load() { return { data: await NS.Nexrad.loadStations(true) }; } });
   const siteFeeds = new Map();
-  D.siteFeed = function (siteId, kind) {
-    const k = siteId + '|' + kind; if (siteFeeds.has(k)) return siteFeeds.get(k);
-    const f = new Feed({ id: 'site:' + k, label: siteId + ' ' + kind, refreshMs: MIN, staleMs: 20 * MIN,
+  D.siteFeed = function (siteId, kind, tilt) {
+    tilt = tilt > 0 && S().TILT_PRODUCTS.includes(kind) ? tilt : 0;
+    const k = siteId + '|' + kind + (tilt ? '|t' + tilt : ''); if (siteFeeds.has(k)) return siteFeeds.get(k);
+    const f = new Feed({ id: 'site:' + k, label: siteId + ' ' + kind + (tilt ? ' tilt ' + (tilt + 1) : ''), refreshMs: MIN, staleMs: 20 * MIN,
       async load() {
         const st = (await feeds.stations.data) || await NS.Nexrad.loadStations();
         const site = st.find(s => s.id === siteId); if (!site) throw new Error('Unknown radar station ' + siteId);
-        if (!NS.Nexrad.siteProduct(site, kind)) throw new Error(siteId + ' is a ' + site.type.toUpperCase() + ' and does not measure ' + kind);
-        const scans = await NS.Nexrad.listScans(site, kind, Date.now() - 2 * 3600000);
+        if (!NS.Nexrad.siteProduct(site, kind, tilt)) throw new Error(siteId + ' is a ' + site.type.toUpperCase() + ' and does not measure ' + kind);
+        const scans = await NS.Nexrad.listScans(site, kind, Date.now() - 2 * 3600000, undefined, site.type === 'wsr88d' ? tilt : 0);
         if (!scans.length) throw new Error('No ' + kind + ' scans from ' + siteId + ' in the last 2 hours' + (site.down ? ' (NWS reports the radar down)' : ''));
         return { data: { site, scans }, dataTime: scans[scans.length - 1].time };
       } });
@@ -158,6 +160,53 @@
   feed('perimeters', { label: 'Wildfire perimeters', attribution: 'NIFC WFIGS perimeters', refreshMs: 15 * MIN, staleMs: 90 * MIN, async load() { return { data: await prov('nifc-fire').fetch() }; } });
   feed('tropical', { label: 'NHC tropical cyclones', attribution: 'NOAA / National Hurricane Center', refreshMs: 15 * MIN, staleMs: 7 * 3600000, async load() { return { data: await prov('nhc-tropical').fetch() }; } });
   feed('counties', { label: 'County boundaries', attribution: 'US Census via us-atlas', refreshMs: 0, staleMs: 0, async load() { return { data: await prov('us-counties').fetch() }; } });
+
+  /* ---------- SPC convective outlooks + mesoscale discussions (NOAA MapServer, CORS open) ---------- */
+  const SPC = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
+  const SPC_LAYER = { '1cat': 1, '1torn': 3, '1hail': 5, '1wind': 7, '2cat': 9, '2torn': 11, '2hail': 13, '2wind': 15, '3cat': 17 };
+  const SPC_CAT = { 2: 'THUNDERSTORMS', 3: '1/5 MARGINAL', 4: '2/5 SLIGHT', 5: '3/5 ENHANCED', 6: '4/5 MODERATE', 8: '5/5 HIGH' };
+  const spcTime = v => /^\d{12}$/.test(v || '') ? Date.UTC(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8), +v.slice(8, 10), +v.slice(10, 12)) : null;
+  const spcFeeds = {};
+  D.SPC_CAT = SPC_CAT;
+  D.spcFeed = (day, type) => { const k = day + (day > 2 ? 'cat' : type); return spcFeeds[k] || (spcFeeds[k] = new Feed({ id: 'spc:' + k, label: 'SPC Day ' + day + ' outlook', attribution: 'NOAA / NWS Storm Prediction Center', refreshMs: 10 * MIN, staleMs: 26 * 3600000,
+    async load() {
+      const d = await getJSON(SPC + '/' + SPC_LAYER[k] + '/query?where=1%3D1&outFields=dn,label,label2,stroke,fill,valid,expire,issue&outSR=4326&geometryPrecision=3&f=geojson', 45000);
+      // SPC returns a placeholder row (no fill) when there is no outlook; higher categories sit inside lower ones, so draw low first.
+      const fs = (d.features || []).filter(f => f.geometry && f.properties && f.properties.fill && f.properties.dn != null && !/SIGN/i.test(f.properties.label || '')).map(f => {
+        const p = f.properties, cat = /cat$/.test(k), name = cat ? SPC_CAT[p.dn] || String(p.label2 || p.label || '').toUpperCase() : Math.round(parseFloat(p.label) * 100) + '%';
+        return { type: 'Feature', geometry: f.geometry, properties: { dn: p.dn, name, fill: p.fill, stroke: p.stroke || p.fill, valid: spcTime(p.valid), expire: spcTime(p.expire), issued: spcTime(p.issue) } };
+      }).sort((a, b) => a.properties.dn - b.properties.dn);
+      const issued = fs.reduce((m, f) => Math.max(m, f.properties.issued || 0), 0);
+      return { data: FC(fs), dataTime: issued || Date.now(), note: fs.length ? '' : 'No outlook area' };
+    } })); };
+  feed('spcMd', { label: 'SPC mesoscale discussions', attribution: 'NOAA / NWS Storm Prediction Center', refreshMs: 3 * MIN, staleMs: 30 * MIN,
+    async load() {
+      const d = await getJSON('https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0/query?where=' + encodeURIComponent("name <> 'NoArea'") + '&outFields=name,folderpath,popupinfo,idp_filedate&outSR=4326&f=geojson', 30000);
+      const fs = (d.features || []).filter(f => f.geometry && f.properties && !/noarea/i.test(f.properties.name || '')).map(f => { const p = f.properties, till = /till\s+(\d{4})\s*utc/i.exec(p.folderpath || '');
+        return { type: 'Feature', geometry: f.geometry, properties: { name: String(p.name || 'MD').toUpperCase(), till: till ? till[1] + 'Z' : '', url: String(p.popupinfo || '').replace(/^http:/, 'https:'), issued: p.idp_filedate || null } }; });
+      return { data: FC(fs), dataTime: Date.now() };
+    } });
+
+  /* ---------- future radar: HRRR simulated composite reflectivity (Sentinel's AWS model frames, config modelFrames) ---------- */
+  D.hrrrBase = () => { const u = NS.config && NS.config.modelFrames; return u ? String(u).replace(/\/+$/, '') + '/fields/v1' : null; };
+  feed('hrrr', { label: 'HRRR future radar', attribution: 'Model: NOAA HRRR (dynamical.org, AWS)', refreshMs: 10 * MIN, staleMs: 4 * 3600000,
+    get unconfigured() { return !D.hrrrBase(); },
+    async load() {
+      const m = await getJSON(D.hrrrBase() + '/manifest.json', 20000), md = m && m.models && m.models.hrrr, v = m && m.variables && m.variables.compositeReflectivity;
+      if (!md || !md.current || !v || !(md.variables || []).includes('compositeReflectivity')) throw new Error('HRRR reflectivity is not in the model frame manifest');
+      const c = md.current, lvl = md.image.levels && md.image.levels.hi ? 'hi' : 'lo', run = Date.parse(c.runTime);
+      const frames = c.hours.map((h, i) => ({ id: 'F' + h, fhr: h, time: Date.parse(c.validTimes[i]), url: D.hrrrBase() + '/hrrr/' + c.id + '/compositeReflectivity/' + lvl + '/' + String(h).padStart(3, '0') + '.png' }));
+      return { data: { run, runId: c.id, frames, coordinates: md.image.coordinates, encoding: v.encoding }, dataTime: run };
+    } });
+  /* Byte -> dBZ -> NEXRAD reflectivity colours as a Mapbox raster-color (byte 0 = no data; below 5 dBZ clear). */
+  D.hrrrRasterColor = enc => {
+    const out = ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)'], sc = NS.Nexrad.REFLECTIVITY_SCALE;
+    let last = 0;
+    for (let b = 1; b <= 255; b++) { const dbz = enc.lo + (b - 1) / 254 * (enc.hi - enc.lo); let c = null; sc.forEach(([v, hex]) => { if (dbz >= v) c = hex; });
+      const col = c && dbz >= 5 ? 'rgba(' + parseInt(c.slice(1, 3), 16) + ',' + parseInt(c.slice(3, 5), 16) + ',' + parseInt(c.slice(5, 7), 16) + ',1)' : 'rgba(0,0,0,0)';
+      if (b > last) { out.push(b, col); last = b; } }
+    return out;
+  };
 
   /* ---------- storm reports, lightning, observations ---------- */
   feed('lsr', { label: 'Storm reports', attribution: 'NWS Local Storm Reports via Iowa Environmental Mesonet', refreshMs: 5 * MIN, staleMs: 30 * MIN,

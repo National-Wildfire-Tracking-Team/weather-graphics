@@ -43,7 +43,7 @@
       this.map.on('error', e => { this.lastError = (e && e.error && e.error.message) || String(e); });
       await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
       this.map.on('style.load', () => this._installAll());
-      this.map.on('moveend', e => { if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); });
+      this.map.on('moveend', e => { this._resub(); if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); if (this.state && this.state.layers.mesos.on) this._mesos(true); });
       this.map.on('styleimagemissing', e => barbImage(this.map, e.id));
       this.map.on('zoom', () => { if (this.ov) this.ov.scaleBar(); });
       if (this.opts.onPick) this.map.on('click', e => this._pick(e));
@@ -81,9 +81,12 @@
       const s = this.state, L = k => s.layers[k].on, w = [];
       if (L('radar')) { w.push(['stations', D().feeds.stations]);
         if (s.radar.source === 'mosaic') this.mosaicSites().forEach(x => w.push(['msite', D().siteFeed(x.id, s.radar.product)]));
-        else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product)]); } }
+        else if (s.radar.source === 'future') w.push(['hrrr', D().feeds.hrrr]);
+        else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product, s.radar.tilt)]); } }
+      if (L('spc')) w.push(['spc', D().spcFeed(s.spc.day, s.spc.type)]);
+      if (L('spcMd')) w.push(['spcMd', D().feeds.spcMd]);
       if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
-      if ((L('radarSites') || L('stormTracks')) && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
+      if ((L('radarSites') || L('stormTracks') || L('mesos')) && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
       [['fires', 'fires'], ['perimeters', 'perimeters'], ['tropical', 'tropical'], ['counties', 'counties'], ['lsr', 'lsr'], ['lightning', 'lightning'], ['obs', 'obs']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
       if (s.selected.incident && !L('fires')) w.push(['fires', D().feeds.fires]);
       if (L('satellite')) w.push(['sat', D().satFeed(s.satellite.product)]);
@@ -92,7 +95,14 @@
     _subscribe() {
       const want = new Map(this.wanted().map(([k, f]) => [f.id, f]));
       for (const [id, un] of this.unsubs) if (!want.has(id)) { un(); this.unsubs.delete(id); }
-      for (const [id, f] of want) if (!this.unsubs.has(id)) this.unsubs.set(id, f.use(() => { this._applyData(); if (this.ov) this.ov.update(); }));
+      for (const [id, f] of want) if (!this.unsubs.has(id)) this.unsubs.set(id, f.use(() => { this._resub(); this._applyData(); if (this.ov) this.ov.update(); }));
+    }
+    /* What a screen needs can change without a state change: the mosaic's radars depend on the station list and on the
+       view. Re-check (deferred, once per tick) whenever a feed updates or the map stops moving, so an OBS output that only
+       ever receives one state still subscribes to every radar it draws. */
+    _resub() {
+      if (this._resubQ || this.destroyed) return; this._resubQ = true;
+      setTimeout(() => { this._resubQ = false; if (this.destroyed || !this.state) return; const n = this.unsubs.size, keys = [...this.unsubs.keys()].join(); this._subscribe(); if (n !== this.unsubs.size || keys !== [...this.unsubs.keys()].join()) this._radar(false); }, 0);
     }
     siteId() {
       const s = this.state; if (s.radar.source !== 'site') return null;
@@ -108,10 +118,15 @@
       const m = this.map; if (!m || !m.getStyle()) return;
       const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
       const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
-      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-trk', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
+      // SPC outlook under the radar (SPC's own colours), outline and mesoscale discussions above it
+      if (!m.getLayer('lm-spc-fill')) m.addLayer({ id: 'lm-spc-fill', type: 'fill', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } }, 'lm-radar');
+      add({ id: 'lm-spc-line', type: 'line', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.6 } });
+      add({ id: 'lm-md-line', type: 'line', source: 'lm-md', layout: { visibility: 'none' }, paint: { 'line-color': '#3F8CFF', 'line-width': 2.6, 'line-dasharray': [3, 1.5] } });
+      add({ id: 'lm-md-lbl', type: 'symbol', source: 'lm-md', layout: { visibility: 'none', 'symbol-placement': 'point', 'text-field': ['concat', ['get', 'name'], ['case', ['!=', ['get', 'till'], ''], ['concat', '\nUNTIL ', ['get', 'till']], '']], 'text-font': FONT, 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#BFD8FF', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
       add({ id: 'lm-counties-line', type: 'line', source: 'lm-counties', layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.3, 8, 0.9] } });
       add({ id: 'lm-perim-fill', type: 'fill', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'fill-color': '#FF6A1F', 'fill-opacity': 0.35 } });
       add({ id: 'lm-perim-line', type: 'line', source: 'lm-perim', layout: { visibility: 'none' }, paint: { 'line-color': '#FFB15C', 'line-width': 2 } });
@@ -139,6 +154,8 @@
       add({ id: 'lm-trk-case', type: 'line', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['forecast', 'tick']]], layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': '#05080C', 'line-width': 4, 'line-opacity': 0.7 } });
       add({ id: 'lm-trk-line', type: 'line', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['forecast', 'tick']]], layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': 2 } });
       add({ id: 'lm-trk-past', type: 'line', source: 'lm-trk', filter: ['==', ['get', 'kind'], 'past'], layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-width': 1.4, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } });
+      add({ id: 'lm-meso', type: 'circle', source: 'lm-meso', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5, 9, 11], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['case', ['==', ['get', 'level'], 'low'], '#FFD400', '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'level'], 'low'], 3.2, 2] } }, true);
+      add({ id: 'lm-meso-lbl', type: 'symbol', source: 'lm-meso', layout: { visibility: 'none', 'text-field': 'MESO', 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.6], 'text-allow-overlap': true }, paint: { 'text-color': '#FFD400', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
       add({ id: 'lm-trk-pt', type: 'circle', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['cell', 'pastPoint']]], layout: { visibility: 'none' }, paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'cell'], 5, 2], 'circle-color': '#FFFFFF', 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.2 } });
       // Top of the stack: incidents, the selected warning / incident, annotations, drawing draft.
       add({ id: 'lm-fires', type: 'circle', source: 'lm-fires', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['case', ['==', ['get', 'big'], 1], 5, 3], 9, ['case', ['==', ['get', 'big'], 1], 10, 6]], 'circle-color': '#FF5A1F', 'circle-stroke-color': '#FFF3E0', 'circle-stroke-width': 1.5 } }, true);
@@ -182,6 +199,10 @@
       this._vis(['lm-lsr'], L('lsr')); if (L('lsr') && F.lsr.data) this._set('lm-lsr', F.lsr.fetchedAt, F.lsr.data);
       this._vis(['lm-obs', 'lm-obs-dew'], L('obs'));
       this._vis(['lm-trk-case', 'lm-trk-line', 'lm-trk-past', 'lm-trk-pt'], L('stormTracks')); if (L('stormTracks')) this._tracks(); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
+      this._vis(['lm-meso', 'lm-meso-lbl'], L('mesos')); if (L('mesos')) this._mesos();
+      const spcF = L('spc') && D().spcFeed(s.spc.day, s.spc.type); this._vis(['lm-spc-fill', 'lm-spc-line'], L('spc'));
+      if (spcF && spcF.data) { this._set('lm-spc', spcF.id + spcF.fetchedAt, spcF.data); m.setPaintProperty('lm-spc-fill', 'fill-opacity', 0.55 * s.layers.spc.opacity); }
+      this._vis(['lm-md-line', 'lm-md-lbl'], L('spcMd')); if (L('spcMd') && F.spcMd.data) this._set('lm-md', F.spcMd.fetchedAt, F.spcMd.data);
       this._vis(['lm-fires', 'lm-fires-lbl'], L('fires')); if (F.fires.data) { this._set('lm-fires', F.fires.fetchedAt, F.fires.data); this._follow(); }
       this._vis(['lm-ltg'], L('lightning'));
       if (L('lightning') && F.lightning.data) {   // age bands recomputed each refresh; flashes older than 15 min dropped
@@ -261,8 +282,16 @@
         const pick = (x, T) => { const sc = x.f.data && x.f.data.scans; if (!sc) return null; let best = null; for (const q of sc) if (q.time <= T + 30000 && q.time >= T - tol) best = q; return best; };
         return { kind: 'l3mosaic', feed: ready[0].f, frames, sites: feeds, pick, capped: this._msCapped, stale: Date.now() - latest > (hourly ? 90 : 20) * 60000 };
       }
+      if (s.radar.source === 'future') {
+        const f = D().feeds.hrrr; if (f.unconfigured) return { error: 'Future radar needs modelFrames in config.json', feed: f };
+        if (!f.data) return { error: f.error, loading: !f.error, feed: f };
+        // From the hour before now, as many forecast hours as the loop length (frames on the hour, model valid times).
+        const now = this.now(), all = f.data.frames.filter(x => x.time >= now - 3600000), frames = all.slice(0, Math.max(2, s.radar.frames));
+        if (!frames.length) return { error: 'The newest HRRR run on AWS has no forecast hours left', feed: f };
+        return { kind: 'future', feed: f, frames, run: f.data.run, coords: f.data.coordinates, raster: D().hrrrRasterColor(f.data.encoding), stale: now - f.data.run > 4 * 3600000 };
+      }
       const site = this.siteId(); if (!site) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No radar station selected' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
-      const f = D().siteFeed(site, s.radar.product); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
+      const f = D().siteFeed(site, s.radar.product, s.radar.tilt); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
       return { kind: 'site', feed: f, site, station: f.data.site, frames: f.data.scans.map(x => ({ id: x.key, time: x.time })), stale: Date.now() - f.data.scans[f.data.scans.length - 1].time > (s.radar.product === 'rain3h' ? 90 : 20) * 60000 };
     }
     _tick() { if (this.state && this.state.layers.radar.on) this._radar(false); if (this.ov && Date.now() - (this._ovT || 0) > 1000) { this._ovT = Date.now(); this.ov.clock(); } }
@@ -276,13 +305,24 @@
     _clearSlots(from) { (this._sweeps || []).forEach((l, k) => { if (k >= from) { l.setSweep(null); if (this._slotKey) this._slotKey[k] = null; } }); }
     _radar(force) {
       const m = this.map, s = this.state; if (!m || !m.getLayer('lm-radar')) return;
-      this._vis(['lm-radar'], false);
       const R = this.rf = this.radarFrames();
+      if (!R || R.kind !== 'future') this._vis(['lm-radar'], false);
       if (!R || !R.frames) { this._clearSlots(0); this.frameShown = null; return; }
       const times = R.frames.map(f => new Date(f.time).toISOString()), idx = S().frameIndex(s.radar, times, this.now());
       const want = R.frames[idx]; this.frameWanted = want; this._slotKey = this._slotKey || [];
       const op = s.layers.radar.opacity;
       if (s.radar.playing) this._prefetch(R);
+      if (R.kind === 'future') {
+        this._clearSlots(0);
+        if (this._radarKey === want.url && !force) { this.map.setPaintProperty('lm-radar', 'raster-opacity', op); return; }
+        this._radarKey = want.url; const rc = JSON.stringify(R.raster);
+        if (this._rcKey !== rc) { this.map.setPaintProperty('lm-radar', 'raster-color', R.raster); this._rcKey = rc; }
+        const src = this.map.getSource('lm-radar'); try { src.updateImage({ url: want.url, coordinates: R.coords }); } catch (e) { this.radarError = e.message; return; }
+        this.map.setPaintProperty('lm-radar', 'raster-resampling', 'linear'); this.map.setPaintProperty('lm-radar', 'raster-opacity', op);
+        this._vis(['lm-radar'], true); this.frameShown = want; this.scanMeta = null; this.radarError = null; if (this.ov) this.ov.radar();
+        return;
+      }
+      this._radarKey = null;
       if (R.kind === 'site') {
         const key = want.id; this._clearSlots(1);
         if (this._slotKey[0] === key && !force) { this._slot(0).setOpacity(op); return; }
@@ -305,6 +345,7 @@
     /* Playing: decode the loop's scans in the background (mosaic loops are limited to the radars' scans in the loop). */
     _prefetch(R) {
       const keys = []; const loop = R.frames.slice(Math.max(0, R.frames.length - this.state.radar.frames));
+      if (R.kind === 'future') { const k = R.frames.map(f => f.url).join(); if (this._pref === k) return; this._pref = k; R.frames.forEach(f => { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = f.url; }); return; }
       if (R.kind === 'site') loop.forEach(f => keys.push(f.id)); else loop.forEach(f => R.sites.forEach(x => { const sc = R.pick(x, f.time); if (sc) keys.push(sc.key); }));
       const k = keys.join(); if (this._pref === k) return; this._pref = k;
       (async () => { for (const key of keys) { if (this._pref !== k || this.destroyed) return; try { await D().scanImage(key); } catch (e) {} await new Promise(r => setTimeout(r, 20)); } })();
@@ -321,7 +362,7 @@
 
     /* ---------- picking ---------- */
     _pick(e) {
-      const m = this.map, ls = ['lm-sites', 'lm-lsr', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+      const m = this.map, ls = ['lm-sites', 'lm-meso', 'lm-lsr', 'lm-md-line', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
       const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ls })[0];
       this.opts.onPick(f ? { layer: f.layer.id, props: f.properties, geometry: f.geometry } : null, e.lngLat);
     }
@@ -336,9 +377,27 @@
           e => { this.tracksError = e.message; })
         .finally(() => { this._trkBusy = false; if (this._trkAgain && !this.destroyed) { this._trkAgain = false; this._tracks(true); } });
     }
+    /* Mesocyclones near the view (NEXRAD MDA, Level 3 NMD from AWS): every 2 minutes and when the view moves. */
+    _mesos(force) {
+      if (this._mesoBusy) { if (force) this._mesoAgain = true; return; }
+      if (!force && Date.now() - (this._mesoAt || 0) < 120000) return;
+      this._mesoBusy = true; this._mesoAt = Date.now();
+      const b = this.map.getBounds(), c = this.map.getCenter();
+      NS.StormTracks.fetchMesos({ bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], center: [c.lng, c.lat] })
+        .then(fc => { if (this.destroyed) return; this.mesosAt = Date.now(); this.mesosError = null; this._set('lm-meso', 'meso' + this.mesosAt, fc); }, e => { this.mesosError = e.message; })
+        .finally(() => { this._mesoBusy = false; if (this._mesoAgain && !this.destroyed) { this._mesoAgain = false; this._mesos(true); } });
+    }
     /* Details of a storm report in a popup on this map (operator screens only; never on the output). */
     showReport(p, ll) {
       if (this._popup) this._popup.remove();
+      if (p.kind === 'meso' || /^MD /.test(p.name || '')) {
+        const t = p.time ? new Date(p.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '';
+        const html = p.kind === 'meso'
+          ? '<div class="lm-pop"><b style="color:#FFD400">Mesocyclone ' + esc(p.id || '') + '</b>' + (p.rank ? ' · strength rank ' + esc(p.rank) : '') + '<div>' + (p.level === 'low' ? 'Low-level (base ≤ 1 km or below the lowest beam)' : 'Elevated') + (p.maxRv ? ' · max rotational velocity ' + esc(p.maxRv) + ' kt' : '') + (p.tvs === true || p.tvs === 'true' ? ' · TVS' : '') + '</div><div class="lm-pop-t">' + esc(p.siteId || '') + ' MDA · ' + esc(t) + ' · NWS NEXRAD algorithm, not a warning</div></div>'
+          : '<div class="lm-pop"><b style="color:#3F8CFF">SPC ' + esc(p.name) + '</b>' + (p.till ? ' · until ' + esc(p.till) : '') + (p.url ? '<div><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Read the discussion</a></div>' : '') + '<div class="lm-pop-t">NOAA / NWS Storm Prediction Center</div></div>';
+        this._popup = new mapboxgl.Popup({ closeButton: true, maxWidth: '320px', className: 'lm-popup' }).setLngLat(ll).setHTML(html).addTo(this.map);
+        return;
+      }
       const t = p.valid ? new Date(p.valid).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '';
       const mag = p.mag ? ' · ' + esc(p.mag) + (p.unit ? ' ' + esc(p.unit) : '') : '';
       const html = '<div class="lm-pop"><b style="color:' + esc(p.color || '#fff') + '">' + esc(p.text || 'Report') + '</b>' + mag + '<div>' + esc([p.city, p.county && p.county + ' Co.', p.st].filter(Boolean).join(', ')) + '</div><div class="lm-pop-t">' + esc(t) + (p.source ? ' · ' + esc(p.source) : '') + (p.wfo ? ' · NWS ' + esc(p.wfo) : '') + '</div>' + (p.remark ? '<div class="lm-pop-r">' + esc(p.remark) + '</div>' : '') + '<div class="lm-pop-t">NWS Local Storm Report (preliminary)</div></div>';
@@ -378,10 +437,14 @@
     radar() {
       const r = this.r, s = r.state, R = r.rf, f = r.frameShown;
       const on = s && s.layers.radar.on;
-      this.put('title', this.pos('title'), this.on('title') && on ? '<span class="lm-live">' + (s.radar.source === 'mosaic' ? 'RADAR MOSAIC' + (R && R.sites ? ' · ' + R.sites.length + ' RADARS' : '') : 'SINGLE-SITE RADAR') + '</span>' + esc(S().radarTitle(Object.assign({}, s, { radar: Object.assign({}, s.radar, { site: R && R.site || s.radar.site }) }))) : null, 'lm-title');
+      this.put('title', this.pos('title'), this.on('title') && on ? '<span class="lm-live">' + (s.radar.source === 'mosaic' ? 'RADAR MOSAIC' + (R && R.sites ? ' · ' + R.sites.length + ' RADARS' : '') : s.radar.source === 'future' ? 'MODEL FORECAST · NOT OBSERVED RADAR' : 'SINGLE-SITE RADAR') + '</span>' + esc(S().radarTitle(Object.assign({}, s, { radar: Object.assign({}, s.radar, { site: R && R.site || s.radar.site }) }))) : null, 'lm-title');
       let line = null, warn = false;
       if (on && R) {
         if (!R.frames) { line = R.loading ? 'RADAR LOADING…' : 'RADAR UNAVAILABLE' + (R.error ? ' — ' + R.error : ''); warn = !R.loading; }
+        else if (f && R.kind === 'future') {
+          const hrs = Math.round((f.time - R.run) / 3600000), z = new Date(R.run).getUTCHours();
+          line = 'FORECAST VALID ' + fmtT(f.time) + ' · HRRR ' + String(z).padStart(2, '0') + 'Z RUN +' + hrs + ' H';
+        }
         else if (f) {
           const last = R.frames[R.frames.length - 1];
           if (s.radar.playing) { const first = R.frames[Math.max(0, R.frames.length - s.radar.frames)]; line = 'LOOP ' + fmtT(first.time, { timeZoneName: undefined }) + ' – ' + fmtT(last.time) + ' · FRAME ' + fmtT(f.time); }
@@ -390,7 +453,7 @@
         }
       }
       this.put('frameTime', this.pos('frameTime'), this.on('frameTime') && line ? esc(line) : null, 'lm-chip' + (warn ? ' lm-warn' : ''));
-      const latest = on && R && R.frames && R.frames[R.frames.length - 1];
+      const latest = on && R && R.frames && R.kind !== 'future' && R.frames[R.frames.length - 1];
       this.put('latestScan', this.pos('latestScan'), this.on('latestScan') && latest ? (R.stale ? 'RADAR DELAYED · LATEST ' + (s.radar.product === 'rain3h' ? 'HOUR ENDING ' : 'SCAN ') + fmtT(latest.time) + ' (' + ago(latest.time) + ' ago)' : (s.radar.product === 'rain3h' ? 'ACCUMULATION ENDING ' : 'LATEST SCAN ') + fmtT(latest.time)) : null, 'lm-chip' + (R && R.stale ? ' lm-warn' : ''));
       const st = R && R.station;
       this.put('station', this.pos('station'), this.on('station') && on && s.radar.source === 'site' && R && R.site ? esc(R.site + (st ? ' · ' + st.name : '') + (r.scanMeta ? ' · ' + r.scanMeta.elevation.toFixed(1) + '° · VCP ' + r.scanMeta.vcp : '') + (st && st.down ? ' · NWS REPORTS RADAR DOWN' : '') + (r.scanMeta && r.scanMeta.noPrecip ? ' · NO PRECIPITATION DETECTED' : '')) : null, 'lm-chip');
@@ -398,14 +461,22 @@
     }
     legend() {
       const r = this.r, s = r.state, R = r.rf; let html = null;
-      if (this.on('legend') && s.layers.radar.on && R && R.frames) {
+      if (this.on('legend') && s.layers.radar.on && R && R.frames && NS.Nexrad.LEGENDS[s.radar.product]) {
         let stops, unit, label;
-        { const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops; }
-        if (stops && stops.length > 1) {
+        const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = s.radar.source === 'future' ? 'Simulated reflectivity (HRRR)' : (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops;
+        if (L.categories) html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + '</div><div class="lm-lg-cats">' + L.categories.map(([n, c]) => '<span><i style="background:' + c + '"></i>' + esc(n) + '</span>').join('') + '</div>';
+        else if (stops && stops.length > 1) {
           const n = stops.length, grad = stops.map((x, i) => x[1] + ' ' + (i / (n - 1) * 100).toFixed(1) + '%').join(',');
           const ticks = stops.filter((x, i) => i % Math.ceil(n / 7) === 0 || i === n - 1).map(x => '<span style="left:' + (stops.indexOf(x) / (n - 1) * 100).toFixed(1) + '%">' + esc(String(Math.round(x[0] * 100) / 100)) + '</span>').join('');
           html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + ' <small>' + esc(unit || '') + '</small></div><div class="lm-lg-bar" style="background:linear-gradient(90deg,' + grad + ')"></div><div class="lm-lg-t">' + ticks + '</div>';
         }
+      }
+      // SPC outlook key: the categories / probabilities on the map, in SPC's colours, with the outlook day
+      const spcF = this.on('legend') && s.layers.spc.on && D().spcFeed(s.spc.day, s.spc.type);
+      if (spcF && spcF.data) {
+        const seen = new Map(); spcF.data.features.forEach(f => seen.set(f.properties.name, f.properties.fill));
+        const t = (S().SPC_TYPES.find(x => x[0] === s.spc.type) || [0, ''])[1], head = 'SPC DAY ' + s.spc.day + (s.spc.type === 'cat' ? ' OUTLOOK' : ' ' + t.toUpperCase() + ' PROBABILITY');
+        html = (html || '') + '<div class="lm-lg-h">' + esc(head) + '</div><div class="lm-lg-cats">' + (seen.size ? [...seen].map(([n, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(n) + '</span>').join('') : '<span>No outlook area</span>') + '</div>';
       }
       this.put('legend', this.pos('legend'), html, 'lm-legend');
     }
@@ -430,13 +501,14 @@
       this.put('selected', this.pos('selected'), sel, 'lm-selected');
       // data freshness (only problems are shown on air)
       const probs = [];
-      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; const st = f.status(); if (st === 'stale') probs.push(f.label.toUpperCase() + ' DELAYED' + (f.dataTime ? ' · ' + ago(f.dataTime) + ' old' : '')); if (st === 'error') probs.push(f.label.toUpperCase() + ' UNAVAILABLE'); if (st === 'off' && k !== 'mrms') probs.push(f.label.toUpperCase() + ' NOT CONFIGURED'); });
+      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; const st = f.status(); if (st === 'stale') probs.push(f.label.toUpperCase() + ' DELAYED' + (f.dataTime ? ' · ' + ago(f.dataTime) + ' old' : '')); if (st === 'error') probs.push(f.label.toUpperCase() + ' UNAVAILABLE'); if (st === 'off') probs.push(f.label.toUpperCase() + ' NOT CONFIGURED'); });
       (r.alertNotes || []).forEach(n => probs.push(n.toUpperCase()));
       this.put('freshness', this.pos('freshness'), this.on('freshness') && probs.length ? probs.slice(0, 4).map(esc).join('<br>') : null, 'lm-chip lm-warn');
       // attribution: basemap + every data source shown
       const src = new Set([s.style === 'transparent' ? null : D().ATTRIBUTION_BASE]);
       if (s.layers.stormTracks.on) src.add('Storm tracks: NWS NEXRAD (NST)');
-      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
+      if (s.layers.mesos.on) src.add('Mesocyclones: NWS NEXRAD (MDA)');
+      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'hrrr') { src.add(f.attribution); return; } if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
       this.put('attribution', this.pos('attribution'), this.on('attribution') ? esc([...src].filter(Boolean).join(' · ')) : null, 'lm-attr');
       // standby card
       this.standby.hidden = !s.fallback; if (s.fallback) this.standby.innerHTML = '<b>' + esc((b.orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(s.fallback.reason || 'STANDING BY') + '</span>';
