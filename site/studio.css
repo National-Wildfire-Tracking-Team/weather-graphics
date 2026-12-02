@@ -212,6 +212,7 @@ a.btn{color:var(--ink);text-decoration:none;display:inline-block}
 .doc table.t{margin:10px 0}
 .doc a,#nwttKit a,#exportHowto a{color:var(--focus)}
 .docview .bar a.chip{color:inherit;text-decoration:none}
+.docview .bar a.chip.on{color:var(--surface-canvas)}
 
 /* Phase 2: cloud chip, Live Broadcast Control */
 .cloudchip{margin-left:auto;display:flex;gap:6px;align-items:center;padding-right:12px}

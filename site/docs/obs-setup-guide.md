@@ -4,7 +4,7 @@ This guide covers Phase 1 of NWTT livestream production. Each broadcaster runs *
 
 In the Phase 1 workflow, graphics are static PNG files: you export a file, and OBS shows it. Nothing in Graphics Studio streams or connects to OBS or Restream. New broadcaster? Start with [Broadcaster Onboarding](broadcaster-onboarding.md).
 
-**Phase 2:** when the NWTT shared cloud is set up, a producer can also push graphics to OBS remotely through one Browser Source per computer. See [Live Graphics in OBS (Browser Source)](live-browser-source.md). The PNG workflow below stays the fallback.
+**Phase 2:** when the NWTT shared cloud is set up, a producer can also push graphics to OBS remotely through one Browser Source per computer. See [Live Graphics in OBS (Browser Source)](live-browser-source.md). The PNG workflow below stays the fallback. For the live radar/warnings map in OBS, follow [Live Map → OBS Setup Workflow](live-map-obs-setup.md).
 
 > Never put stream keys, passwords or Restream logins in a graphic, a project file, a shared folder or a chat. This guide never needs one.
 
