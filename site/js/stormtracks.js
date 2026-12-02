@@ -178,7 +178,8 @@ async function fetchStormTracks(view) {
   // A radar's cells reach ~2° from it, so look a little past the edges of the view.
   const near = (site) =>
     site.lat >= s - 2 && site.lat <= n + 2 && (w <= e ? site.lon >= w - 2.5 && site.lon <= e + 2.5 : true);
-  const sites = RADAR_SITES.filter((site) => site.type === 'wsr88d' && near(site))
+  // view.site: one selected station only (its own tracks, inside its coverage ring of view.rangeKm)
+  const sites = view.site ? RADAR_SITES.filter((x) => x.id === view.site && x.type === 'wsr88d') : RADAR_SITES.filter((site) => site.type === 'wsr88d' && near(site))
     .sort((a, b) => (a.lon - cx) ** 2 + (a.lat - cy) ** 2 - ((b.lon - cx) ** 2 + (b.lat - cy) ** 2))
     .slice(0, MAX_SITES);
   const products = await mapLimit(sites, CONCURRENCY, (site) => siteTracks(site, now));
@@ -188,6 +189,7 @@ async function fetchStormTracks(view) {
   for (const { site, product } of loaded) {
     const { lat, lon, cells, time } = product;
     for (const cell of cells) {
+      if (view.site && view.rangeKm && Math.hypot(cell.current[0], cell.current[1]) > view.rangeKm) continue;   // outside the selected radar's ring
       const here = toLngLat(lat, lon, cell.current);
       // Seen by a nearer radar too: that one draws it.
       const dist = (r) => (r.site.lon - here[0]) ** 2 + (r.site.lat - here[1]) ** 2;
@@ -292,12 +294,12 @@ async function siteMesos(site, now) {
 async function fetchMesos(view) {
   const RADAR_SITES = await NS.Nexrad.loadStations(), now = Date.now();
   const [w, s, e, n] = view.bounds, [cx, cy] = view.center;
-  const sites = RADAR_SITES.filter(x => x.type === 'wsr88d' && !x.down && x.lat >= s - 2 && x.lat <= n + 2 && (w <= e ? x.lon >= w - 2.5 && x.lon <= e + 2.5 : true))
+  const sites = view.site ? RADAR_SITES.filter(x => x.id === view.site && x.type === 'wsr88d') : RADAR_SITES.filter(x => x.type === 'wsr88d' && !x.down && x.lat >= s - 2 && x.lat <= n + 2 && (w <= e ? x.lon >= w - 2.5 && x.lon <= e + 2.5 : true))
     .sort((a, b) => (a.lon - cx) ** 2 + (a.lat - cy) ** 2 - ((b.lon - cx) ** 2 + (b.lat - cy) ** 2)).slice(0, MAX_SITES);
   const products = await mapLimit(sites, CONCURRENCY, x => siteMesos(x, now));
   const features = [];
   sites.forEach((site, i) => { const pr = products[i]; if (!pr) return;
-    pr.mesos.forEach(ms => { const here = toLngLat(pr.lat, pr.lon, [ms.x, ms.y]);
+    pr.mesos.forEach(ms => { if (view.site && view.rangeKm && Math.hypot(ms.x, ms.y) > view.rangeKm) return; const here = toLngLat(pr.lat, pr.lon, [ms.x, ms.y]);
       // the same circulation seen by a nearer radar: keep that one
       if (features.some(f => Math.hypot((f.geometry.coordinates[0] - here[0]) * 85, (f.geometry.coordinates[1] - here[1]) * 111) < 8)) return;
       features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: here }, properties: { kind: 'meso', level: ms.level, id: ms.id, radiusKm: ms.radiusKm, rank: ms.rank || null, maxRv: ms.maxRv || null, tvs: !!ms.tvs, siteId: site.id, time: pr.time } }); }); });
