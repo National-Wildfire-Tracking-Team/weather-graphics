@@ -84,6 +84,8 @@
         else if (s.radar.source === 'future') w.push(['hrrr', D().feeds.hrrr]);
         else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product, s.radar.tilt)]); } }
       if (L('spc')) w.push(['spc', D().spcFeed(s.spc.day, s.spc.type)]);
+      if (L('windProb')) w.push(['wprob', D().windProbFeed(s.windProb.kt)]);
+      [['hotspots', 'hotspots'], ['smoke', 'smoke'], ['rivers', 'rivers']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
       if (L('spcMd')) w.push(['spcMd', D().feeds.spcMd]);
       if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
       if ((L('radarSites') || L('stormTracks') || L('mesos')) && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
@@ -118,10 +120,12 @@
       const m = this.map; if (!m || !m.getStyle()) return;
       const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
       const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
-      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-hot', 'lm-riv', 'lm-wprob', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
+      // NHC wind probabilities under the radar, coloured by percentage
+      if (!m.getLayer('lm-wprob-fill')) m.addLayer({ id: 'lm-wprob-fill', type: 'fill', source: 'lm-wprob', layout: { visibility: 'none' }, paint: { 'fill-color': ['step', ['get', 'pct']].concat(['rgba(0,0,0,0)'], ...D().WIND_PROB_SCALE.map(([v, c]) => [v, c])), 'fill-opacity': 0.5 } }, 'lm-radar');
       // SPC outlook under the radar (SPC's own colours), outline and mesoscale discussions above it
       if (!m.getLayer('lm-spc-fill')) m.addLayer({ id: 'lm-spc-fill', type: 'fill', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } }, 'lm-radar');
       add({ id: 'lm-spc-line', type: 'line', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.6 } });
@@ -154,6 +158,9 @@
       add({ id: 'lm-trk-case', type: 'line', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['forecast', 'tick']]], layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': '#05080C', 'line-width': 4, 'line-opacity': 0.7 } });
       add({ id: 'lm-trk-line', type: 'line', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['forecast', 'tick']]], layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': 2 } });
       add({ id: 'lm-trk-past', type: 'line', source: 'lm-trk', filter: ['==', ['get', 'kind'], 'past'], layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-width': 1.4, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } });
+      add({ id: 'lm-hot', type: 'circle', source: 'lm-hot', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, ['interpolate', ['linear'], ['get', 'frp'], 0, 1.6, 100, 3.5], 9, ['interpolate', ['linear'], ['get', 'frp'], 0, 3.5, 100, 8]],
+        'circle-color': ['case', ['<', ['coalesce', ['get', 'age'], 99], 6], '#FF2A00', ['<', ['coalesce', ['get', 'age'], 99], 12], '#FF8C00', '#FFD24D'], 'circle-stroke-color': 'rgba(5,8,12,0.7)', 'circle-stroke-width': 0.6, 'circle-opacity': 0.95 } }, true);
+      add({ id: 'lm-riv', type: 'circle', source: 'lm-riv', layout: { visibility: 'none', 'circle-sort-key': ['get', 'rank'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4.5, 9, 8], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.4 } }, true);
       add({ id: 'lm-meso', type: 'circle', source: 'lm-meso', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5, 9, 11], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['case', ['==', ['get', 'level'], 'low'], '#FFD400', '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'level'], 'low'], 3.2, 2] } }, true);
       add({ id: 'lm-meso-lbl', type: 'symbol', source: 'lm-meso', layout: { visibility: 'none', 'text-field': 'MESO', 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.6], 'text-allow-overlap': true }, paint: { 'text-color': '#FFD400', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
       add({ id: 'lm-trk-pt', type: 'circle', source: 'lm-trk', filter: ['in', ['get', 'kind'], ['literal', ['cell', 'pastPoint']]], layout: { visibility: 'none' }, paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'cell'], 5, 2], 'circle-color': '#FFFFFF', 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.2 } });
@@ -175,7 +182,7 @@
         'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 14 }, paint: { 'text-color': ['case', ['==', ['get', 'kind'], 'label'], ['get', 'color'], '#FFFFFF'], 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
       add({ id: 'lm-draft-line', type: 'line', source: 'lm-draft', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['coalesce', ['get', 'color'], '#FFFFFF'], 'line-width': ['coalesce', ['get', 'width'], 3], 'line-dasharray': [1.5, 1] } }, true);
       add({ id: 'lm-draft-pt', type: 'circle', source: 'lm-draft', filter: Pt, paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF' } }, true);
-      this._radarKey = null; this._rcKey = null; this._slotKey = []; (this._sweeps || []).forEach(l => { if (!m.getLayer(l.id)) { try { m.addLayer(l, 'lm-counties-line'); } catch (e) {} } }); this._dataKeys = {}; this._data = {}; this._alertKey = null;
+      this._radarKey = null; this._rcKey = null; this._smokeKey = null; this._slotKey = []; (this._sweeps || []).forEach(l => { if (!m.getLayer(l.id)) { try { m.addLayer(l, 'lm-counties-line'); } catch (e) {} } }); this._dataKeys = {}; this._data = {}; this._alertKey = null;
       if (this.state) this._applyAll();
     }
     _vis(ids, on) { ids.forEach(id => { if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }); }
@@ -199,6 +206,11 @@
       this._vis(['lm-lsr'], L('lsr')); if (L('lsr') && F.lsr.data) this._set('lm-lsr', F.lsr.fetchedAt, F.lsr.data);
       this._vis(['lm-obs', 'lm-obs-dew'], L('obs'));
       this._vis(['lm-trk-case', 'lm-trk-line', 'lm-trk-past', 'lm-trk-pt'], L('stormTracks')); if (L('stormTracks')) this._tracks(); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
+      this._vis(['lm-hot'], L('hotspots')); if (L('hotspots') && F.hotspots.data) this._set('lm-hot', F.hotspots.fetchedAt, F.hotspots.data);
+      this._vis(['lm-riv'], L('rivers')); if (L('rivers') && F.rivers.data) this._set('lm-riv', F.rivers.fetchedAt, F.rivers.data);
+      const wpF = L('windProb') && D().windProbFeed(s.windProb.kt); this._vis(['lm-wprob-fill'], L('windProb'));
+      if (wpF && wpF.data) { this._set('lm-wprob', wpF.id + wpF.fetchedAt, wpF.data); m.setPaintProperty('lm-wprob-fill', 'fill-opacity', 0.5 * s.layers.windProb.opacity); }
+      this._smoke();
       this._vis(['lm-meso', 'lm-meso-lbl'], L('mesos')); if (L('mesos')) this._mesos();
       const spcF = L('spc') && D().spcFeed(s.spc.day, s.spc.type); this._vis(['lm-spc-fill', 'lm-spc-line'], L('spc'));
       if (spcF && spcF.data) { this._set('lm-spc', spcF.id + spcF.fetchedAt, spcF.data); m.setPaintProperty('lm-spc-fill', 'fill-opacity', 0.55 * s.layers.spc.opacity); }
@@ -218,6 +230,16 @@
           D().alertFeatures(anyAlerts ? events : []).then(fc => { if (this._alertKey !== my || this.destroyed) return; this.alertNotes = fc.notes; this._set('lm-alerts', my, fc); this._focus(); if (this.ov) this.ov.update(); }); }
       }
       this._satellite(); this._focus();
+    }
+    /* Smoke forecast: NOAA ImageServer tiles for the current hour (a raster source rebuilt when the hour changes), above satellite, under radar. */
+    _smoke() {
+      const m = this.map, s = this.state, on = s.layers.smoke.on, d = on && D().feeds.smoke.data, key = d ? d.tiles : null;
+      if (key !== this._smokeKey) {
+        if (m.getLayer('lm-smoke')) m.removeLayer('lm-smoke'); if (m.getSource('lm-smoke')) m.removeSource('lm-smoke');
+        if (key) { m.addSource('lm-smoke', { type: 'raster', tiles: [key], tileSize: 256, maxzoom: 9 }); m.addLayer({ id: 'lm-smoke', type: 'raster', source: 'lm-smoke', paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.8 } }, m.getLayer('lm-wprob-fill') ? 'lm-wprob-fill' : 'lm-radar'); }
+        this._smokeKey = key;
+      }
+      if (key && m.getLayer('lm-smoke')) m.setPaintProperty('lm-smoke', 'raster-opacity', 0.8 * s.layers.smoke.opacity);
     }
     _satellite() {
       const m = this.map, s = this.state, on = s.layers.satellite.on, f = on && D().satFeed(s.satellite.product), d = f && f.data;
@@ -362,7 +384,7 @@
 
     /* ---------- picking ---------- */
     _pick(e) {
-      const m = this.map, ls = ['lm-sites', 'lm-meso', 'lm-lsr', 'lm-md-line', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+      const m = this.map, ls = ['lm-sites', 'lm-meso', 'lm-trk-pt', 'lm-riv', 'lm-lsr', 'lm-hot', 'lm-md-line', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
       const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ls })[0];
       this.opts.onPick(f ? { layer: f.layer.id, props: f.properties, geometry: f.geometry } : null, e.lngLat);
     }
@@ -390,6 +412,11 @@
     /* Details of a storm report in a popup on this map (operator screens only; never on the output). */
     showReport(p, ll) {
       if (this._popup) this._popup.remove();
+      const T = v => v ? new Date(typeof v === 'number' || /^\d+$/.test(v) ? +v : v).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '';
+      const pop = html => { this._popup = new mapboxgl.Popup({ closeButton: true, maxWidth: '320px', className: 'lm-popup' }).setLngLat(ll).setHTML(html).addTo(this.map); };
+      if (p.kind === 'cell') return pop('<div class="lm-pop"><b>Storm cell ' + esc(p.cellId || '') + '</b>' + (p.moveDir != null && p.moveDir !== '' && p.moveDir !== 'null' ? ' · moving ' + esc(['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(((+p.moveDir + 180) % 360) / 22.5) % 16]) + ' at ' + esc(Math.round(p.speedKt * 1.15078)) + ' mph' : ' · new cell, no motion yet') + '<div>Forecast track: ' + esc(p.forecastSteps || 0) + ' × 15 min</div><div class="lm-pop-t">' + esc(p.siteId || '') + ' storm tracking · ' + esc(T(p.time)) + '</div></div>');
+      if (p.status && p.river !== undefined) return pop('<div class="lm-pop"><b style="color:' + esc(p.color) + '">' + esc(D().RIVER_NAMES[p.status] || p.status) + '</b><div>' + esc(p.name || '') + (p.river ? ' · ' + esc(p.river) : '') + '</div><div>Stage ' + esc(p.obs) + ' ' + esc(p.units || '') + (p.flood ? ' · flood stage ' + esc(p.flood) : '') + (p.moderate ? ' · moderate ' + esc(p.moderate) : '') + (p.major ? ' · major ' + esc(p.major) : '') + '</div>' + (p.url ? '<div><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Hydrograph (NWS)</a></div>' : '') + '<div class="lm-pop-t">' + esc(p.id || '') + ' · observed ' + esc(p.obstime || '') + ' · NWS</div></div>');
+      if (p.frp !== undefined && p.conf !== undefined) return pop('<div class="lm-pop"><b style="color:#FF8C00">Satellite fire hotspot</b><div>Fire radiative power ' + esc(Math.round(p.frp * 10) / 10) + ' MW · confidence ' + esc(p.conf) + '</div><div class="lm-pop-t">VIIRS ' + esc(p.sat) + ' · ' + esc(T(p.t)) + ' (' + esc(p.age) + ' h ago) · a heat detection, not a confirmed fire</div></div>');
       if (p.kind === 'meso' || /^MD /.test(p.name || '')) {
         const t = p.time ? new Date(p.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '';
         const html = p.kind === 'meso'
@@ -477,6 +504,15 @@
         const seen = new Map(); spcF.data.features.forEach(f => seen.set(f.properties.name, f.properties.fill));
         const t = (S().SPC_TYPES.find(x => x[0] === s.spc.type) || [0, ''])[1], head = 'SPC DAY ' + s.spc.day + (s.spc.type === 'cat' ? ' OUTLOOK' : ' ' + t.toUpperCase() + ' PROBABILITY');
         html = (html || '') + '<div class="lm-lg-h">' + esc(head) + '</div><div class="lm-lg-cats">' + (seen.size ? [...seen].map(([n, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(n) + '</span>').join('') : '<span>No outlook area</span>') + '</div>';
+      }
+      const key = (head, items) => { html = (html || '') + '<div class="lm-lg-h">' + esc(head) + '</div><div class="lm-lg-cats">' + items + '</div>'; };
+      if (this.on('legend')) {
+        const sm = s.layers.smoke.on && D().feeds.smoke.data;
+        if (sm) key('SMOKE FORECAST · VALID ' + fmtT(sm.time).toUpperCase(), sm.legend.length ? sm.legend.filter((x, i) => i % 3 === 0).map(x => '<span><img src="' + x.img + '" alt="" style="width:.95em;height:.95em">' + esc(x.label) + '</span>').join('') : '<span>Light → heavy</span>');
+        const wp = s.layers.windProb.on && D().windProbFeed(s.windProb.kt).data;
+        if (wp) key('NHC ' + s.windProb.kt + ' KT WIND PROBABILITY (5 DAYS)', wp.features.length ? D().WIND_PROB_SCALE.filter((x, i) => i % 2 === 0).map(([v, c]) => '<span><i style="background:' + c + '"></i>' + v + '%+</span>').join('') : '<span>No active tropical cyclones</span>');
+        if (s.layers.rivers.on && D().feeds.rivers.data) key('RIVER GAUGES', Object.keys(D().RIVER_COLORS).map(k => '<span><i style="background:' + D().RIVER_COLORS[k] + '"></i>' + esc(D().RIVER_NAMES[k]) + '</span>').join(''));
+        if (s.layers.hotspots.on && D().feeds.hotspots.data) key('VIIRS HOTSPOTS', [['#FF2A00', '< 6 h'], ['#FF8C00', '6–12 h'], ['#FFD24D', '12–24 h']].map(([c, l]) => '<span><i style="background:' + c + ';border-radius:50%"></i>' + l + '</span>').join(''));
       }
       this.put('legend', this.pos('legend'), html, 'lm-legend');
     }

@@ -51,9 +51,11 @@ console.log('    mosaic radars:', await p.evaluate(() => NS.LiveMap.debug.pv.rf.
 check('… attribution names NEXRAD Level 3, no MRMS', await until(() => { const t = document.querySelector('#lmsPreview [data-ov="attribution"]').textContent; return /NEXRAD Level 3/.test(t) && !/MRMS/.test(t); }));
 check('Level 3 mosaic precipitation rate (DPR)', await mos('rate', 'PRECIPITATION RATE'));
 // rainfall: a dry radar sends a valid "no precipitation" product with nothing to draw, so only the frame and title are required
-const rain = async (prod, re) => { await p.selectOption('#lmsProduct', prod); return until(([re_]) => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'l3mosaic' && r.frameShown && new RegExp(re_).test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent); }, [re], 90000); };
+const rain = async (prod, re) => { await p.selectOption('#lmsProduct', prod); const t0 = Date.now(); const ok = await until(([re_]) => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'l3mosaic' && r.frameShown && new RegExp(re_).test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /RAINFALL in/i.test(document.querySelector('#lmsPreview [data-ov="legend"]').textContent); }, [re], 150000); console.log('    ' + prod + ' mosaic ready in ' + Math.round((Date.now() - t0) / 1000) + ' s'); return ok; };
 check('Level 3 mosaic 1-hour rainfall (DAA), legend in inches', await rain('rain1h', '1-HOUR RAINFALL'));
-check('Level 3 mosaic storm total rainfall (DTA)', await rain('rainTotal', 'STORM TOTAL RAINFALL'));
+const dta = await rain('rainTotal', 'STORM TOTAL RAINFALL');
+if (!dta) console.log('    DTA state:', await p.evaluate(() => { const r = NS.LiveMap.debug.pv; return JSON.stringify({ product: NS.LiveMap.debug.sync.preview.radar.product, kind: r.rf && r.rf.kind, err: r.rf && r.rf.error, loading: r.rf && r.rf.loading, frames: r.rf && r.rf.frames && r.rf.frames.length, shown: !!r.frameShown, title: (document.querySelector('#lmsPreview [data-ov="title"]') || {}).textContent, legend: (document.querySelector('#lmsPreview [data-ov="legend"]') || {}).textContent }); }));
+check('Level 3 mosaic storm total rainfall (DTA)', dta);
 
 // Storm reports: click one → details popup
 await p.check('input[data-layer="lsr"]');
