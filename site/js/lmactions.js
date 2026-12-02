@@ -34,6 +34,13 @@
   def({ id: 'radar.tiltStep', label: 'Tilt up / down', group: 'radar', icon: 'tilt', params: [{ name: 'delta', type: 'enum', options: [1, -1] }],
     apply: (s, p) => { const t = Math.max(0, Math.min(3, (s.radar.tilt || 0) + p.delta)); if (t === s.radar.tilt) return null; s.radar.tilt = t; s.radar.frameTime = null; return s; },
     disabled: s => s.radar.source !== 'site' ? 'Tilts are for single-station radar' : !LMS().TILT_PRODUCTS.includes(s.radar.product) ? 'This product has one tilt' : null, badge: s => s.radar.source === 'site' ? 'T' + ((s.radar.tilt || 0) + 1) : '' });
+  def({ id: 'radar.gate', label: 'Reflectivity gate filter', group: 'radar', icon: 'filter', params: [{ name: 'min', type: 'number', min: -30, max: 90 }, { name: 'max', type: 'number', min: -30, max: 90, optional: true }],
+    apply: (s, p) => { const max = p.max == null ? s.radar.gate.max : p.max; s.radar.gate = { min: Math.min(p.min, max), max }; return s; },
+    active: (s, p) => s.radar.gate.min === p.min && (p.max == null || s.radar.gate.max === p.max), badge: s => LMS().gateActive(s.radar) ? s.radar.gate.min + '+' : '' });
+  def({ id: 'radar.gateStep', label: 'Gate filter ± 5 dBZ', group: 'radar', icon: 'filter', params: [{ name: 'delta', type: 'enum', options: [5, -5] }],
+    apply: (s, p) => { const min = Math.max(-30, Math.min(s.radar.gate.max, s.radar.gate.min + p.delta)); if (min === s.radar.gate.min) return null; s.radar.gate = { min, max: s.radar.gate.max }; return s; },
+    badge: s => LMS().gateActive(s.radar) ? '≥' + s.radar.gate.min : '' });
+  def({ id: 'radar.gateReset', label: 'No gate filter', group: 'radar', icon: 'filter', apply: s => { if (!LMS().gateActive(s.radar)) return null; s.radar.gate = { min: -30, max: 90 }; return s; }, active: s => !LMS().gateActive(s.radar) });
   def({ id: 'radar.future', label: 'Future radar (HRRR)', group: 'radar', icon: 'future',
     apply: s => { setL(s, 'radar', true); s.radar.source = 'future'; s.radar.product = 'reflectivity'; s.radar.frameTime = null; return s; }, active: s => L(s, 'radar') && s.radar.source === 'future' });
   def({ id: 'spc.set', label: 'SPC outlook', group: 'layers', icon: 'outlook', params: [{ name: 'day', type: 'enum', options: [1, 2, 3] }, { name: 'type', type: 'enum', options: ['cat', 'torn', 'wind', 'hail'], optional: true }],
@@ -181,6 +188,7 @@
 
   /* ---------- icons (24×24 stroke paths) ---------- */
   A.ICONS = {
+    filter: 'M3 5h18l-7 8v6l-4 2v-8z',
     tilt: 'M3 20h18M4 20L18 6M4 20l10-14M4 20l4-12', future: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3 3M3 4l3 3', outlook: 'M3 18c3-6 6-9 9-9s6 3 9 9M6 18c2-4 4-6 6-6s4 2 6 6M3 18h18', meso: 'M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M19 5l-3 3',
     radar: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 12L19 5', us: 'M3 8l4-2 6 1 5-2 3 3-1 5-3 2-2 4-3-1-4 1-3-3-2-4z', ref: 'M4 18c3-8 6-12 8-12s5 4 8 12M8 18c1-3 2-5 4-5s3 2 4 5',
     tower: 'M12 3v18M8 21h8M7 7a7 7 0 0 1 10 0M5 4a10 10 0 0 1 14 0', auto: 'M12 3l2 5 5 .5-4 3.5 1.5 5L12 14l-4.5 3 1.5-5-4-3.5 5-.5z', play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zM13 5h4v14h-4z', playpause: 'M4 5v14l8-7zM14 5h3v14h-3zM19 5h2v14h-2z',
@@ -217,6 +225,9 @@
     if (spec.action === 'radar.tilt') label = 'Tilt ' + ((p.tilt || 0) + 1);
     if (spec.action === 'radar.tiltStep') label = p.delta > 0 ? 'Tilt up' : 'Tilt down';
     if (spec.action === 'radar.future') label = 'Future radar';
+    if (spec.action === 'radar.gate') label = 'Filter ' + p.min + (p.max != null && p.max < 90 ? '–' + p.max : '+') + ' dBZ';
+    if (spec.action === 'radar.gateStep') label = p.delta > 0 ? 'Filter +5 dBZ' : 'Filter −5 dBZ';
+    if (spec.action === 'radar.gateReset') label = 'No filter';
     if (spec.action === 'windProb.set') label = p.kt + ' kt prob';
     if (spec.action === 'spc.set') label = 'SPC D' + p.day + (p.day <= 2 && p.type && p.type !== 'cat' ? ' ' + { torn: 'TOR', wind: 'WIND', hail: 'HAIL' }[p.type] : '');
     if (spec.action === 'select.newestWarning') label = { tornado: 'Newest TOR', severe: 'Newest SVR', 'flash-flood': 'Newest FFW', any: 'Newest warning' }[p.event];
@@ -235,7 +246,7 @@
     B('radar.product', { product: 'hhc' }), B('radar.product', { product: 'echoTops' }), B('radar.product', { product: 'vil' }), B('radar.tiltStep', { delta: -1 }), B('radar.tiltStep', { delta: 1 }),
     B('radar.product', { product: 'rate' }), B('radar.product', { product: 'rain1h' }), B('radar.product', { product: 'rain3h' }), B('radar.product', { product: 'rainTotal' }), B('radar.site', {}),
     B('radar.playToggle'), B('radar.prev'), B('radar.next'), B('radar.latest'), B('radar.autoSite'),
-    B('radar.slower'), B('radar.faster')] });
+    B('radar.slower'), B('radar.faster'), B('radar.gateStep', { delta: 5 }), B('radar.gateStep', { delta: -5 }), B('radar.gate', { min: 20 }), B('radar.gateReset')] });
   const radar2Page = () => ({ id: 'radar2', name: 'Radar 2', buttons: [
     B('radar.mosaic', {}), B('radar.mosaic', { product: 'rate' }), B('radar.mosaic', { product: 'rain1h' }), B('radar.mosaic', { product: 'rain3h' }), B('radar.mosaic', { product: 'rainTotal' }),
     B('radar.mosaic', { product: 'echoTops' }), B('radar.mosaic', { product: 'vil' }), B('radar.future'), lt('mesos'), lt('stormTracks'),

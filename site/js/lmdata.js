@@ -199,11 +199,12 @@
       return { data: { run, runId: c.id, frames, coordinates: md.image.coordinates, encoding: v.encoding }, dataTime: run };
     } });
   /* Byte -> dBZ -> NEXRAD reflectivity colours as a Mapbox raster-color (byte 0 = no data; below 5 dBZ clear). */
-  D.hrrrRasterColor = enc => {
+  D.hrrrRasterColor = (enc, gate) => {
+    const lo = gate && gate.min > -30 ? gate.min : -Infinity, hi = gate && gate.max < 90 ? gate.max : Infinity;
     const out = ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)'], sc = NS.Nexrad.REFLECTIVITY_SCALE;
     let last = 0;
     for (let b = 1; b <= 255; b++) { const dbz = enc.lo + (b - 1) / 254 * (enc.hi - enc.lo); let c = null; sc.forEach(([v, hex]) => { if (dbz >= v) c = hex; });
-      const col = c && dbz >= 5 ? 'rgba(' + parseInt(c.slice(1, 3), 16) + ',' + parseInt(c.slice(3, 5), 16) + ',' + parseInt(c.slice(5, 7), 16) + ',1)' : 'rgba(0,0,0,0)';
+      const col = c && dbz >= 5 && dbz >= lo && dbz <= hi ? 'rgba(' + parseInt(c.slice(1, 3), 16) + ',' + parseInt(c.slice(3, 5), 16) + ',' + parseInt(c.slice(5, 7), 16) + ',1)' : 'rgba(0,0,0,0)';
       if (b > last) { out.push(b, col); last = b; } }
     return out;
   };

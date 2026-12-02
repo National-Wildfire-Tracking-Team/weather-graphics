@@ -65,6 +65,11 @@
   /* Higher tilts (Level 3 N1/N2/N3 = the 2nd-4th elevation angles) for these station products; the rest are single products. */
   LM.TILT_PRODUCTS = ['reflectivity', 'velocity', 'srv', 'cc', 'zdr', 'hhc'];
   LM.TILTS = [[0, 'Lowest tilt (0.5°)'], [1, '2nd tilt'], [2, '3rd tilt'], [3, '4th tilt']];
+  /* Reflectivity gate filter (dBZ): gates below min or above max are not drawn (reflectivity products, any tilt, mosaic, future radar).
+     -30 / 90 = no filter. Shown on air in the legend whenever it is active. */
+  LM.GATE_LIMITS = [-30, 90];
+  const gateOf = g => { g = g || {}; let lo = Math.round(clamp(g.min, -30, 90, -30)), hi = Math.round(clamp(g.max, -30, 90, 90)); if (lo > hi) lo = hi; return { min: lo, max: hi }; };
+  LM.gateActive = r => !!(r && r.gate && (r.gate.min > -30 || r.gate.max < 90));
   LM.SPC_DAYS = [1, 2, 3];
   LM.SPC_TYPES = [['cat', 'Categorical'], ['torn', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']];   // probabilities: Days 1-2
   LM.SITE_RAIN = ['rate', 'rain1h', 'rain3h', 'rainTotal'];   // NEXRAD Level 3 DPR / DAA / DU3 / DTA (WSR-88D only)
@@ -137,7 +142,7 @@
     return {
       v: 1, camera: LM.fitCamera(LM.REGIONS[0].bounds), transition: { type: 'fly', durationMs: 2500 },
       style: o.style || 'broadcast', layers,
-      radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, tilt: 0, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
+      radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, tilt: 0, gate: { min: -30, max: 90 }, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
       satellite: { product: 'ir' }, windProb: { kt: 34 }, spc: { day: 1, type: 'cat' },
       selected: { warning: null, incident: null, follow: false },
       overlays: LM.defaultOverlays(), overlayScale: 1,
@@ -171,7 +176,7 @@
       camera: { center: [clamp(center[0], -180, 180, d.camera.center[0]), clamp(center[1], -85, 85, d.camera.center[1])], zoom: clamp(cam.zoom, 0, 20, d.camera.zoom), bearing: clamp(cam.bearing, -180, 180, 0), pitch: clamp(cam.pitch, 0, 60, 0) },
       transition: { type: pick(s.transition && s.transition.type, ['fly', 'ease', 'cut'], 'fly'), durationMs: clamp(s.transition && s.transition.durationMs, 0, 8000, 2500) },
       style: pick(s.style, STYLE_IDS, d.style), layers,
-      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0),
+      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0), gate: gateOf(r.gate),
         playing: !!r.playing, frameMs: clamp(r.frameMs, 100, 2000, 500), frames: clamp(r.frames, 2, 30, 10), playEpoch: clamp(r.playEpoch, 0, 4e12, 0), frameTime: typeof r.frameTime === 'string' && Number.isFinite(Date.parse(r.frameTime)) ? r.frameTime : null },
       satellite: { product: pick(s.satellite && s.satellite.product, LM.SATELLITE_PRODUCTS.map(p => p[0]), 'ir') },
       windProb: { kt: pick(s.windProb && s.windProb.kt, [34, 50, 64], 34) },
