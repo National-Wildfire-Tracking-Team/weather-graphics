@@ -108,6 +108,8 @@ Layouts are **profiles** saved to your account, so they are the same on every de
 
 ## OBS setup
 
+Step-by-step checklist with roles, scene setup and troubleshooting: [Live Map → OBS Setup Workflow](live-map-obs-setup.md).
+
 1. In the Studio, **OBS map outputs** → label (e.g. "Studio B OBS") → **Create OBS URL**. The full URL is shown **once**: **Copy OBS URL**. Treat it like a password.
 2. In OBS: **Sources → + → Browser**. Paste the URL. Width **1920**, height **1080** (or **3840 × 2160** for 4K; 1280 × 720 and other sizes and aspect ratios scale automatically and frame the same area). Leave **Shutdown source when not visible** and **Refresh browser when scene becomes active** off. In OBS Settings → Advanced, keep **Browser Source Hardware Acceleration** on (the map needs WebGL).
 3. Put graphics overlays (the Graphics Studio graphics Browser Source) **above** the map source. For a map layered over other sources, choose the **Transparent (data only)** basemap: the output then has a transparent background with only the data and overlays.
