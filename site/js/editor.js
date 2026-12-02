@@ -3,6 +3,7 @@
 (function () {
   const PROPS = ['id', 'name', 'locked', 'kind', 'mapState', 'fieldKey', 'fieldFmt', 'fieldTpl', 'showIf', 'colorRole', 'sample', 'assetId', 'crop', 'chartSpec', 'role', 'attrib'];
   NS.PROPS = PROPS;
+  const NATIVE_DPR = window.devicePixelRatio || 1;   // read once: Map Studio and renderMapCanvas override it temporarily
   NS.mapImages = new Map();      // object id -> {status, canvas, msg, key}
   NS.assetCache = new Map();     // asset id -> dataURL (filled by app when assets load)
 
@@ -150,11 +151,11 @@
       z = Math.max(0.05, Math.min(8, z)); const c = this.canvas, v = c.viewportTransform.slice(), w = c.getWidth(), h = c.getHeight();
       cx = cx == null ? w / 2 : cx; cy = cy == null ? h / 2 : cy;
       const wx = (cx - v[4]) / v[0], wy = (cy - v[5]) / v[3];
-      v[0] = v[3] = z; v[4] = cx - wx * z; v[5] = cy - wy * z; c.setViewportTransform(v); this.zoom = z; this.h.onZoom && this.h.onZoom(z);
+      v[0] = v[3] = z; v[4] = cx - wx * z; v[5] = cy - wy * z; c.setViewportTransform(v); this.zoom = z; this.h.onZoom && this.h.onZoom(z); this.zoomChanged();
     }
     fit() { const c = this.canvas, W = this.p.canvas.w, H = this.p.canvas.h, z = Math.min((c.getWidth() - 80) / W, (c.getHeight() - 80) / H); this.center(Math.max(0.05, z)); }
     actual() { this.center(1); }
-    center(z) { const c = this.canvas; c.setViewportTransform([z, 0, 0, z, (c.getWidth() - this.p.canvas.w * z) / 2, (c.getHeight() - this.p.canvas.h * z) / 2]); this.zoom = z; this.h.onZoom && this.h.onZoom(z); }
+    center(z) { const c = this.canvas; c.setViewportTransform([z, 0, 0, z, (c.getWidth() - this.p.canvas.w * z) / 2, (c.getHeight() - this.p.canvas.h * z) / 2]); this.zoom = z; this.h.onZoom && this.h.onZoom(z); this.zoomChanged(); }
 
     /* ----- events ----- */
     bindEvents() {
@@ -287,15 +288,24 @@
       const m = new fabric.MapFrame(Object.assign({ left: (W - w) / 2, top: (H - h) / 2 + (opts && opts.dy || 0), width: w, height: h, mapState: state, name: 'Map' }, opts));
       m.mapState.size = [w, h]; return this.add(m, 'Map');
     }
+    /* Preview sharpness: the map bitmap is drawn at screen pixel ratio × editor zoom, so it isn't stretched on HiDPI screens or when
+       zoomed in. Steps of 0.5, capped at 2× and ~16 MP so huge frames stay within browser/WebGL limits. Exports re-render on their own. */
+    mapRatio(w, h) {
+      const want = NATIVE_DPR * (this.zoom || 1), budget = Math.sqrt(16e6 / Math.max(1, w * h));
+      return Math.max(0.5, Math.min(2, budget, Math.ceil(want * 2) / 2));
+    }
+    refreshMaps() { if (!this.canvas) return; this.canvas.getObjects().forEach(o => { if (o.type === 'MapFrame') this.refreshMap(o); }); }
+    zoomChanged() { clearTimeout(this._zoomT); this._zoomT = setTimeout(() => this.refreshMaps(), 350); }
     refreshMap(o) {
       if (!o.id) o.id = NS.uid('o');
       const st = o.mapState; if (!st) return;
-      const w = Math.round(o.width), h = Math.round(o.height), key = JSON.stringify(st) + w + 'x' + h;
-      const prev = NS.mapImages.get(o.id); if (prev && prev.key === key && prev.status !== 'error') return;
-      NS.mapImages.set(o.id, { status: 'loading', canvas: prev && prev.canvas, key });
+      const w = Math.round(o.width), h = Math.round(o.height), key = JSON.stringify(st) + w + 'x' + h, ratio = this.mapRatio(w, h);
+      // Same map already drawn at least this sharp (or being drawn): keep it. Zooming out never re-renders.
+      const prev = NS.mapImages.get(o.id); if (prev && prev.key === key && prev.status !== 'error' && prev.ratio >= ratio) return;
+      NS.mapImages.set(o.id, { status: 'loading', canvas: prev && prev.canvas, key, ratio });
       const token = (this._mapTok = (this._mapTok || 0) + 1); (o._tok = token);
-      NS.renderMapCanvas(st, w, h, 1).then(r => { if (o._tok !== token) return; NS.mapImages.set(o.id, { status: 'ok', canvas: r.canvas, key }); }).catch(err => {
-        if (o._tok !== token) return; NS.mapImages.set(o.id, { status: 'error', msg: err.message, canvas: null, key }); this.h.onToast && this.h.onToast(err.message, 'err');
+      NS.renderMapCanvas(st, w, h, ratio).then(r => { if (o._tok !== token) return; NS.mapImages.set(o.id, { status: 'ok', canvas: r.canvas, key, ratio }); }).catch(err => {
+        if (o._tok !== token) return; NS.mapImages.set(o.id, { status: 'error', msg: err.message, canvas: null, key, ratio }); this.h.onToast && this.h.onToast(err.message, 'err');
       }).finally(() => { this.canvas && this.canvas.requestRenderAll && this.canvas.requestRenderAll(); this.h.onSelection && this.h.onSelection(); });
       this.canvas.requestRenderAll && this.canvas.requestRenderAll();
     }
