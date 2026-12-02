@@ -212,6 +212,8 @@
   const commitPv = fn => { if (!sync.canPrepare()) { toast('You are not assigned to prepare this map.', 'err'); return; } const s = fn(S.clone(sync.preview || sync.live || S.defaultState())); if (s) try { sync.setPreview(s); } catch (e) { toast(e.message, 'err'); } };
   async function pickAlert(a) { const b = await D.alertBounds(a); commitPv(s => { s.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b }; s.selected.incident = null; if (b) { s.camera = S.fitCamera(b, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.transition = { type: 'fly', durationMs: 2500 }; } return s; }); }
   function pickSite(p) {
+    const cur = sync.preview || sync.live;   // clicking the station already shown turns its radar off
+    if (cur && cur.layers.radar.on && cur.radar.source === 'site' && cur.radar.site === p.id && !cur.radar.autoSite) { commitPv(s => { s.layers.radar.on = false; return s; }); toast('Radar off: ' + p.id + ' (preview)', 'ok'); return; }
     if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
     commitPv(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null; if (p.type === 'tdwr' && !['reflectivity', 'velocity'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
     toast('Radar: ' + p.id + ' ' + p.name + ' (preview — Take Live to air it)', 'ok');

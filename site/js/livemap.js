@@ -134,6 +134,9 @@
     /* Clicked radar site → single-site radar from that station (a TDWR has no CC / ZDR: falls back to reflectivity). */
     function selectSite(p) {
       if (ro) return;
+      // Clicking the station already shown turns its radar off (WeatherWise-style toggle); clicking it again turns it back on.
+      const cur = sync.preview && sync.preview.radar;
+      if (cur && sync.preview.layers.radar.on && cur.source === 'site' && cur.site === p.id && !cur.autoSite) { edit(s => { s.layers.radar.on = false; return s; }); toast('Radar off: ' + p.id + ' (preview)', 'ok'); return; }
       if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
       edit(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null;
         if (p.type === 'tdwr' && !['reflectivity', 'velocity'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });

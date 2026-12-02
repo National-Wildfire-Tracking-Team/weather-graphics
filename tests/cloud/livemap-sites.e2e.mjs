@@ -31,6 +31,15 @@ await p.mouse.click(target.x, target.y);
 check('clicking a radar site selects it for the preview (' + target.id + ')', await until(id => { const r = NS.LiveMap.debug.sync.preview.radar; return r.site === id && !r.autoSite && r.source === 'site'; }, target.id));
 check('the clicked site is the highlighted one on the map', await until(id => NS.LiveMap.debug.pv.map.queryRenderedFeatures({ layers: ['lm-sites'] }).some(f => f.properties.id === id && f.properties.sel === 1), target.id));
 check('station dropdown follows the map click', await until(id => document.getElementById('lmsSite') && document.getElementById('lmsSite').value === id, target.id));
+check('stations drawn as labelled pills (symbol layer, ID as text)', await p.evaluate(() => { const m = NS.LiveMap.debug.pv.map; return m.getLayer('lm-sites').type === 'symbol' && m.hasImage('lm-pill-sel') && m.queryRenderedFeatures({ layers: ['lm-sites'] }).some(f => f.properties.sel === 1); }));
+check('range ring drawn around the selected station at its product range', await until(id => { const r = NS.LiveMap.debug.pv, d = r._data['lm-ring']; return r.map.getLayoutProperty('lm-ring', 'visibility') === 'visible' && d && d.features[0] && d.features[0].properties.id === id && d.features[0].properties.km > 100; }, target.id, 60000));
+console.log('    ring radius km:', await p.evaluate(() => Math.round(NS.LiveMap.debug.pv._data['lm-ring'].features[0].properties.km)));
+await p.waitForFunction(() => !NS.LiveMap.debug.pv.map.isMoving(), null, { timeout: 15000 }).catch(() => {});
+const again = await p.evaluate(id => { const m = NS.LiveMap.debug.pv.map, b = m.getCanvas().getBoundingClientRect(); const f = m.queryRenderedFeatures({ layers: ['lm-sites'] }).find(x => x.properties.id === id); const q = m.project(f.geometry.coordinates); return { x: b.left + q.x, y: b.top + q.y }; }, target.id);
+await p.mouse.click(again.x, again.y);
+check('clicking the selected station again turns its radar off (ring hidden)', await until(() => !NS.LiveMap.debug.sync.preview.layers.radar.on && NS.LiveMap.debug.pv.map.getLayoutProperty('lm-ring', 'visibility') === 'none'));
+await p.mouse.click(again.x, again.y);
+check('… and clicking it once more turns it back on', await until(id => { const r = NS.LiveMap.debug.sync.preview; return r.layers.radar.on && r.radar.site === id; }, target.id));
 
 // Station rainfall (NEXRAD Level 3 on AWS): pick a wet-season-proof station product and check it draws (or reports no rain)
 await p.selectOption('#lmsProduct', 'rain1h');
@@ -41,6 +50,8 @@ check('single-site radar drawn as true polar gates on the GPU (custom sweep laye
 await p.check('input[data-layer="stormTracks"]');
 check('storm tracks (NEXRAD NST from AWS) loaded for the view (empty is valid when no storms are tracked)', await until(() => { const r = NS.LiveMap.debug.pv; return r._data['lm-trk'] && !r.tracksError; }, null, 90000));
 console.log('    storm-track features in view:', await p.evaluate(() => NS.LiveMap.debug.pv._data['lm-trk'].features.length));
+check('with a station selected, storm tracks are only that station\'s cells inside its ring', await until(() => { const r = NS.LiveMap.debug.pv, site = NS.LiveMap.debug.sync.preview.radar.site, d = r._data['lm-trk'];
+  return d && r._sigKey().startsWith(site + '|') && d.features.every(f => f.properties.siteId === site); }, null, 60000));
 await p.selectOption('#lmsProduct', 'rate');
 check('station precipitation rate (Level 3 DPR) drawn or reported dry', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'site' && r.frameShown && r.scanMeta && r.scanMeta.productCode === 176; }, null, 60000));
 // Mosaic: every operating WSR-88D in view, each its own Level 3 sweep (no MRMS)

@@ -44,7 +44,7 @@
       await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
       this.map.on('style.load', () => this._installAll());
       this.map.on('moveend', e => { this._resub(); if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); if (this.state && this.state.layers.mesos.on) this._mesos(true); });
-      this.map.on('styleimagemissing', e => barbImage(this.map, e.id));
+      this.map.on('styleimagemissing', e => { if (/^lm-pill-/.test(e.id)) pillImage(this.map, e.id); else barbImage(this.map, e.id); });
       this.map.on('zoom', () => { if (this.ov) this.ov.scaleBar(); });
       if (this.opts.onPick) this.map.on('click', e => this._pick(e));
       this._ro = new ResizeObserver(() => { if (this.map) { this.map.resize(); if (this.state) this._camera(this.state, true); if (this.ov) this.ov.fit(); } }).observe(this.mapEl);
@@ -120,7 +120,7 @@
       const m = this.map; if (!m || !m.getStyle()) return;
       const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
       const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
-      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-hot', 'lm-riv', 'lm-wprob', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-ring', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-hot', 'lm-riv', 'lm-wprob', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
@@ -142,10 +142,13 @@
         paint: { 'line-color': ['match', ['get', 'nhcKind'], 'forecastTrack', '#F2B53D', '#E8EDF3'], 'line-width': ['match', ['get', 'nhcKind'], 'cone', 1.4, 3], 'line-dasharray': ['match', ['get', 'nhcKind'], 'forecastTrack', ['literal', [2, 1.5]], ['literal', [1, 0]]] } });
       add({ id: 'lm-trop-pts', type: 'circle', source: 'lm-trop', filter: ['in', ['get', 'nhcKind'], ['literal', ['forecastPoint', 'pastPoint']]], layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'nhcKind'], 'forecastPoint', '#F2B53D', '#E8EDF3'], 'circle-stroke-color': '#0C1119', 'circle-stroke-width': 1.2 } });
       // Radar sites: operating stations green, NWS-reported down grey, the selected one ringed and labelled.
-      add({ id: 'lm-sites', type: 'circle', source: 'lm-sites', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['case', ['==', ['get', 'sel'], 1], 7, 4], 8, ['case', ['==', ['get', 'sel'], 1], 11, 7]],
-        'circle-color': ['case', ['==', ['get', 'down'], 1], '#6B7A90', '#FFFFFF'], 'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], '#F2453D', '#05080C'], 'circle-stroke-width': ['case', ['==', ['get', 'sel'], 1], 3, 1.5] } });
-      add({ id: 'lm-sites-lbl', type: 'symbol', source: 'lm-sites', layout: { visibility: 'none', 'text-field': ['get', 'id'], 'text-font': FONT, 'text-size': ['case', ['==', ['get', 'sel'], 1], 15, 11], 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'symbol-sort-key': ['-', 1, ['get', 'sel']] },
-        paint: { 'text-color': ['case', ['==', ['get', 'sel'], 1], '#FFFFFF', '#C8D1DC'], 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.5 } });
+      // radar coverage ring of the selected station (its product's real range), then the station pills
+      add({ id: 'lm-ring-case', type: 'line', source: 'lm-ring', layout: { visibility: 'none' }, paint: { 'line-color': 'rgba(255,255,255,0.45)', 'line-width': 3.6 } });
+      add({ id: 'lm-ring', type: 'line', source: 'lm-ring', layout: { visibility: 'none' }, paint: { 'line-color': '#05080C', 'line-width': 1.6 } });
+      add({ id: 'lm-sites', type: 'symbol', source: 'lm-sites', layout: { visibility: 'none', 'text-field': ['get', 'id'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10, 8, 13],
+          'icon-image': ['case', ['==', ['get', 'sel'], 1], 'lm-pill-sel', ['==', ['get', 'down'], 1], 'lm-pill-down', ['==', ['get', 'tdwr'], 1], 'lm-pill-tdwr', 'lm-pill-88d'],
+          'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 6, 2, 6], 'symbol-sort-key': ['-', 1, ['get', 'sel']], 'text-padding': 1, 'icon-padding': 1 },
+        paint: { 'text-color': ['case', ['all', ['==', ['get', 'tdwr'], 1], ['!=', ['get', 'sel'], 1]], '#14181F', '#FFFFFF'] } });
       add({ id: 'lm-lsr', type: 'circle', source: 'lm-lsr', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 8, 6], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.2 } });
       add({ id: 'lm-ltg', type: 'circle', source: 'lm-ltg', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 3.5], 'circle-color': ['get', 'color'], 'circle-opacity': 0.95 } });
       // Station plots: wind barb (from the direction the wind blows from), temperature (top left), dew point (bottom left).
@@ -199,19 +202,20 @@
       this._vis(['lm-counties-line'], L('counties')); if (L('counties') && F.counties.data) this._set('lm-counties', F.counties.fetchedAt, F.counties.data);
       this._vis(['lm-perim-fill', 'lm-perim-line'], L('perimeters')); if (L('perimeters') && F.perimeters.data) { this._set('lm-perim', F.perimeters.fetchedAt, F.perimeters.data); m.setPaintProperty('lm-perim-fill', 'fill-opacity', 0.45 * s.layers.perimeters.opacity); }
       this._vis(['lm-trop-fill', 'lm-trop-line', 'lm-trop-pts'], L('tropical')); if (L('tropical') && F.tropical.data) this._set('lm-trop', F.tropical.fetchedAt, F.tropical.data);
-      this._vis(['lm-sites', 'lm-sites-lbl'], L('radarSites'));
+      this._vis(['lm-sites'], L('radarSites')); this._ring();
       if (L('radarSites') && F.stations.data) { const sel = s.radar.source === 'site' ? this.siteId() : null;
         this._set('lm-sites', F.stations.fetchedAt + '|' + sel, { type: 'FeatureCollection', features: F.stations.data.map(x => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lon, x.lat] },
           properties: { id: x.id, name: x.name, type: x.type, tdwr: x.type === 'tdwr' ? 1 : 0, down: x.down ? 1 : 0, sel: x.id === sel ? 1 : 0 } })) }); }
       this._vis(['lm-lsr'], L('lsr')); if (L('lsr') && F.lsr.data) this._set('lm-lsr', F.lsr.fetchedAt, F.lsr.data);
       this._vis(['lm-obs', 'lm-obs-dew'], L('obs'));
-      this._vis(['lm-trk-case', 'lm-trk-line', 'lm-trk-past', 'lm-trk-pt'], L('stormTracks')); if (L('stormTracks')) this._tracks(); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
+      const sk = this._sigKey(), scopeChanged = sk !== this._sigScope; this._sigScope = sk;
+      this._vis(['lm-trk-case', 'lm-trk-line', 'lm-trk-past', 'lm-trk-pt'], L('stormTracks')); if (L('stormTracks')) this._tracks(scopeChanged); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
       this._vis(['lm-hot'], L('hotspots')); if (L('hotspots') && F.hotspots.data) this._set('lm-hot', F.hotspots.fetchedAt, F.hotspots.data);
       this._vis(['lm-riv'], L('rivers')); if (L('rivers') && F.rivers.data) this._set('lm-riv', F.rivers.fetchedAt, F.rivers.data);
       const wpF = L('windProb') && D().windProbFeed(s.windProb.kt); this._vis(['lm-wprob-fill'], L('windProb'));
       if (wpF && wpF.data) { this._set('lm-wprob', wpF.id + wpF.fetchedAt, wpF.data); m.setPaintProperty('lm-wprob-fill', 'fill-opacity', 0.5 * s.layers.windProb.opacity); }
       this._smoke();
-      this._vis(['lm-meso', 'lm-meso-lbl'], L('mesos')); if (L('mesos')) this._mesos();
+      this._vis(['lm-meso', 'lm-meso-lbl'], L('mesos')); if (L('mesos')) this._mesos(scopeChanged);
       const spcF = L('spc') && D().spcFeed(s.spc.day, s.spc.type); this._vis(['lm-spc-fill', 'lm-spc-line'], L('spc'));
       if (spcF && spcF.data) { this._set('lm-spc', spcF.id + spcF.fetchedAt, spcF.data); m.setPaintProperty('lm-spc-fill', 'fill-opacity', 0.55 * s.layers.spc.opacity); }
       this._vis(['lm-md-line', 'lm-md-lbl'], L('spcMd')); if (L('spcMd') && F.spcMd.data) this._set('lm-md', F.spcMd.fetchedAt, F.spcMd.data);
@@ -317,6 +321,18 @@
       return { kind: 'site', feed: f, site, station: f.data.site, frames: f.data.scans.map(x => ({ id: x.key, time: x.time })), stale: Date.now() - f.data.scans[f.data.scans.length - 1].time > (s.radar.product === 'rain3h' ? 90 : 20) * 60000 };
     }
     _tick() { if (this.state && this.state.layers.radar.on) this._radar(false); if (this.ov && Date.now() - (this._ovT || 0) > 1000) { this._ovT = Date.now(); this.ov.clock(); } }
+    /* Coverage ring around the selected single-site radar: radius = the decoded product's last gate (230 km until a scan is in). */
+    _ring() {
+      const m = this.map, s = this.state; if (!m || !m.getSource('lm-ring')) return;
+      const on = s.layers.radarSites.on && s.layers.radar.on && s.radar.source === 'site', st = on && D().feeds.stations.data, site = st && st.find(x => x.id === this.siteId());
+      this._vis(['lm-ring-case', 'lm-ring'], !!site);
+      if (!site) return;
+      const sw = this.scanMeta && this.scanMeta.sweep, km = sw ? (sw.firstGate + sw.gates) * sw.gateKm : 230, key = site.id + '|' + Math.round(km);
+      if (this._dataKeys['lm-ring'] === key) return;
+      const k = Math.cos(site.lat * Math.PI / 180), ring = [];
+      for (let a = 0; a <= 360; a += 3) { const r = a * Math.PI / 180; ring.push([site.lon + km * Math.sin(r) / (111.32 * k), site.lat + km * Math.cos(r) / 111.32]); }
+      this._set('lm-ring', key, { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: { id: site.id, km } }] });
+    }
     /* Reflectivity gate filter on a sweep layer: dBZ products only (other products always unfiltered). */
     _gate(l, img) {
       const g = this.state.radar.gate, dbz = img && [153, 180, 94, 19].includes(img.productCode);
@@ -356,7 +372,7 @@
         if (this._slotKey[0] === key && !force) { const l = this._slot(0); l.setOpacity(op); this._gate(l, this.scanMeta); return; }
         this._slotKey[0] = key;
         D().scanImage(key).then(img => { if (this._slotKey[0] !== key || this.destroyed) return; const l = this._slot(0); l.setOpacity(this.state.layers.radar.opacity); this._gate(l, img); l.setSweep(img.sweep || null);
-          this.frameShown = want; this.scanMeta = img; this.radarError = null; if (this.ov) this.ov.radar(); },
+          this.frameShown = want; this.scanMeta = img; this.radarError = null; this._ring(); if (this._sigKey() !== this._sigScope) this._applyData(); if (this.ov) this.ov.radar(); },
           e => { if (this._slotKey[0] === key) { this.radarError = e.message; this._slotKey[0] = null; } });
         return;
       }
@@ -400,18 +416,25 @@
       if (!force && Date.now() - (this._trkAt || 0) < 120000) return;
       this._trkBusy = true; this._trkAt = Date.now();
       const b = this.map.getBounds(), c = this.map.getCenter();
-      NS.StormTracks.fetch({ bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], center: [c.lng, c.lat] })
+      NS.StormTracks.fetch(this._sigView())
         .then(fc => { if (this.destroyed) return; this.tracksAt = Date.now(); this.tracksError = null; this._set('lm-trk', 'trk' + this.tracksAt, fc); },
           e => { this.tracksError = e.message; })
         .finally(() => { this._trkBusy = false; if (this._trkAgain && !this.destroyed) { this._trkAgain = false; this._tracks(true); } });
     }
+    /* Storm tracks / mesocyclones scope: a selected single-site radar shows only its own detections, inside its ring. */
+    _sigView() {
+      const b = this.map.getBounds(), c = this.map.getCenter(), s = this.state, v = { bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], center: [c.lng, c.lat] };
+      if (s.layers.radar.on && s.radar.source === 'site' && this.siteId()) { const sw = this.scanMeta && this.scanMeta.sweep; v.site = this.siteId(); v.rangeKm = sw ? (sw.firstGate + sw.gates) * sw.gateKm : 230; }
+      return v;
+    }
+    _sigKey() { const v = this._sigView(); return v.site ? v.site + '|' + Math.round(v.rangeKm) : 'all'; }
     /* Mesocyclones near the view (NEXRAD MDA, Level 3 NMD from AWS): every 2 minutes and when the view moves. */
     _mesos(force) {
       if (this._mesoBusy) { if (force) this._mesoAgain = true; return; }
       if (!force && Date.now() - (this._mesoAt || 0) < 120000) return;
       this._mesoBusy = true; this._mesoAt = Date.now();
       const b = this.map.getBounds(), c = this.map.getCenter();
-      NS.StormTracks.fetchMesos({ bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], center: [c.lng, c.lat] })
+      NS.StormTracks.fetchMesos(this._sigView())
         .then(fc => { if (this.destroyed) return; this.mesosAt = Date.now(); this.mesosError = null; this._set('lm-meso', 'meso' + this.mesosAt, fc); }, e => { this.mesosError = e.message; })
         .finally(() => { this._mesoBusy = false; if (this._mesoAgain && !this.destroyed) { this._mesoAgain = false; this._mesos(true); } });
     }
@@ -560,6 +583,15 @@
   }
   /* Wind barbs (station model, Northern Hemisphere): staff up = toward where the wind comes from; short line 5 kt, long 10 kt,
      pennant 50 kt. Drawn on demand for 'lm-barb-<kt>' (and '-vrb' for variable direction). Same geometry as Sentinel's. */
+  /* Radar station pill (WeatherWise-style): a stretchable rounded rectangle, the station ID fitted inside (icon-text-fit). */
+  const PILLS = { 'lm-pill-88d': ['#0E1F45', '#E8EDF3'], 'lm-pill-tdwr': ['#F2A52B', '#3A2A08'], 'lm-pill-sel': ['#1E9E4A', '#FFFFFF'], 'lm-pill-down': ['#4A5566', '#9AA7B8'] };
+  function pillImage(map, id) {
+    const c = PILLS[id]; if (!c || map.hasImage(id)) return;
+    const W = 48, H = 32, R = 12, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+    const rr = (o, col) => { x.beginPath(); x.moveTo(R + o, o); x.lineTo(W - R - o, o); x.arcTo(W - o, o, W - o, R + o, R - o); x.lineTo(W - o, H - R - o); x.arcTo(W - o, H - o, W - R - o, H - o, R - o); x.lineTo(R + o, H - o); x.arcTo(o, H - o, o, H - R - o, R - o); x.lineTo(o, R + o); x.arcTo(o, o, R + o, o, R - o); x.closePath(); x.fillStyle = col; x.fill(); };
+    rr(1, c[1]); rr(3.5, c[0]);
+    map.addImage(id, x.getImageData(0, 0, W, H), { pixelRatio: 2, stretchX: [[R, W - R]], stretchY: [[R, H - R]], content: [R - 4, 6, W - R + 4, H - 6] });
+  }
   function barbImage(map, id) {
     const m = /^lm-barb-(\d+)(-vrb)?$/.exec(id); if (!m || map.hasImage(id)) return;
     const kt = +m[1], R = 2, HALF = 32, c = document.createElement('canvas'); c.width = c.height = HALF * 2 * R; const x = c.getContext('2d'); x.scale(R, R);
