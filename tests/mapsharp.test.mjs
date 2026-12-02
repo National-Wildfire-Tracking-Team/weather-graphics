@@ -1,0 +1,22 @@
+// Editor map preview sharpness: the cached map bitmap follows screen DPR × editor zoom (capped at 2×), so it isn't stretched.
+import { launch, check, summary } from './lib.mjs';
+const { b, page, errs } = await launch({ dpr: 2 });
+const ev = (fn, arg) => page.evaluate(fn, arg);
+console.log('Editor map preview sharpness (2× screen)');
+await page.click('#nav a[data-r=new]'); await page.click('.subtabs a[data-sub=map]'); await page.waitForSelector('#createMap');
+await page.selectOption('#mapRegion', 'Southeast'); await page.click('#createMap');
+await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(3000);
+await page.click('#msApply');
+const ok = () => page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = m && NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 120000 });
+await ok();
+const info = () => ev(() => { const ed = NS.App.editor.ed, m = ed.canvas.getObjects().find(o => o.type === 'MapFrame'), e = NS.mapImages.get(m.id); return { zoom: ed.zoom, w: Math.round(m.width), cw: e.canvas.width, ratio: e.ratio, dpr: window.devicePixelRatio }; });
+const a = await info(); console.log('  ', JSON.stringify(a));
+check('window DPR restored after render', a.dpr === 2);
+check('preview bitmap = frame × ceil(2 × zoom), not 1×', a.ratio === Math.max(0.5, Math.min(2, Math.ceil(2 * a.zoom * 2) / 2)) && a.cw === Math.round(a.w * a.ratio), a);
+await ev(() => NS.App.editor.ed.actual()); await page.waitForTimeout(600); await ok();
+const c = await info(); console.log('  ', JSON.stringify(c));
+check('zooming to 100% re-renders at 2×', c.ratio === 2 && c.cw === c.w * 2, c);
+await ev(() => NS.App.editor.ed.fit()); await page.waitForTimeout(600);
+const d = await info(); check('zooming back out keeps the sharper bitmap (no re-render)', d.ratio === 2 && d.cw === c.cw, d);
+check('no page errors', !errs.some(e => /PAGEERR/.test(e)), errs);
+await b.close(); process.exit(summary() ? 1 : 0);
