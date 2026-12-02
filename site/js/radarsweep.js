@@ -229,6 +229,9 @@ function createRadarSweepLayer(id) {
       return r;
     },
 
+    /** The values currently shown: [low, high] (±1e9 = no limit). */
+    valueRange() { return range.slice(); },
+
     /** True while a sweep is set. */
     hasSweep() { return !!sweep; },
 

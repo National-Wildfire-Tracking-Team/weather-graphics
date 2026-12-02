@@ -310,13 +310,18 @@
         // From the hour before now, as many forecast hours as the loop length (frames on the hour, model valid times).
         const now = this.now(), all = f.data.frames.filter(x => x.time >= now - 3600000), frames = all.slice(0, Math.max(2, s.radar.frames));
         if (!frames.length) return { error: 'The newest HRRR run on AWS has no forecast hours left', feed: f };
-        return { kind: 'future', feed: f, frames, run: f.data.run, coords: f.data.coordinates, raster: D().hrrrRasterColor(f.data.encoding), stale: now - f.data.run > 4 * 3600000 };
+        return { kind: 'future', feed: f, frames, run: f.data.run, coords: f.data.coordinates, encoding: f.data.encoding, stale: now - f.data.run > 4 * 3600000 };
       }
       const site = this.siteId(); if (!site) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No radar station selected' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
       const f = D().siteFeed(site, s.radar.product, s.radar.tilt); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
       return { kind: 'site', feed: f, site, station: f.data.site, frames: f.data.scans.map(x => ({ id: x.key, time: x.time })), stale: Date.now() - f.data.scans[f.data.scans.length - 1].time > (s.radar.product === 'rain3h' ? 90 : 20) * 60000 };
     }
     _tick() { if (this.state && this.state.layers.radar.on) this._radar(false); if (this.ov && Date.now() - (this._ovT || 0) > 1000) { this._ovT = Date.now(); this.ov.clock(); } }
+    /* Reflectivity gate filter on a sweep layer: dBZ products only (other products always unfiltered). */
+    _gate(l, img) {
+      const g = this.state.radar.gate, dbz = img && [153, 180, 94, 19].includes(img.productCode);
+      if (dbz && S().gateActive(this.state.radar)) l.setValueRange(g.min > -30 ? g.min : null, g.max < 90 ? g.max : null); else l.setValueRange(null, null);
+    }
     /* A pool of GPU sweep layers ('lm-sweep-<i>'), just above the radar image and under every data layer; slot i + 1 draws over slot i. */
     _slot(i) {
       const m = this.map; this._sweeps = this._sweeps || [];
@@ -336,9 +341,10 @@
       if (s.radar.playing) this._prefetch(R);
       if (R.kind === 'future') {
         this._clearSlots(0);
-        if (this._radarKey === want.url && !force) { this.map.setPaintProperty('lm-radar', 'raster-opacity', op); return; }
-        this._radarKey = want.url; const rc = JSON.stringify(R.raster);
-        if (this._rcKey !== rc) { this.map.setPaintProperty('lm-radar', 'raster-color', R.raster); this._rcKey = rc; }
+        if (this._radarKey === want.url && !force && this._gateKey === JSON.stringify(s.radar.gate)) { this.map.setPaintProperty('lm-radar', 'raster-opacity', op); return; }
+        this._gateKey = JSON.stringify(s.radar.gate);
+        this._radarKey = want.url; const rcx = D().hrrrRasterColor(R.encoding, this.state.radar.gate), rc = JSON.stringify(rcx);
+        if (this._rcKey !== rc) { this.map.setPaintProperty('lm-radar', 'raster-color', rcx); this._rcKey = rc; }
         const src = this.map.getSource('lm-radar'); try { src.updateImage({ url: want.url, coordinates: R.coords }); } catch (e) { this.radarError = e.message; return; }
         this.map.setPaintProperty('lm-radar', 'raster-resampling', 'linear'); this.map.setPaintProperty('lm-radar', 'raster-opacity', op);
         this._vis(['lm-radar'], true); this.frameShown = want; this.scanMeta = null; this.radarError = null; if (this.ov) this.ov.radar();
@@ -347,9 +353,9 @@
       this._radarKey = null;
       if (R.kind === 'site') {
         const key = want.id; this._clearSlots(1);
-        if (this._slotKey[0] === key && !force) { this._slot(0).setOpacity(op); return; }
+        if (this._slotKey[0] === key && !force) { const l = this._slot(0); l.setOpacity(op); this._gate(l, this.scanMeta); return; }
         this._slotKey[0] = key;
-        D().scanImage(key).then(img => { if (this._slotKey[0] !== key || this.destroyed) return; const l = this._slot(0); l.setOpacity(this.state.layers.radar.opacity); l.setSweep(img.sweep || null);
+        D().scanImage(key).then(img => { if (this._slotKey[0] !== key || this.destroyed) return; const l = this._slot(0); l.setOpacity(this.state.layers.radar.opacity); this._gate(l, img); l.setSweep(img.sweep || null);
           this.frameShown = want; this.scanMeta = img; this.radarError = null; if (this.ov) this.ov.radar(); },
           e => { if (this._slotKey[0] === key) { this.radarError = e.message; this._slotKey[0] = null; } });
         return;
@@ -358,9 +364,9 @@
       const order = R.sites.slice().reverse(); this._clearSlots(order.length); let shown = 0;
       order.forEach((x, k) => {
         const sc = R.pick(x, want.time), key = sc ? sc.key : null;
-        if (this._slotKey[k] === key && !force) { if (key) { this._slot(k).setOpacity(op); shown++; } return; }
+        if (this._slotKey[k] === key && !force) { if (key) { const l = this._slot(k); l.setOpacity(op); this._gate(l, this._slotImg && this._slotImg[k]); shown++; } return; }
         this._slotKey[k] = key; if (!key) { if (this._sweeps && this._sweeps[k]) this._sweeps[k].setSweep(null); return; }
-        D().scanImage(key).then(img => { if (this._slotKey[k] !== key || this.destroyed) return; const l = this._slot(k); l.setOpacity(this.state.layers.radar.opacity); l.setSweep(img.sweep || null); if (this.ov) this.ov.radar(); }, () => {});
+        D().scanImage(key).then(img => { if (this._slotKey[k] !== key || this.destroyed) return; const l = this._slot(k); (this._slotImg = this._slotImg || [])[k] = img; l.setOpacity(this.state.layers.radar.opacity); this._gate(l, img); l.setSweep(img.sweep || null); if (this.ov) this.ov.radar(); }, () => {});
       });
       this.frameShown = want; this.scanMeta = null; this.radarError = null;
     }
@@ -495,7 +501,8 @@
         else if (stops && stops.length > 1) {
           const n = stops.length, grad = stops.map((x, i) => x[1] + ' ' + (i / (n - 1) * 100).toFixed(1) + '%').join(',');
           const ticks = stops.filter((x, i) => i % Math.ceil(n / 7) === 0 || i === n - 1).map(x => '<span style="left:' + (stops.indexOf(x) / (n - 1) * 100).toFixed(1) + '%">' + esc(String(Math.round(x[0] * 100) / 100)) + '</span>').join('');
-          html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + ' <small>' + esc(unit || '') + '</small></div><div class="lm-lg-bar" style="background:linear-gradient(90deg,' + grad + ')"></div><div class="lm-lg-t">' + ticks + '</div>';
+          const gr = s.radar.gate, gated = unit === 'dBZ' && S().gateActive(s.radar) ? ' <small>· FILTERED ' + (gr.min > -30 && gr.max < 90 ? gr.min + '–' + gr.max : gr.min > -30 ? '≥ ' + gr.min : '≤ ' + gr.max) + ' dBZ</small>' : '';
+          html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + ' <small>' + esc(unit || '') + '</small>' + gated + '</div><div class="lm-lg-bar" style="background:linear-gradient(90deg,' + grad + ')"></div><div class="lm-lg-t">' + ticks + '</div>';
         }
       }
       // SPC outlook key: the categories / probabilities on the map, in SPC's colours, with the outlook day

@@ -29,6 +29,12 @@ check('hydrometeor classification legend lists the classes', await until(() => /
 await p.selectOption('#lmsProduct', 'reflectivity'); await p.selectOption('#lmsTilt', '1');
 check('2nd tilt: N1B (product 153 above 0.5°), title says TILT 2', await until(() => { const r = NS.LiveMap.debug.pv; const el = document.querySelector('#lmsPreview [data-ov="title"]'); return r.scanMeta && r.scanMeta.productCode === 153 && r.scanMeta.elevation > 0.6 && el && /TILT 2/.test(el.textContent); }, null, 60000));
 console.log('    tilt 2 elevation:', await p.evaluate(() => NS.LiveMap.debug.pv.scanMeta.elevation));
+// ---- reflectivity gate filter
+await p.fill('#lmsGateMin', '20'); await p.press('#lmsGateMin', 'Enter'); await p.locator('#lmsGateMin').blur();
+check('gate filter ≥ 20 dBZ: shared state, applied on the GPU sweep, noted in the on-air legend', await until(() => { const s = NS.LiveMap.debug.sync.preview.radar, l = NS.LiveMap.debug.pv._sweeps[0]; return s.gate.min === 20 && s.gate.max === 90 && l.valueRange()[0] === 20 && l.valueRange()[1] > 1e8 && /FILTERED ≥ 20 dBZ/.test((document.querySelector('#lmsPreview [data-ov="legend"]') || {}).textContent || ''); }, null, 30000));
+await p.selectOption('#lmsProduct', 'velocity');
+check('… not applied to velocity (only dBZ products)', await until(() => { const r = NS.LiveMap.debug.pv; return r.scanMeta && r.scanMeta.productCode === 154 && r._sweeps[0].valueRange()[0] < -1e8; }, null, 60000));
+await p.selectOption('#lmsProduct', 'reflectivity');
 
 // ---- mosaic echo tops
 await p.click('#lmsSrcMosaic'); await p.selectOption('#lmsProduct', 'echoTops');
@@ -36,6 +42,8 @@ check('Level 3 mosaic echo tops (EET from every radar in view)', await until(() 
 
 // ---- future radar (HRRR)
 await p.click('#lmsSrcFuture');
+check('future radar honours the gate filter (no colour below 20 dBZ)', await until(() => { const r = NS.LiveMap.debug.pv; if (!r.rf || r.rf.kind !== 'future') return false; const rc = r.map.getPaintProperty('lm-radar', 'raster-color'); if (!rc) return false;
+  const enc = r.rf.encoding; for (let i = 5; i + 1 < rc.length; i += 2) { const b = rc[i], dbz = enc.lo + (b - 1) / 254 * (enc.hi - enc.lo); if (dbz < 19.5 && dbz > 5 && !/,0\)$/.test(rc[i + 1])) return false; } return true; }, null, 60000));
 check('future radar: HRRR frames from AWS drawn on the preview', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'future' && r.frameShown && r.map.getLayoutProperty('lm-radar', 'visibility') === 'visible'; }, null, 60000));
 check('… labelled as a model forecast, not observed radar, with valid time and run', await until(() => /MODEL FORECAST · NOT OBSERVED RADAR/.test(document.querySelector('#lmsPreview [data-ov="title"]').textContent) && /FORECAST VALID .* HRRR \d\dZ RUN \+\d+ H/.test((document.querySelector('#lmsPreview [data-ov="frameTime"]') || {}).textContent || '')));
 check('… attribution names the HRRR model', await until(() => /HRRR/.test(document.querySelector('#lmsPreview [data-ov="attribution"]').textContent)));
