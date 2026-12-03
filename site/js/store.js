@@ -68,5 +68,15 @@
     objects: [], fields: {}, settings: { tempUnit: 'F', windUnit: 'mph' }, versions: [], favorite: false, templateId: null
   });
 
-  g.NS = { Store, uid, PRESETS, DEFAULT_BRAND, brandColor, getBrand, blankProject };
+  // OBS outputs report "<status> @<w>x<h>[ sw]" (Browser Source size; sw = software WebGL, i.e. OBS's
+  // "Browser Source Hardware Acceleration" is off). Returns the bare status plus a setup problem to show, if any.
+  function obsSource(raw) {
+    const m = /^(.*?) @(\d+)x(\d+)( sw)?$/.exec(raw || ''); if (!m) return { status: raw || '', issue: null };
+    const w = +m[2], h = +m[3], sw = !!m[4], wrongAspect = Math.abs(w / h - 16 / 9) > 0.02;
+    const issue = w < 1920 || wrongAspect ? 'OBS source is ' + w + '×' + h + ': set Width 1920, Height 1080 in its properties'
+      : sw ? 'OBS hardware acceleration is off (Settings → Advanced → Browser Source Hardware Acceleration)' : null;
+    return { status: m[1], w, h, sw, issue };
+  }
+
+  g.NS = { Store, uid, PRESETS, DEFAULT_BRAND, brandColor, getBrand, blankProject, obsSource };
 })(window);

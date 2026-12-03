@@ -17,6 +17,11 @@
   const baseDpr = window.devicePixelRatio || 1; let k = 1;
   try { Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => baseDpr * k }); } catch (e) {}
   function fit() { k = (innerWidth || 1920) / 1920; stage.style.height = Math.round(1920 * (innerHeight || 1080) / (innerWidth || 1920)) + 'px'; stage.style.transform = 'scale(' + k + ')'; if (R && R.map) R.map.resize(); }
+  // Reported with every heartbeat so the Studio can flag a wrong OBS source size (OBS defaults to 800×600, which
+  // renders the map at 800 px and then stretches it) or software WebGL (hardware acceleration off).
+  const softGL = (() => { try { const g = document.createElement('canvas').getContext('webgl'), d = g && g.getExtension('WEBGL_debug_renderer_info');
+    return !g || /swiftshader|llvmpipe|software|basic render/i.test(d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''); } catch (e) { return false; } })();
+  const report = st => (st.slice(0, 60) + ' @' + innerWidth + 'x' + innerHeight + (softGL ? ' sw' : ''));
   let R = null, client = null, channel = null, inflight = false, again = false, timer = null, stopped = false;
   addEventListener('resize', fit); fit();
 
@@ -34,7 +39,7 @@
   async function tick() {
     if (stopped) return; if (inflight) { again = true; return; } inflight = true; clearTimeout(timer);
     try {
-      const r = await client.rpc('bc_map_output_state', { p_token: token, p_have_version: O.version, p_status: O.status.slice(0, 80), p_user_agent: navigator.userAgent.slice(0, 300) });
+      const r = await client.rpc('bc_map_output_state', { p_token: token, p_have_version: O.version, p_status: report(O.status), p_user_agent: navigator.userAgent.slice(0, 300) });
       if (r.error) throw r.error;
       const d = r.data; O.lastContact = Date.now(); O.errors = 0;
       if (!d.ok) { log('refused ' + d.reason); O.status = d.reason;

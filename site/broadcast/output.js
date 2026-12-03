@@ -16,6 +16,7 @@
   const S = window.__nwttOutput = { status: 'starting', seq: -1, shownRevision: null, renderedSeq: null, live: null, lastContact: 0, offset: 0, hiddenReason: null, errors: 0, events: [] };
   let client = null, channel = null, inflight = false, again = false, timer = null, stopped = false, current = null;
 
+  const report = st => st.slice(0, 60) + ' @' + innerWidth + 'x' + innerHeight;   // Browser Source size, flagged in the console
   function fit() { const k = Math.min(innerWidth / 1920, innerHeight / 1080) || 1; stage.style.transform = 'scale(' + k + ')'; }
   addEventListener('resize', fit); fit();
   const log = e => { S.events.push([Date.now(), e]); if (S.events.length > 50) S.events.shift(); };
@@ -46,7 +47,7 @@
   async function tick() {
     if (stopped) return; if (inflight) { again = true; return; } inflight = true; clearTimeout(timer);
     try {
-      const r = await client.rpc('bc_output_state', { p_token: token, p_rendered_seq: S.renderedSeq, p_status: S.status.slice(0, 80), p_user_agent: navigator.userAgent.slice(0, 300) });
+      const r = await client.rpc('bc_output_state', { p_token: token, p_rendered_seq: S.renderedSeq, p_status: report(S.status), p_user_agent: navigator.userAgent.slice(0, 300) });
       if (r.error) throw r.error;
       const d = r.data; S.lastContact = Date.now(); S.errors = 0;
       if (!d.ok) { log('refused:' + d.reason); hide(d.reason, 'cut'); S.status = d.reason; S.live = null; if (['revoked', 'ended', 'invalid'].includes(d.reason)) stop(); else schedule(30000); return; }

@@ -114,6 +114,8 @@ Watch the **OBS map outputs** health line. If OBS loses its network it keeps sho
 
 | Symptom | Fix |
 |---|---|
+| Map looks blurry, small text unreadable, or squashed | The Browser Source is the wrong size. OBS creates them at **800 × 600**, so the map is drawn with 800 pixels and stretched to fill the screen. Open the source's properties → **Width 1920**, **Height 1080** (4K canvas: 3840 × 2160). Then right-click the source → **Transform → Fit to screen** (or **Reset Transform**) so it isn't stretched. The Studio's **OBS map outputs** list shows a warning with the size OBS reported until this is fixed. |
+| Studio says **hardware acceleration is off** / choppy or slow map | OBS → Settings → Advanced → **Browser Source Hardware Acceleration** on, then restart OBS. Without it the map is drawn on the CPU. |
 | OBS source is blank / black | Check **Browser Source Hardware Acceleration** is on and OBS was restarted. Check the URL was pasted completely, including everything after `#t=`. The URL may have been revoked, regenerated or expired: create a new one. |
 | Shows **STANDING BY** | Nothing has been taken live yet in this session. **Take Live** in the Studio. |
 | Studio says **not connected** | OBS hasn't loaded this URL. Re-paste it, make sure the source is in a scene, then open the source's properties and click **Refresh cache of current page**. |
