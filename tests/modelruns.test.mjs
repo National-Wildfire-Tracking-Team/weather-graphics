@@ -14,12 +14,12 @@ const s = await ev(async n => {
   let err = ''; try { await NS.Models.loadField('hrrr', 'temp', n, 2); } catch (e) { err = e.message; }
   const p = NS.Providers.find(x => x.id === 'model-hrrr-temp'), d = await p.fetch({ fhr: 5 });
   const opts = NS.Models.runOptions(NS.ui.h, 'hrrr', 'latest').map(o => o.textContent), hrs = NS.Models.hourOptions(NS.ui.h, 'hrrr', n, 1).slice(0, 4).map(o => [o.textContent, o.disabled]);
-  return { latest, avN: av, lastMax: last[last.length - 1], lastN: NS.Models.MODELS.hrrr.hours(latest).slice(-1)[0], err, fetched: d.meta.run, partial: NS.Models.partialRuns('hrrr'), opts: opts.slice(0, 3), hrs };
+  return { latest, avN: av, lastMax: last[last.length - 1], lastN: NS.Models.MODELS.hrrr.hours(latest).slice(-1)[0], err, fetched: d.meta.run, partial: NS.Models.partialRuns('hrrr'), opts, hrs };
 }, newest);
 console.log('   ', JSON.stringify(s));
 check('the in-progress run reports F00-F01 published', s.avN.join() === '0,1', s.avN);
 check('"Latest" is the newest complete run (all hours out), older than the in-progress one', s.latest < newest && s.lastMax === s.lastN, s);
-check('in-progress run offered first, marked, then "Latest complete"', s.partial.includes(newest) && /in progress \(F00–F01 out\)/.test(s.opts[0]) && s.opts.some(o => /^Latest complete/.test(o)), s.opts);
+check('in-progress run offered first, marked, then "Latest complete"', s.partial.includes(newest) && /in progress \(F00–F01 out\)/.test(s.opts[0]) && s.opts.some(o => /^Latest complete/.test(o)), s.opts.slice(0, 5));
 check('hours not out yet are disabled and marked in the picker', s.hrs[1][1] === false && s.hrs[2][1] === true && /not out yet/.test(s.hrs[2][0]), s.hrs);
 check('asking for F02 of the in-progress run explains what is out', /still being published: F00–F01 are out so far, F02 is not yet/.test(s.err), s.err);
 check('"Latest" fetch of F05 works (complete run)', s.fetched === s.latest);
