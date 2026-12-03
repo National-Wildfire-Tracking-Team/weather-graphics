@@ -273,7 +273,8 @@
         h('div', { class: 'lms-row' }, h('button', { class: 'btn sm primary', onclick: () => window.open(LM().deckUrl(id), 'nwtt-deck-' + id, 'width=1280,height=860') }, 'Open Producer Deck'), h('button', { class: 'btn sm', onclick: () => copy(LM().deckUrl(id), 'Producer Deck URL') }, 'Copy Deck URL')),
         h('input', { type: 'text', readonly: true, value: LM().deckUrl(id), class: 'lms-url', onfocus: e => e.target.select() }),
         h('p', { class: 'hint' }, 'OBS remote control: producers switch OBS scenes and show / hide cameras and sources from the Deck, from anywhere. The broadcaster opens a bridge link once on the OBS computer.'),
-        h('button', { class: 'btn sm', id: 'lmsObsRemote', onclick: async () => { try { if (!obsR) { obsR = new NS.ObsRemote.ObsRemote(sync); await obsR.start(); } await NS.ObsRemote.manageDialog(obsR); } catch (e) { toast(C.msg(e), 'err'); } } }, 'OBS remote control…'));
+        h('button', { class: 'btn sm', id: 'lmsObsRemote', onclick: async () => { try { if (!obsR) { obsR = new NS.ObsRemote.ObsRemote(sync); await obsR.start(); } await NS.ObsRemote.manageDialog(obsR); } catch (e) { toast(C.msg(e), 'err'); } } }, 'OBS remote control…'),
+        h('a', { class: 'btn sm', id: 'lmsObsScenes', href: '#/live/' + id + '/scenes' }, 'OBS scenes…'));
     }
     let obsR = null;
     let audit = [];

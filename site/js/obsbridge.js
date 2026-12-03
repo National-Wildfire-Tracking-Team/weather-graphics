@@ -6,13 +6,20 @@
      Commands arrive via a Realtime nudge (command id only) or the 2 s poll; each is handed out by the server once.
    - Allowlist (enforced HERE as well as on the server): switch program scene, set preview scene, Studio Mode
      transition, show / hide a source in a scene. Nothing else: no streaming / recording control, no settings,
-     no stream key, no filters, no inputs. A local "Remote control" switch pauses all remote commands at once. */
+     no stream key, no filters. A local "Remote control" switch pauses all remote commands at once.
+   - Scene builds (OBS scene designer in Graphics Studio): never run on arrival. The broadcaster sees the scenes here,
+     picks the real camera for each camera slot and confirms (or declines). A confirmed build only ADDS: new scenes
+     (an existing name gets " (2)"), new inputs, scene items and their position. It never deletes or renames anything,
+     and only changes settings of inputs this bridge created itself (OWNED, kept in this browser). */
 (function () {
   const app = document.getElementById('app');
   const token = new URLSearchParams(location.hash.slice(1)).get('t') || '';
   const STORE = 'nwtt.obsbridge.v1';
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } };
   const save = o => { try { localStorage.setItem(STORE, JSON.stringify(o)); } catch (e) {} };
+  const OWNED_KEY = 'nwtt.obsbridge.owned.v1';
+  const owned = new Set((() => { try { return JSON.parse(localStorage.getItem(OWNED_KEY)) || []; } catch (e) { return []; } })());
+  const own = n => { owned.add(n); try { localStorage.setItem(OWNED_KEY, JSON.stringify([...owned].slice(-200))); } catch (e) {} };
   const cfg = Object.assign({ host: '127.0.0.1', port: 4455, password: '', remember: true, paused: false }, load());
   const B = window.__nwttObsBridge = { status: 'starting', server: 'connecting', obs: 'disconnected', state: null, log: [], label: '', session: '', errors: 0, realtime: 'off' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,7 +112,8 @@
     scene: a => 'Program scene → ' + a.scene,
     preview: a => 'Preview scene → ' + a.scene,
     transition: () => 'Transition (preview → program)',
-    source: a => (a.on ? 'Show ' : 'Hide ') + sourceName(a.scene, a.item) + ' in ' + a.scene
+    source: a => (a.on ? 'Show ' : 'Hide ') + sourceName(a.scene, a.item) + ' in ' + a.scene,
+    build: a => 'Add scenes: ' + ((a.layout && a.layout.scenes) || []).map(x => x.name).join(', ')
   };
   const sourceName = (scene, id) => { const sc = B.state && B.state.scenes.find(s => s.name === scene), it = sc && sc.items.find(i => i.id === id); return it ? it.name : 'source #' + id; };
   async function execute(c) {
@@ -116,6 +124,124 @@
     if (c.action === 'transition') return req('TriggerStudioModeTransition');
     if (c.action === 'source') return req('SetSceneItemEnabled', { sceneName: String(a.scene), sceneItemId: Math.floor(+a.item), sceneItemEnabled: !!a.on });
     throw new Error('Not allowed from remote control.');
+  }
+
+  /* ---------------- scene builds (confirmed here) ---------------- */
+  const CAM_KINDS = [['dshow_input', 'video_device_id'], ['av_capture_input_v2', 'device'], ['av_capture_input', 'device'], ['macos-avcapture', 'device'], ['v4l2_input', 'device_id']];
+  B.build = null; B.newCams = [];
+  async function queueBuild(c, entry) {
+    entry.ok = null; entry.what += ' — waiting for you';
+    const L = c.args && c.args.layout;
+    if (cfg.paused || B.build || !L || !Array.isArray(L.scenes)) {
+      entry.ok = false; entry.error = cfg.paused ? 'remote control is off' : B.build ? 'another scene build is waiting' : 'invalid layout';
+      results.push({ id: c.id, ok: false, error: 'Not added: ' + entry.error + ' on the OBS computer.' }); return;
+    }
+    const cams = [...new Set(L.scenes.flatMap(sc => sc.sources.filter(x => x.kind === 'camera').map(x => x.cam)))].sort();
+    let inputs = [];
+    try { inputs = ((await req('GetInputList')).inputs || []).map(i => ({ name: i.inputName, kind: i.inputKind || i.unversionedInputKind || '' })); } catch (e) {}
+    const isCam = i => CAM_KINDS.some(([k]) => i.kind.startsWith(k.replace(/_v2$/, ''))) || /camera|cam\b|webcam|capture|ndi|elgato|decklink/i.test(i.name + ' ' + i.kind);
+    const choice = {};
+    cams.forEach(n => { const named = inputs.find(i => i.name === 'NWTT Camera ' + n); const guess = named || inputs.filter(isCam)[n - 1]; choice[n] = guess ? 'in:' + guess.name : 'new'; });
+    B.build = { c, entry, layout: L, cams, inputs, choice, busy: false };
+    draw();
+  }
+  function declineBuild() {
+    const b = B.build; if (!b) return; B.build = null;
+    b.entry.ok = false; b.entry.error = 'declined here'; results.push({ id: b.c.id, ok: false, error: 'Declined on the OBS computer.' }); pushSoon(); draw();
+  }
+  const uniq = (name, taken) => { if (!taken.has(name)) return name; for (let i = 2; ; i++) { const n = name + ' (' + i + ')'; if (!taken.has(n)) return n; } };
+  const abgr = hex => { const v = parseInt(hex.slice(1), 16); return (0xFF000000 + ((v & 0xFF) << 16) + (v & 0xFF00) + ((v >> 16) & 0xFF)) >>> 0; };
+  function outUrl(kind, sec) {
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), sid = sec.session;
+    if (kind === 'map') return location.origin + (local ? '/broadcast/live-map.html?session=' + sid : '/broadcast/live-map/' + sid) + '#t=' + sec.map;
+    return location.origin + (local ? '/broadcast/output.html?session=' + sid : '/broadcast/output/' + sid) + '#t=' + sec.graphics;
+  }
+  async function runBuild() {
+    const b = B.build; if (!b || b.busy) return;
+    if (cfg.paused) { declineBuild(); return; }
+    b.busy = true; draw();
+    const L = b.layout, sec = b.c.secret || {}, made = [];
+    let scenesDone = 0, items = 0;
+    try {
+      const vs = await req('GetVideoSettings'), sx = (vs.baseWidth || 1920) / 1920, sy = (vs.baseHeight || 1080) / 1080;
+      const sceneNames = new Set(((await req('GetSceneList')).scenes || []).map(x => x.sceneName));
+      const inputNames = new Set(((await req('GetInputList')).inputs || []).map(i => i.inputName));
+      const kinds = (await req('GetInputKindList', { unversioned: false })).inputKinds || [];
+      const camKind = CAM_KINDS.find(([k]) => kinds.includes(k));
+      const shared = new Map();   // key -> input name already in OBS for this build
+      // Inputs reused across scenes: the live map / live graphics Browser Sources and each camera slot.
+      async function source(sceneName, so) {
+        const W = Math.round(so.w * sx), H = Math.round(so.h * sy);
+        let key = null, name = null, kind = null, settings = null;
+        if (so.kind === 'map' || so.kind === 'graphics') {
+          if (!sec[so.kind]) throw new Error('no ' + so.kind + ' output link was issued for this build');
+          key = so.kind; name = so.kind === 'map' ? 'NWTT Live Map' : 'NWTT Live Graphics'; kind = 'browser_source';
+          settings = { url: outUrl(so.kind, sec), width: Math.round(1920 * sx), height: Math.round(1080 * sy), shutdown: false, restart_when_active: false };
+        } else if (so.kind === 'camera') {
+          const ch = b.choice[so.cam] || 'new';
+          if (ch === 'none') return null;
+          if (ch.startsWith('in:')) { key = 'cam' + so.cam; name = ch.slice(3); if (!inputNames.has(name)) throw new Error('OBS source "' + name + '" no longer exists'); }
+          else { if (!camKind) throw new Error('this OBS has no video capture source type'); key = 'cam' + so.cam; name = 'NWTT Camera ' + so.cam; kind = camKind[0]; settings = {}; }
+        } else if (so.kind === 'media') {
+          key = 'media|' + so.url; name = 'NWTT Feed: ' + (so.label || so.url.replace(/^\w+:\/\//, '').slice(0, 40)); kind = 'ffmpeg_source';
+          settings = { is_local_file: false, input: so.url, restart_on_activate: true, hw_decode: true, buffering_mb: 2, reconnect_delay_sec: 5 };
+        } else if (so.kind === 'browser') {
+          key = 'web|' + so.url + '|' + W + 'x' + H; name = 'NWTT Web: ' + (so.label || so.url.replace(/^https:\/\//, '').slice(0, 40)); kind = 'browser_source';
+          settings = { url: so.url, width: W, height: H };
+        } else if (so.kind === 'color') {
+          key = 'color|' + so.color + '|' + W + 'x' + H; name = 'NWTT Colour ' + so.color; kind = 'color_source_v3';
+          settings = { color: abgr(so.color), width: W, height: H };
+        } else throw new Error('unknown source type');
+        let id;
+        if (shared.has(key)) id = (await req('CreateSceneItem', { sceneName, sourceName: shared.get(key) })).sceneItemId;
+        else if (inputNames.has(name) && !kind) id = (await req('CreateSceneItem', { sceneName, sourceName: name })).sceneItemId;   // a camera the broadcaster picked
+        else if (inputNames.has(name) && owned.has(name)) {
+          // made by this bridge earlier: refresh its settings (e.g. a new output link) and reuse it
+          await req('SetInputSettings', { inputName: name, inputSettings: settings, overlay: true });
+          id = (await req('CreateSceneItem', { sceneName, sourceName: name })).sceneItemId;
+        } else {
+          name = uniq(name, inputNames);
+          id = (await req('CreateInput', { sceneName, inputName: name, inputKind: kind, inputSettings: settings, sceneItemEnabled: true })).sceneItemId;
+          inputNames.add(name); own(name); made.push(name);
+          if (so.kind === 'camera') B.newCams.push({ name, prop: camKind[1] });
+        }
+        shared.set(key, name);
+        const fit = so.kind === 'camera' || so.kind === 'media' ? 'OBS_BOUNDS_SCALE_INNER' : 'OBS_BOUNDS_STRETCH';
+        await req('SetSceneItemTransform', { sceneName, sceneItemId: id, sceneItemTransform: { positionX: so.x * sx, positionY: so.y * sy, alignment: 5, boundsType: fit, boundsAlignment: 0, boundsWidth: W, boundsHeight: H, rotation: 0 } });
+        if (so.hidden) await req('SetSceneItemEnabled', { sceneName, sceneItemId: id, sceneItemEnabled: false });
+        items++; return id;
+      }
+      for (const sc of L.scenes) {
+        const sceneName = uniq(sc.name, sceneNames);
+        await req('CreateScene', { sceneName }); sceneNames.add(sceneName);
+        for (const so of sc.sources) await source(sceneName, so);   // bottom → top: each new item lands on top
+        scenesDone++;
+      }
+      const note = 'Added ' + scenesDone + ' scene' + (scenesDone === 1 ? '' : 's') + ' (' + items + ' sources) to OBS.';
+      b.entry.ok = true; b.entry.what = 'Added scenes: ' + L.scenes.map(x => x.name).join(', ');
+      results.push({ id: b.c.id, ok: true, note });
+    } catch (e) {
+      b.entry.ok = false; b.entry.error = e.message;
+      results.push({ id: b.c.id, ok: false, error: ('Stopped after ' + scenesDone + ' of ' + L.scenes.length + ' scenes: ' + e.message).slice(0, 200) });
+    }
+    B.build = null; B.newCams = B.newCams.slice(-8); pushSoon(); refreshObs(); draw();
+    loadCamDevices();
+  }
+  // New cameras made by a build: offer their devices here (only for inputs this bridge created).
+  async function loadCamDevices() {
+    for (const c of B.newCams) {
+      if (c.devices) continue;
+      try { c.devices = ((await req('GetInputPropertiesListPropertyItems', { inputName: c.name, propertyName: c.prop })).propertyItems || []).filter(i => i.itemEnabled !== false).map(i => ({ name: i.itemName, value: i.itemValue })); }
+      catch (e) { c.devices = []; c.error = e.message; }
+      try { c.value = ((await req('GetInputSettings', { inputName: c.name })).inputSettings || {})[c.prop] || ''; } catch (e) {}
+    }
+    draw();
+  }
+  async function setCamDevice(name, value) {
+    const c = B.newCams.find(x => x.name === name); if (!c || !owned.has(name)) return;
+    try { await req('SetInputSettings', { inputName: name, inputSettings: { [c.prop]: value }, overlay: true }); c.value = value; c.error = ''; }
+    catch (e) { c.error = e.message; }
+    draw();
   }
 
   /* ---------------- server sync ---------------- */
@@ -146,6 +272,7 @@
   async function runCommand(c) {
     const entry = { t: Date.now(), by: c.by, what: (DESCRIBE[c.action] || (() => c.action))(c.args || {}), ok: null };
     B.log.unshift(entry); B.log.length = Math.min(B.log.length, 30);
+    if (c.action === 'build') return queueBuild(c, entry);
     try { if (!DESCRIBE[c.action]) throw new Error('Not allowed from remote control.'); await execute(c); entry.ok = true; results.push({ id: c.id, ok: true }); }
     catch (e) { entry.ok = false; entry.error = e.message; results.push({ id: c.id, ok: false, error: String(e.message || e).slice(0, 200) }); }
     refreshObs();
@@ -172,6 +299,7 @@
         '<div class="row"><button id="obsbPause" class="big ' + (cfg.paused ? 'off' : 'on') + '">' + (cfg.paused ? 'REMOTE CONTROL OFF' : 'REMOTE CONTROL ON') + '</button>' +
         '<span class="hint">' + (cfg.paused ? 'Producers cannot switch anything. Click to allow.' : 'Producers can switch scenes and show / hide sources. Click to stop them at once.') + '</span></div>' +
       '</div>' +
+      buildCard() + camsCard() +
       (st ? '<div class="card"><div class="row"><b>Program:</b> <span id="obsbProgram">' + esc(st.program_scene || '—') + '</span>' +
         (st.studio_mode ? ' · <b>Preview:</b> <span>' + esc(st.preview_scene || '—') + '</span>' : '') + '</div>' +
         '<div class="row sub">' + st.scenes.length + ' scenes · Studio Mode ' + (st.studio_mode ? 'on' : 'off') + (st.streaming != null ? ' · ' + (st.streaming ? 'STREAMING' : 'not streaming') : '') + (st.recording ? ' · recording' : '') + '</div></div>' : '') +
@@ -183,17 +311,45 @@
       '</details>' +
       '<div class="card"><b>Remote commands</b><ul class="log" id="obsbLog">' + (B.log.length ? B.log.map(l => '<li' + (l.ok === false ? ' class="bad"' : '') + '>' + new Date(l.t).toLocaleTimeString() + ' · ' + esc(l.by) + ': ' + esc(l.what) + (l.ok === false ? ' — failed: ' + esc(l.error) : l.ok ? ' ✓' : '') + '</li>').join('') : '<li class="sub">None yet.</li>') + '</ul></div>' +
       '<p class="hint">Keep this open while you are on air (as an OBS dock it stays open with OBS). Closing it only stops remote control; your stream is not affected.</p>';
+    const bb = document.getElementById('obsbBuildAdd'); if (bb) bb.onclick = () => runBuild();
+    const bd = document.getElementById('obsbBuildDecline'); if (bd) bd.onclick = () => declineBuild();
+    app.querySelectorAll('[data-cam-slot]').forEach(sel => { sel.onchange = () => { if (B.build) B.build.choice[sel.dataset.camSlot] = sel.value; }; });
+    app.querySelectorAll('[data-cam-device]').forEach(sel => { sel.onchange = () => setCamDevice(sel.dataset.camDevice, sel.value); });
+    const cd = document.getElementById('obsbCamsDone'); if (cd) cd.onclick = () => { B.newCams = []; draw(); };
     document.getElementById('obsbPause').onclick = () => { cfg.paused = !cfg.paused; persist(); pushSoon(); draw(); };
     document.getElementById('obsbConnect').onclick = () => {
       cfg.host = document.getElementById('obsbHost').value.trim() || '127.0.0.1'; cfg.port = +document.getElementById('obsbPort').value || 4455;
-      cfg.password = document.getElementById('obsbPw').value; cfg.remember = document.getElementById('obsbRemember').checked; persist(); obsConnect();
+      cfg.password = document.getElementById('obsbPw').value.trim();   // a pasted password often carries a trailing space or newline
+      cfg.remember = document.getElementById('obsbRemember').checked; persist(); obsConnect();
     };
+  }
+  function buildCard() {
+    const b = B.build; if (!b) return '';
+    const taken = new Set(B.state ? B.state.scenes.map(x => x.name) : []);
+    const scenes = b.layout.scenes.map(sc => '<li>' + esc(sc.name) + (taken.has(sc.name) ? ' <span class="sub">(exists: added as "' + esc(uniq(sc.name, taken)) + '")</span>' : '') +
+      ' <span class="sub">· ' + sc.sources.length + ' source' + (sc.sources.length === 1 ? '' : 's') + '</span></li>').join('');
+    const camSel = n => '<select data-cam-slot="' + n + '" id="obsbCam' + n + '"' + (b.busy ? ' disabled' : '') + '>' +
+      '<option value="new"' + (b.choice[n] === 'new' ? ' selected' : '') + '>New camera source (pick the device after adding)</option>' +
+      b.inputs.map(i => '<option value="in:' + esc(i.name) + '"' + (b.choice[n] === 'in:' + i.name ? ' selected' : '') + '>Use existing: ' + esc(i.name) + '</option>').join('') +
+      '<option value="none"' + (b.choice[n] === 'none' ? ' selected' : '') + '>Leave out</option></select>';
+    return '<div class="card build" id="obsbBuild"><b>' + esc(b.c.by) + ' wants to add ' + b.layout.scenes.length + ' scene' + (b.layout.scenes.length === 1 ? '' : 's') + ' to OBS' + (b.layout.name ? ' (' + esc(b.layout.name) + ')' : '') + '</b>' +
+      '<ul class="scenes">' + scenes + '</ul>' +
+      (b.cams.length ? b.cams.map(n => '<div class="row"><label for="obsbCam' + n + '">Camera ' + n + '</label>' + camSel(n) + '</div>').join('') : '') +
+      '<p class="hint">Only adds: nothing in OBS is deleted or changed. Live map / live graphics sources use new 72-hour output links (renew them in the Producer Deck).</p>' +
+      '<div class="row"><button id="obsbBuildAdd" class="primary"' + (b.busy ? ' disabled' : '') + '>' + (b.busy ? 'Adding…' : 'Add to OBS') + '</button><button id="obsbBuildDecline"' + (b.busy ? ' disabled' : '') + '>Decline</button></div></div>';
+  }
+  function camsCard() {
+    if (!B.newCams.length) return '';
+    return '<div class="card" id="obsbCams"><b>Choose the camera for each new camera source</b>' + B.newCams.map(c => '<div class="row"><label>' + esc(c.name) + '</label>' +
+      (c.devices ? (c.devices.length ? '<select data-cam-device="' + esc(c.name) + '"><option value="">— choose a device —</option>' + c.devices.map(d => '<option value="' + esc(d.value) + '"' + (d.value === c.value ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select>'
+        : '<span class="sub">No devices found' + (c.error ? ' (' + esc(c.error) + ')' : '') + '. Set it in OBS: double-click the source.</span>') : '<span class="sub">Loading devices…</span>') + '</div>').join('') +
+      '<div class="row"><button id="obsbCamsDone">Done</button></div></div>';
   }
   // Only the connection settings and the pause switch are stored, and the password only if "remember" is ticked.
   const persist = () => save(Object.assign({}, cfg, { password: cfg.remember ? cfg.password : '' }));
   // Redraw only when nothing is being typed into the settings (the dock redraws on every status change).
   const draw0 = draw; let drawT = null;
-  function drawSafe() { const a = document.activeElement; if (a && /INPUT/.test(a.tagName) && app.contains(a)) { clearTimeout(drawT); drawT = setTimeout(drawSafe, 1000); return; } draw0(); }
+  function drawSafe() { const a = document.activeElement; if (a && /INPUT|SELECT/.test(a.tagName) && app.contains(a)) { clearTimeout(drawT); drawT = setTimeout(drawSafe, 1000); return; } draw0(); }
   draw = drawSafe; // eslint-disable-line no-func-assign
 
   async function boot() {

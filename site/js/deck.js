@@ -43,6 +43,8 @@
     await loadProfiles();
     sync.obs = NS.ObsRemote ? new NS.ObsRemote.ObsRemote(sync) : null;
     layout();
+    sync.gfx = NS.DeckGraphics ? new NS.DeckGraphics.DeckGraphics(sync, toast) : null;
+    if (sync.gfx) { sync.gfx.on(() => sync.gfx.draw(gfxBox)); sync.gfx.start().then(() => sync.gfx.draw(gfxBox)).catch(e => toast('Graphics: ' + C.msg(e), 'err')); }
     if (sync.obs) { sync.obs.on(() => { drawObs(); updateStates(); }); sync.obs.start().catch(e => toast('OBS remote control: ' + C.msg(e), 'err')); }
     sync.on(w => { if (w === 'error' && sync.error) toast(sync.error, 'err'); if (w === 'conflict') toast('Someone else changed the preview at the same moment; their version is shown.', 'err'); refresh(w); });
     sync.start().catch(e => toast(C.msg(e), 'err'));
@@ -53,7 +55,7 @@
     LM.WarnWatch.start(async a => { const b = await D.alertBounds(a).catch(() => null);
       commitPv(s => { s.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b, center: null }; s.selected.incident = null;
         if (b) { s.camera = S.fitCamera(b, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.transition = { type: 'fly', durationMs: 2500 }; } s.region = a.headline || a.event; return s; }); });
-    window.__nwttDeck = { obs: () => sync.obs, sync, press: id => pressById(id), profile: () => profile, state: () => targetState(), target: () => target, pvR: () => pvR, liveR: () => liveR };
+    window.__nwttDeck = { obs: () => sync.obs, gfx: () => sync.gfx, sync, press: id => pressById(id), profile: () => profile, state: () => targetState(), target: () => target, pvR: () => pvR, liveR: () => liveR };
   }
 
   /* ---------- profiles ---------- */
@@ -189,7 +191,7 @@
   }
 
   /* ---------- preview panel ---------- */
-  let lists = null, obsBox = null;
+  let lists = null, obsBox = null, gfxBox = null;
   /* OBS panel: the OBS computer's scenes (program red, preview green) and the sources of the scene on air (or in
      preview in Studio Mode). Clicks queue server-checked commands that the OBS bridge runs (obsremote.js). */
   function drawObs() {
@@ -197,12 +199,13 @@
     const o = sync.obs, b = o.bridge(), why = o.reason(), ctl = sync.isController(), can = !why && ctl && !sync.ended();
     const go = async (e, fn) => { const x = e.currentTarget; x.classList.add('busy'); try { await fn(); } catch (er) { toast(C.msg(er), 'err'); } finally { x.classList.remove('busy'); } };
     const links = h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(o) }, o.bridges.length ? 'Links…' : 'Set up OBS remote control');
+    const design = h('a', { class: 'btn sm', id: 'dkObsScenes', href: '/#/live/' + sid + '/scenes', target: '_blank', rel: 'noopener', title: 'Design OBS scenes and send them to OBS' }, 'Scenes…');
     if (!o.loaded) { put(obsBox, h('h3', {}, 'OBS'), h('p', { class: 'hint' }, 'Loading…')); return; }
     if (!o.bridges.length) { put(obsBox, h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'), links), h('p', { class: 'hint' }, 'Switch OBS scenes and cameras from here: set up a link and open it once on the OBS computer.')); return; }
     const studio = o.studio(), prog = o.program(), pvw = o.preview(), sc = studio && pvw ? pvw : prog;
     put(obsBox,
       h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'),
-        o.bridges.length > 1 ? h('select', { 'aria-label': 'OBS computer', onchange: e => o.select(e.target.value) }, o.bridges.map(x => h('option', { value: x.id, selected: b && x.id === b.id }, x.label))) : null, links),
+        o.bridges.length > 1 ? h('select', { 'aria-label': 'OBS computer', onchange: e => o.select(e.target.value) }, o.bridges.map(x => h('option', { value: x.id, selected: b && x.id === b.id }, x.label))) : null, design, links),
       h('div', { class: 'lms-row' }, h('span', { class: 'tag ' + (why ? 'err' : 'ok'), id: 'dkObsStatus' }, why || 'OBS connected · ' + b.label),
         !why && b.st.streaming ? h('span', { class: 'tag lms-onair' }, 'STREAMING') : null, !why && b.st.recording ? h('span', { class: 'tag' }, 'REC') : null),
       !why && !ctl ? h('p', { class: 'hint' }, 'Take control of the session to switch OBS.') : null,
@@ -218,9 +221,9 @@
   function buildSide() {
     const pvBox = h('div', { class: 'dk-pv', id: 'dkPreviewMap' }, h('span', { class: 'lms-badge' }, 'PREVIEW')), liveBox = h('div', { class: 'dk-pv live', id: 'dkLiveMap' }, h('span', { class: 'lms-badge' }, 'ON AIR'));
     const q = h('input', { type: 'search', placeholder: 'Search location', id: 'dkSearch', style: 'flex:1', onkeydown: async e => { if (e.key === 'Enter') { const r = await D.search(q.value).catch(er => { toast(er.message, 'err'); return []; }); if (r[0]) commitPv(s => { s.camera = r[0].bbox ? S.fitCamera(r[0].bbox, { padding: 120 }) : { center: r[0].center, zoom: 9, bearing: 0, pitch: 0 }; s.region = String(r[0].name).split(',')[0]; s.transition = { type: 'fly', durationMs: 2500 }; return s; }); } } });
-    lists = h('div', {}); obsBox = h('div', { class: 'dk-obs', id: 'dkObs' });
+    lists = h('div', {}); obsBox = h('div', { class: 'dk-obs', id: 'dkObs' }); gfxBox = h('div', { class: 'dk-gfx', id: 'dkGfx' });
     put(side, liveBox, pvBox, h('div', { class: 'lms-row' }, q, h('button', { class: 'btn sm', onclick: () => { bigPv = !bigPv; side.classList.toggle('big', bigPv); setTimeout(() => { pvR && pvR.map && pvR.map.resize(); liveR && liveR.map && liveR.map.resize(); }, 60); } }, 'Larger'),
-      h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), obsBox, lists);
+      h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), gfxBox, obsBox, lists);
     liveR = new LM.Renderer(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
     pvR = new LM.Renderer(pvBox, { interactive: true, mode: 'preview', now: () => sync.now(), onCamera: cam => commitPv(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; return s; }),
       onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
