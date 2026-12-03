@@ -221,6 +221,9 @@
     if (!C.signedIn()) { root.append(h('div', { class: 'empty', id: 'liveSignin' }, C.status === 'off' ? 'The Live Map and Live Broadcast Control need the shared cloud (config.json → supabase). Until then, use Export → OBS Studio (Phase 1 PNG workflow).' : C.status === 'offline' ? 'The shared cloud is unreachable. OBS outputs keep showing the last approved graphic unless it is time-sensitive and goes stale. Use the PNG fallback if needed.' : 'Sign in to run or watch broadcast sessions.', ' ', C.status === 'signedout' ? h('button', { class: 'btn primary', onclick: () => C.signInDialog() }, 'Sign in') : null)); root.append(h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)'))); return root; }
     const r = await C.client.from('broadcast_sessions').select('*').order('updated_at', { ascending: false }).limit(100);
     if (r.error) { root.append(h('div', { class: 'tag err' }, C.msg(r.error))); return root; }
+    root.append(h('div', { class: 'hlcard', id: 'scenesCard', style: 'display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 14px;margin:10px 0 4px' },
+      h('a', { class: 'btn primary', href: '#/scenes', id: 'openScenes' }, 'OBS Scene Designer'),
+      h('span', { class: 'hint', style: 'flex:1;min-width:240px' }, 'Lay out OBS scenes: cameras, the live map, live graphics, reporter feeds, text boxes, lower thirds, clocks and logos on a 16:9 frame. Then send them to a session\'s OBS computer, where the broadcaster confirms.')));
     if (C.can('admin', 'producer')) {
       const title = h('input', { type: 'text', id: 'newSessionTitle', placeholder: 'Broadcast title', style: 'min-width:280px' }), type = h('select', { id: 'newSessionType', 'aria-label': 'Broadcast type' }, TYPES.map(([v, l]) => h('option', { value: v }, l)));
       const inc = h('input', { type: 'text', id: 'newSessionIncident', placeholder: 'Incident name (optional)' }), bc = h('select', { id: 'newSessionBroadcaster', 'aria-label': 'Assigned broadcaster' }, h('option', { value: '' }, '— assign broadcaster —'), [...NS.CloudProjects.members.values()].filter(m => m.active && ['broadcaster', 'producer', 'admin'].includes(m.role)).map(m => h('option', { value: m.user_id }, (m.display_name || m.email) + ' (' + C.ROLE_LABEL[m.role] + ')')));
@@ -232,7 +235,7 @@
     root.append(h('h2', {}, 'Sessions'), r.data.length ? h('table', { class: 't', id: 'sessionList' }, h('thead', {}, h('tr', {}, ['Session', 'Type', 'Status', 'Controller', 'On air', 'Updated', ''].map(x => h('th', {}, x)))),
       h('tbody', {}, r.data.map(s => h('tr', {}, h('td', {}, h('b', {}, s.title), s.incident_name ? h('div', { class: 'hint' }, s.incident_name) : null), h('td', {}, (TYPES.find(t => t[0] === s.broadcast_type) || [0, s.broadcast_type])[1]),
         h('td', {}, h('span', { class: 'tag ' + STATUS[s.status][1] }, STATUS[s.status][0])), h('td', {}, NS.CloudProjects.who(s.controller_id)), h('td', {}, s.live_revision_id ? 'graphic live' : '—'), h('td', {}, NS.ui.fmtDate(Date.parse(s.updated_at))),
-        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics')))))) : h('div', { class: 'empty' }, 'No sessions yet.'),
+        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/scenes', 'data-open-scenes': s.id }, 'OBS scenes')))))) : h('div', { class: 'empty' }, 'No sessions yet.'),
       h('div', { class: 'btnrow', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)')));
     return root;
   };
@@ -284,7 +287,7 @@
       const liveUrl = await img(s.live_revision_id), pvUrl = await img(s.preview_revision_id);
       const lastEv = state.events[0];
       // header
-      const head = h('div', { class: 'livehead' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('a', { class: 'btn sm primary', href: '#/live/' + id, id: 'openLiveMap' }, 'Live Map'), h('h1', { style: 'margin:0' }, s.title + ' — graphics'), h('span', { class: 'tag ' + STATUS[s.status][1], id: 'liveStatus' }, STATUS[s.status][0]), conn,
+      const head = h('div', { class: 'livehead' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('a', { class: 'btn sm primary', href: '#/live/' + id, id: 'openLiveMap' }, 'Live Map'), h('a', { class: 'btn sm', href: '#/live/' + id + '/scenes', id: 'openScenesSession' }, 'OBS scenes'), h('h1', { style: 'margin:0' }, s.title + ' — graphics'), h('span', { class: 'tag ' + STATUS[s.status][1], id: 'liveStatus' }, STATUS[s.status][0]), conn,
         h('span', { class: 'hint' }, 'Controller: ', h('b', { id: 'liveController' }, CP().who(s.controller_id)), isCtl() ? ' (you)' : ''), h('span', { class: 'hint', id: 'liveVersion' }, 'v' + s.version + ' · seq ' + s.live_seq));
       if (s.incident_name) head.append(h('span', { class: 'tag' }, 'Incident: ' + s.incident_name));
       // three states

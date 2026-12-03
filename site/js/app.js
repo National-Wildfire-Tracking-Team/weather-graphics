@@ -9,7 +9,8 @@
     ['animate', 'Animations', 'animation animate video mp4 gif sequence combine scenes loop story timeline model loop'],
     ['sep', 'Library'], ['projects', 'Projects', 'saved projects shared cloud import'], ['assets', 'Assets', 'asset library images logos photos upload'], ['exports', 'Export Center', 'export png jpeg history obs streamyard'],
     ['sep', 'Settings'], ['brand', 'Brand Settings', 'brand colors fonts logos mapbox token'], ['team', 'Team and permissions', 'team roles users approve cloud'],
-    ['sep', 'Help and tools'], ['obs', 'OBS Setup Guide', 'obs live production broadcaster onboarding browser source'], ['ext:plate-builder.html', 'Plate Builder (counties)', 'plate builder counties paint risk']
+    ['sep', 'Live production'], ['scenes', 'OBS Scene Designer', 'obs scenes scene designer studio layout cameras camera map graphics text box title lower third clock logo image srt reporter stream build'], ['obs', 'OBS Setup Guide', 'obs live production broadcaster onboarding browser source'],
+    ['sep', 'Tools'], ['ext:plate-builder.html', 'Plate Builder (counties)', 'plate builder counties paint risk']
   ];
   /* Sections with sub-tabs: section -> [[sub, label, keywords]]. Old routes (#/models, #/weather, #/map, #/shared…) still work via ALIAS. */
   const SECTIONS = {
@@ -21,7 +22,7 @@
   const ALIAS = { today: ['data', 'today'], studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
   const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Map', '#/live']];
-  const TAB_OF = { incident: 'incidents' };   // sub-routes that belong to a top tab
+  const TAB_OF = { incident: 'incidents', scenes: 'live' };   // sub-routes that belong to a top tab
   const tabOf = route => TAB_OF[route] || (TABS.some(t => t[0] === route) ? route : 'studio-home');
   const main = document.getElementById('main'), nav = document.getElementById('nav'), tabs = document.getElementById('tabs'), appEl = document.getElementById('app');
   const App = NS.App = { editor: null };
@@ -223,6 +224,7 @@
   views.team = () => NS.Cloud.teamView();
   views.incidents = () => NS.IncidentsView();
   views.incident = key => NS.IncidentPageView(key);
+  views.scenes = () => NS.ObsScenes.view(null);   // OBS scene designer without a session (pick one to send)
   views.resources = async () => { location.replace('#/incidents'); return h('div'); }; // old bookmark
   views.exports = async () => {
     const root = h('div', {}, h('h1', {}, 'Export Center'), h('p', { class: 'sub' }, 'Render any saved project at full resolution without opening the editor, and review recent exports. Files are verified (decoded size and transparency) before download.'));

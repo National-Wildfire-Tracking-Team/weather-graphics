@@ -191,12 +191,19 @@
         } else if (so.kind === 'color') {
           key = 'color|' + so.color + '|' + W + 'x' + H; name = 'NWTT Colour ' + so.color; kind = 'color_source_v3';
           settings = { color: abgr(so.color), width: W, height: H };
-        } else throw new Error('unknown source type');
+        } else if (window.NWTTElement && NWTTElement.KINDS.includes(so.kind)) {
+          // text box / lower third / clock / image: an NWTT element page sized to the box (renders the same as the designer)
+          const u = NWTTElement.url(location.origin, so), what = so.kind === 'text' ? 'Text' : so.kind === 'lower' ? 'Lower third' : so.kind === 'clock' ? 'Clock' : 'Image';
+          key = 'el|' + u + '|' + W + 'x' + H; kind = 'browser_source';
+          name = 'NWTT ' + what + ': ' + (so.label || (so.kind === 'text' ? so.text : so.kind === 'lower' ? so.title : so.kind === 'clock' ? (so.tz || 'local time') : so.url.replace(/^https:\/\//, ''))).replace(/\s+/g, ' ').slice(0, 40);
+          settings = { url: u, width: W, height: H, shutdown: false, restart_when_active: false };
+        } else throw new Error('unknown source type (refresh this OBS bridge: right-click the dock → Refresh)');
         let id;
         if (shared.has(key)) id = (await req('CreateSceneItem', { sceneName, sourceName: shared.get(key) })).sceneItemId;
         else if (inputNames.has(name) && !kind) id = (await req('CreateSceneItem', { sceneName, sourceName: name })).sceneItemId;   // a camera the broadcaster picked
-        else if (inputNames.has(name) && owned.has(name)) {
-          // made by this bridge earlier: refresh its settings (e.g. a new output link) and reuse it
+        else if (inputNames.has(name) && owned.has(name) && ['map', 'graphics', 'camera'].includes(so.kind) && ![...shared.values()].includes(name)) {
+          // the live map / graphics / a camera this bridge made earlier: refresh its settings (a new output link) and reuse it.
+          // Other kinds always get their own source (two colour slabs or text boxes with one name must not overwrite each other).
           await req('SetInputSettings', { inputName: name, inputSettings: settings, overlay: true });
           id = (await req('CreateSceneItem', { sceneName, sourceName: name })).sceneItemId;
         } else {

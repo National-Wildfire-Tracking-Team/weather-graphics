@@ -1,0 +1,68 @@
+/* NWTT OBS elements: text boxes, lower thirds, clocks and images placed with the OBS scene designer.
+   One renderer for both places they appear, so the designer preview is exactly what OBS shows:
+     - the designer frame (obsscenes.js), scaled to the frame on screen;
+     - /broadcast/element.html#e=<spec>, the page OBS loads as a Browser Source (transparent, sized to the box).
+   A spec holds the element's settings plus its box size (w, h) in 1920×1080 frame units; render() scales every
+   size by `scale` (screen px per frame unit). Text is always set with textContent (never HTML). No network access
+   except an image's own https URL. */
+(function (root) {
+  const FONTS = [['Oswald', 'Oswald'], ['Barlow Condensed', 'Barlow Condensed'], ['Barlow', 'Barlow'], ['Merriweather', 'Merriweather (serif)'], ['Roboto Mono', 'Roboto Mono']];
+  const hexA = (hex, a) => { const v = parseInt(String(hex || '#000000').slice(1), 16); return 'rgba(' + (v >> 16 & 255) + ',' + (v >> 8 & 255) + ',' + (v & 255) + ',' + (a == null ? 1 : a) + ')'; };
+  const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
+  // Default settings per kind (also used by the designer when a source is added).
+  const DEFAULTS = {
+    text: { text: 'BREAKING NEWS', font: 'Oswald', size: 72, color: '#FFFFFF', bold: true, italic: false, upper: true, align: 'left', valign: 'middle', bg: '', bgAlpha: 0.85, pad: 16, shadow: true },
+    lower: { title: 'Reporter name', sub: 'Location · NWTT', accent: '#F2453D' },
+    clock: { tz: '', h24: false, secs: false, zone: true, font: 'Roboto Mono', size: 44, color: '#FFFFFF', bold: true, italic: false, upper: true, align: 'center', valign: 'middle', bg: '#0C1119', bgAlpha: 0.85, pad: 10, shadow: false },
+    image: { url: 'https://', fit: 'contain' }
+  };
+  function clockText(s, now) {
+    const o = { hour: 'numeric', minute: '2-digit', hour12: !s.h24 };
+    if (s.secs) o.second = '2-digit';
+    if (s.zone) o.timeZoneName = 'short';
+    if (s.tz) o.timeZone = s.tz;
+    try { return new Intl.DateTimeFormat('en-US', o).format(now || new Date()); }
+    catch (e) { delete o.timeZone; return new Intl.DateTimeFormat('en-US', o).format(now || new Date()); }   // unknown zone: this computer's time
+  }
+  function textBox(s, scale, txt, nowrap) {
+    const jc = { left: 'flex-start', center: 'center', right: 'flex-end' }[s.align] || 'flex-start', ai = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[s.valign] || 'center';
+    const box = el('div', 'position:absolute;inset:0;display:flex;box-sizing:border-box;overflow:hidden;justify-content:' + jc + ';align-items:' + ai + ';padding:' + (s.pad || 0) * scale + 'px;' +
+      (s.bg ? 'background:' + hexA(s.bg, s.bgAlpha) + ';' : ''));
+    const t = el('div', 'white-space:' + (nowrap ? 'nowrap' : 'pre-wrap') + ';overflow-wrap:anywhere;line-height:1.12;text-align:' + (s.align || 'left') + ';color:' + (s.color || '#FFFFFF') + ';font-family:"' + (s.font || 'Oswald') + '",sans-serif;font-size:' + (s.size || 48) * scale + 'px;' +
+      'font-weight:' + (s.bold ? 700 : 500) + ';font-style:' + (s.italic ? 'italic' : 'normal') + ';' + (s.upper ? 'text-transform:uppercase;letter-spacing:.02em;' : '') +
+      (s.shadow ? 'text-shadow:0 ' + 2 * scale + 'px ' + 6 * scale + 'px rgba(0,0,0,.75);' : ''), txt);
+    box.append(t); return { box, t };
+  }
+  /* Draw spec into container (position:relative or absolute, sized w*scale × h*scale). Returns a stop() function. */
+  function render(container, spec, scale) {
+    const s = Object.assign({}, DEFAULTS[spec.kind] || {}, spec); let timer = null;
+    container.replaceChildren();
+    if (s.kind === 'text') container.append(textBox(s, scale, s.text || '').box);
+    else if (s.kind === 'clock') {
+      const { box, t } = textBox(s, scale, clockText(s), true); container.append(box);
+      timer = setInterval(() => { t.textContent = clockText(s); }, 1000);
+    } else if (s.kind === 'lower') {
+      // NWTT lower third: dark slab with a red accent bar; name over a smaller kicker line. Sizes follow the box height.
+      const H = s.h * scale, wrap = el('div', 'position:absolute;inset:0;display:flex;overflow:hidden;background:' + hexA('#0C1119', 0.9) + ';');
+      const bar = el('div', 'flex:none;width:' + Math.max(4, H * 0.08) + 'px;background:' + (s.accent || '#F2453D'));
+      const txt = el('div', 'flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:0 ' + H * 0.22 + 'px;gap:' + H * 0.03 + 'px');
+      txt.append(el('div', 'font:700 ' + H * 0.4 + 'px/1.05 Oswald,sans-serif;color:#fff;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', s.title || ''));
+      if (s.sub) txt.append(el('div', 'font:600 ' + H * 0.22 + 'px/1.1 "Barlow Condensed",sans-serif;color:' + (s.accent || '#F2453D') + ';text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', s.sub));
+      wrap.append(bar, txt); container.append(wrap);
+    } else if (s.kind === 'image') {
+      if (/^https:\/\/[^\s"<>]+$/i.test(s.url || '')) { const img = el('img', 'position:absolute;inset:0;width:100%;height:100%;object-fit:' + (s.fit === 'cover' ? 'cover' : 'contain')); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.src = s.url; container.append(img); }
+    }
+    return () => clearInterval(timer);
+  }
+  // Only the fields an element needs (the server already validated them; this keeps URLs short).
+  const KEYS = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], lower: ['title', 'sub', 'accent'],
+    clock: ['tz', 'h24', 'secs', 'zone', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], image: ['url', 'fit'] };
+  function spec(so) { const o = { v: 1, kind: so.kind, w: so.w, h: so.h }; (KEYS[so.kind] || []).forEach(k => { if (so[k] !== undefined) o[k] = so[k]; }); return o; }
+  const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+  const url = (origin, so) => origin + '/broadcast/element.html#e=' + b64u(JSON.stringify(spec(so)));
+  const parse = hash => { const m = /[#&]e=([A-Za-z0-9_-]+)/.exec(hash || ''); return m ? JSON.parse(unb64u(m[1])) : null; };
+  const api = { FONTS, DEFAULTS, KINDS: Object.keys(DEFAULTS), render, spec, url, parse, clockText };
+  root.NWTTElement = api;
+  if (root.NS) root.NS.ObsElement = api;
+})(window);
