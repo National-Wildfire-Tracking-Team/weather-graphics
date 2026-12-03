@@ -44,6 +44,11 @@
       await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
       this.map.on('style.load', () => this._installAll());
       this.map.on('moveend', e => { this._resub(); if (e.originalEvent && this.opts.onCamera) this.opts.onCamera(this.camera()); if (this.ov) this.ov.update(); if (this.state && this.state.layers.stormTracks.on) this._tracks(true); if (this.state && this.state.layers.mesos.on) this._mesos(true); });
+      // Follow the operator's gesture: while they drag / zoom, send the view ~5 times a second (not only at the end),
+      // so the live map moves with them under automatic sync. Their own map is never re-positioned mid-gesture.
+      this.map.on('movestart', e => { if (e.originalEvent) this._gesture = true; });
+      this.map.on('move', () => { if (!this._gesture || !this.opts.onCamera) return; const t = Date.now(); if (t - (this._camT || 0) < 200) return; this._camT = t; this.opts.onCamera(this.camera()); });
+      this.map.on('moveend', () => { this._gesture = false; });
       this.map.on('styleimagemissing', e => { if (/^lm-pill-/.test(e.id)) pillImage(this.map, e.id); else barbImage(this.map, e.id); });
       this.map.on('zoom', () => { if (this.ov) this.ov.scaleBar(); });
       if (this.opts.onPick) this.map.on('click', e => this._pick(e));
@@ -61,7 +66,7 @@
       await this.ready;
       if (this.destroyed) return;
       if (s.style !== this.styleId) { this.styleId = s.style; this.map.setStyle(this.styleUrl(s.style)); /* style.load → _installAll */ }
-      if (!o.keepCamera) this._camera(s, !prev || o.instant, prev);
+      if (!o.keepCamera && !this._gesture) this._camera(s, !prev || o.instant, prev);
       this._subscribe(); this._applyAll();
       if (this.ov) this.ov.update();
     }
@@ -70,9 +75,16 @@
       if (Math.abs(cur.lng - c.center[0]) < 1e-5 && Math.abs(cur.lat - c.center[1]) < 1e-5 && Math.abs(m.getZoom() - z) < 0.005 && Math.abs(m.getBearing() - c.bearing) < 0.1 && Math.abs(m.getPitch() - c.pitch) < 0.1) return;
       const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       const opts = { center: c.center, zoom: z, bearing: c.bearing, pitch: c.pitch };
-      if (instant || reduce || s.transition.type === 'cut' || s.transition.durationMs === 0 || (prev && prev === s)) m.jumpTo(opts);
+      if (!instant && !reduce && prev && prev !== s && !this.opts.interactive && s.transition.type === 'cut' && this._small(opts)) m.easeTo(Object.assign(opts, { duration: 350, easing: t => 1 - (1 - t) * (1 - t), essential: true }));   // gesture steps / small moves glide on air instead of snapping
+      else if (instant || reduce || s.transition.type === 'cut' || s.transition.durationMs === 0 || (prev && prev === s)) m.jumpTo(opts);
       else if (s.transition.type === 'ease') m.easeTo(Object.assign(opts, { duration: s.transition.durationMs }));
       else m.flyTo(Object.assign(opts, { duration: s.transition.durationMs, essential: true }));
+    }
+    /* A small camera step (operator zooming / panning): at most 1.5 zoom levels and the new centre within ~60% of the
+       view. Bigger cuts (go to another region or warning) still cut. */
+    _small(o) {
+      const m = this.map, el = m.getContainer(), p = m.project(o.center), w = el.clientWidth || 1, h = el.clientHeight || 1;
+      return Math.abs(m.getZoom() - o.zoom) <= 1.5 && Math.hypot(p.x - w / 2, p.y - h / 2) < 0.6 * Math.max(w, h);
     }
     setConnection(c) { this.conn = c; if (this.ov) this.ov.update(); }
 
@@ -104,7 +116,7 @@
        ever receives one state still subscribes to every radar it draws. */
     _resub() {
       if (this._resubQ || this.destroyed) return; this._resubQ = true;
-      setTimeout(() => { this._resubQ = false; if (this.destroyed || !this.state) return; const n = this.unsubs.size, keys = [...this.unsubs.keys()].join(); this._subscribe(); if (n !== this.unsubs.size || keys !== [...this.unsubs.keys()].join()) this._radar(false); }, 0);
+      setTimeout(() => { this._resubQ = false; if (this.destroyed || !this.state) return; const n = this.unsubs.size, keys = [...this.unsubs.keys()].join(); this._subscribe(); if (n !== this.unsubs.size || keys !== [...this.unsubs.keys()].join()) this._radar(false); }, this.opts.interactive ? 0 : 400);   // on air, wait for a run of glides to settle
     }
     siteId() {
       const s = this.state; if (s.radar.source !== 'site') return null;
