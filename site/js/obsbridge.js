@@ -186,7 +186,7 @@
     document.getElementById('obsbPause').onclick = () => { cfg.paused = !cfg.paused; persist(); pushSoon(); draw(); };
     document.getElementById('obsbConnect').onclick = () => {
       cfg.host = document.getElementById('obsbHost').value.trim() || '127.0.0.1'; cfg.port = +document.getElementById('obsbPort').value || 4455;
-      cfg.password = document.getElementById('obsbPw').value; cfg.remember = document.getElementById('obsbRemember').checked; persist(); obsConnect();
+      cfg.password = document.getElementById('obsbPw').value.trim();   // a pasted password often carries a trailing space or newline cfg.remember = document.getElementById('obsbRemember').checked; persist(); obsConnect();
     };
   }
   // Only the connection settings and the pause switch are stored, and the password only if "remember" is ticked.
