@@ -39,11 +39,24 @@
         .subscribe(st => { if (this.stopped) return; this.rt = st; if (st === 'SUBSCRIBED') this.load().catch(() => {}); this.emit('conn'); });
       this.poll = setInterval(() => { if (Date.now() - this.lastSync > (this.rt === 'SUBSCRIBED' ? 30000 : 4000)) this.load().catch(e => { this.error = C().msg(e); this.emit('conn'); }); else this.emit('tick'); }, 4000);
       this.beat(); this.hb = setInterval(() => this.beat(), 15000);
+      this._outChan();
       this._vis = () => { if (!document.hidden) this.load().catch(() => {}); }; document.addEventListener('visibilitychange', this._vis);
       this._online = () => { this.load().catch(() => {}); this.beat(); }; addEventListener('online', this._online);
       this.loadPresets().catch(() => {});
     }
-    stop() { this.stopped = true; clearInterval(this.poll); clearInterval(this.hb); if (this.chan) C().client.removeChannel(this.chan); document.removeEventListener('visibilitychange', this._vis); removeEventListener('online', this._online); }
+    /* Direct nudge to the OBS outputs (map version only, same payload as the server's realtime.send). The server's
+       database broadcast can drop a message after the channel has been idle, which left OBS waiting for its next poll;
+       this second path goes straight over this client's websocket. Outputs fetch and version-check the state either
+       way, so a duplicate or stray nudge only costs one extra read. */
+    _outChan() {
+      const key = this.session && this.session.channel_key; if (!key || this.outChan) return;
+      this.outChan = C().client.channel('nwtt-out-' + key); this.outChan.subscribe();
+    }
+    nudgeOutputs(v) {
+      this._outChan(); if (!this.outChan || !(v > 0)) return;
+      try { this.outChan.send({ type: 'broadcast', event: 'map', payload: { map_version: v } }).catch(() => {}); } catch (e) {}
+    }
+    stop() { this.stopped = true; clearInterval(this.poll); clearInterval(this.hb); if (this.chan) C().client.removeChannel(this.chan); if (this.outChan) C().client.removeChannel(this.outChan); document.removeEventListener('visibilitychange', this._vis); removeEventListener('online', this._online); }
     async load() {
       const [s, m] = await Promise.all([C().client.from('broadcast_sessions').select('*').eq('id', this.id).maybeSingle(), C().client.from('broadcast_map_state').select('*').eq('session_id', this.id).maybeSingle()]);
       if (s.error) throw s.error; if (m.error) throw m.error;
@@ -103,7 +116,7 @@
       await this.settled();
       const r = await C().client.rpc('bc_map_take_live', { p_session: this.id, p_expected_preview_version: this.previewVersion, p_expected_live_version: this.liveVersion });
       if (r.error) { if (/version_conflict/.test(r.error.message)) await this.load(); throw r.error; }
-      this.applyRow(r.data); return r.data;
+      this.applyRow(r.data); this.nudgeOutputs(r.data && r.data.version); return r.data;
     }
     /* Direct live edit (Deck Live mode, automatic sync). Latest-wins queue: while a publish is in flight only the newest
        pending state is kept; at most ~5 publishes per second. */
@@ -120,7 +133,7 @@
         const { st, action } = this.liveQ; this.liveQ = null; const t0 = Date.now();
         const r = await C().client.rpc('bc_map_publish', { p_session: this.id, p_state: S().toWire(st), p_expected_version: this.liveVersion, p_action: action });
         if (r.error) { if (/version_conflict/.test(r.error.message)) { await this.load(); if (this.liveQ) continue; } this.error = C().msg(r.error); this.emit('error', r.error); throw r.error; }
-        this.liveVersion = r.data.version; this.updatedAt = r.data.updated_at; this.lastSync = Date.now(); this.emit('map');
+        this.liveVersion = r.data.version; this.updatedAt = r.data.updated_at; this.lastSync = Date.now(); this.nudgeOutputs(r.data.version); this.emit('map');
         const wait = 200 - (Date.now() - t0); if (wait > 0 && this.liveQ) await new Promise(res => setTimeout(res, wait));
       }
     }

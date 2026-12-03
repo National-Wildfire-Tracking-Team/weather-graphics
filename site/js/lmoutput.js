@@ -54,7 +54,7 @@
         if (st) { O.version = d.version; O.state = st; await R.setState(st, { instant: O.status !== 'rendered' }); R.ov.showStandby(st.fallback ? st.fallback.reason : null); O.status = 'rendered'; log('rendered v' + d.version); }
       } else if (!d.version) { O.status = 'standby'; }
       else O.status = 'rendered';
-      schedule(POLL_MS);
+      schedule(O.realtime === 'SUBSCRIBED' ? POLL_MS : 1500);   // no realtime nudges: poll faster
     } catch (e) {
       O.errors++; O.status = navigator.onLine ? 'error' : 'offline'; log('error ' + (e.message || e));
       schedule(Math.min(POLL_MS * 2 * O.errors, 30000));   // back off; keep showing the last authorized map
