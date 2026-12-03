@@ -172,6 +172,55 @@ check('the broadcaster is offered the camera devices for the new camera', await 
 await O.page.selectOption('#obsbCams [data-cam-device="NWTT Camera 1"]', 'elgato');
 check('picking a device sets it on the new camera', await waitFor(() => input('NWTT Camera 1').settings.video_device_id === 'elgato', 10000));
 
+// ---------- text box, lower third, clock and two colour slabs of one colour ----------
+await until(P.page, () => !document.querySelector('#osdSend').disabled, null, 10000);
+await P.page.click('#osdAddScene'); await P.page.fill('#osdSceneName', 'Graphics Test');
+await P.page.click('#osdTools [data-add="color"]');
+await P.page.click('#osdTools [data-add="color"]'); await P.page.click('[data-spot="Left half"]');
+await P.page.click('#osdTools [data-add="text"]');
+await P.page.fill('#osdText', 'TORNADO WARNING\nMoore, OK'); await P.page.press('#osdText', 'Tab');
+check('the text box is drawn in the frame as OBS will show it', await until(P.page, () => { const b = document.querySelector('.osd-box.el[data-src="2"] .osd-el'); return b && /TORNADO WARNING/.test(b.textContent) && [...b.querySelectorAll('div')].some(d => getComputedStyle(d).textTransform === 'uppercase'); }));
+await P.page.click('#osdTools [data-add="lower"]');
+await P.page.fill('#osdLowerTitle', 'Kyle B.'); await P.page.fill('#osdLowerSub', 'Moore, Oklahoma'); await P.page.press('#osdLowerSub', 'Tab');
+await P.page.click('#osdTools [data-add="clock"]');
+await P.page.selectOption('#osdProps select[data-prop="tz"]', 'America/Denver');
+check('the clock preview shows Mountain time', await until(P.page, () => / (MST|MDT)$/.test(document.querySelector('.osd-box.el[data-src="4"] .osd-el').textContent.trim())));
+await P.page.click('#osdSave');
+await until(P.page, () => !/unsaved/.test(document.querySelector('.lms-head').textContent));
+r = (await U.viewer.c.from('obs_layouts').select('data').eq('name', 'E2E set ' + tag).single()).data;
+const gt = r.data.scenes.find(x => x.name === 'Graphics Test');
+check('saved: text, lower third and clock with their settings', gt && gt.sources[2].text === 'TORNADO WARNING\nMoore, OK' && gt.sources[3].title === 'Kyle B.' && gt.sources[4].tz === 'America/Denver', gt);
+await send(['Graphics Test']);
+await until(O.page, () => !!document.querySelector('#obsbBuildAdd'), null, 20000);
+await O.page.click('#obsbBuildAdd');
+check('elements build done', await until(P.page, () => /Added 1 scene \(5 sources\)/.test(document.querySelector('#osdSendStatus').textContent), null, 20000), await P.page.textContent('#osdSendStatus'));
+const g = scn('Graphics Test');
+const txt = g && input(g.items[2].sourceName), low = g && input(g.items[3].sourceName), clk = g && input(g.items[4].sourceName);
+check('text, lower third and clock are Browser Sources on the NWTT element page, sized to their boxes', txt && txt.inputKind === 'browser_source' && /\/broadcast\/element\.html#e=/.test(txt.settings.url) && txt.settings.width === 600 && txt.settings.height === 93
+  && /^NWTT Text: TORNADO WARNING Moore, OK/.test(txt.inputName) && /^NWTT Lower third: Kyle B\./.test(low.inputName) && /^NWTT Clock/.test(clk.inputName), txt && { n: txt.inputName, s: txt.settings });
+const c1 = input(g.items[0].sourceName), c2 = input(g.items[1].sourceName);
+check('two colour slabs of one colour are separate sources; the earlier build\'s slab is untouched', c1 !== c2 && c1.settings.width === 1280 && c2.settings.width === 640 && input('NWTT Colour #0C1119').settings.width === 1280 && g.items[0].sourceName !== 'NWTT Colour #0C1119', [g.items[0].sourceName, g.items[1].sourceName]);
+// what OBS would load: the element page at the source's size
+const EL = await computer({ width: txt.settings.width, height: txt.settings.height });
+await EL.page.goto(txt.settings.url.replace(/^https?:\/\/[^/]+\//, SITE));
+check('the element page renders the text box (transparent page, text scaled to the source)', await until(EL.page, () => { const t = document.querySelector('#el div div'); return t && /TORNADO WARNING/.test(t.textContent) && Math.abs(parseFloat(t.style.fontSize) - 72 * 600 / 900) < 0.5 && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'; }));
+await EL.page.goto(low.settings.url.replace(/^https?:\/\/[^/]+\//, SITE));
+check('…and the lower third', await until(EL.page, () => /Kyle B\./.test(document.querySelector('#el').textContent) && /Moore, Oklahoma/.test(document.querySelector('#el').textContent)));
+await EL.page.goto(SITE + 'broadcast/element.html#e=nonsense');
+check('a broken element address says so instead of showing nothing', await until(EL.page, () => /incomplete/.test(document.body.textContent)));
+check('element pages: no script errors', !EL.errs.length, EL.errs);
+
+// ---------- the designer without a session (#/scenes): pick the session to send to ----------
+await P.page.evaluate(() => { location.hash = '#/live'; });
+await P.page.waitForSelector('#openScenes');
+await P.page.click('#openScenes');
+check('Live Map → "OBS Scene Designer" opens the designer, remembering the last session', await until(P.page, sid => location.hash === '#/live/' + sid + '/scenes' && document.querySelector('#osdSession') && document.querySelector('#osdSession').value === sid, SID, 20000));
+await P.page.selectOption('#osdSession', '');
+check('with no session picked, Send is disabled and the page says why', await until(P.page, () => document.querySelector('#osdSend').disabled && /Pick the broadcast session/.test(document.querySelector('#osdObsStatus').textContent) && location.hash === '#/scenes'));
+await P.page.selectOption('#osdSession', SID);
+check('picking the session again re-enables sending (no reload, layout kept)', await until(P.page, () => !document.querySelector('#osdSend').disabled && document.querySelectorAll('#osdScenes .osd-scene').length === 13, null, 20000));
+check('the sidebar search finds the designer', await P.page.evaluate(() => { const i = document.querySelector('#navFind'); i.value = 'lower third'; i.dispatchEvent(new Event('input')); return [...document.querySelectorAll('a')].some(a => a.getAttribute('href') === '#/scenes'); }));
+
 // ---------- declined ----------
 await until(P.page, () => !document.querySelector('#osdSend').disabled, null, 10000);
 const before = obs.scenes.length;

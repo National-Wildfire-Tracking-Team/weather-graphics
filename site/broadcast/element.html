@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>NWTT OBS element</title>
+<!-- A text box, lower third, clock or image from the OBS scene designer, loaded by OBS as a Browser Source sized to its box.
+     The element's settings are in the URL fragment (#e=…); nothing is fetched except an image's own https URL. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;700&family=Barlow+Condensed:wght@500;600;700&family=Oswald:wght@500;700&family=Merriweather:ital,wght@0,400;0,700;1,400;1,700&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #el { position: absolute; inset: 0; }
+  .bad { font: 600 16px system-ui, sans-serif; color: #F2453D; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="el"></div>
+<script src="/js/obselement.js"></script>
+<script>
+(function () {
+  const box = document.getElementById('el'); let stop = () => {};
+  function draw() {
+    stop();
+    let s = null; try { s = NWTTElement.parse(location.hash); } catch (e) {}
+    if (!s || !NWTTElement.KINDS.includes(s.kind) || !(s.w > 0)) { box.innerHTML = '<div class="bad">NWTT element: this source address is incomplete. Send the scene again from the OBS scene designer.</div>'; return; }
+    stop = NWTTElement.render(box, s, window.innerWidth / s.w);   // the box fills the Browser Source; sizes follow its width
+  }
+  window.addEventListener('resize', draw); window.addEventListener('hashchange', draw);
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(draw); draw();
+})();
+</script>
+</body>
+</html>

@@ -2,9 +2,12 @@
    SRT / media feeds, web pages, colour backgrounds), save them as team layouts (obs_layouts) and send them to the
    session's OBS computer. The OBS bridge there shows the scenes, lets the broadcaster pick the real camera for each
    camera slot and adds them only after confirmation (obsbridge.js). Layouts are validated on the server
-   (bc_obs_clean_layout) on save and on send; sending needs session control (bc_obs_command 'build', producers only). */
+   (bc_obs_clean_layout) on save and on send; sending needs session control (bc_obs_command 'build', producers only).
+   Also at #/scenes (no session): design and save layouts, then pick the broadcast session to send to.
+   Text boxes, lower thirds, clocks and images are NWTT element pages (obselement.js, /broadcast/element.html) that
+   OBS loads as Browser Sources; the frame here draws them with the same renderer. */
 (function () {
-  const { h } = NS.ui, C = () => NS.Cloud;
+  const { h } = NS.ui, C = () => NS.Cloud, E = () => NS.ObsElement;
   const toast = (...a) => NS.ui.toast(...a);
   const FW = 1920, FH = 1080, SNAP = 10;
   const KINDS = {
@@ -13,11 +16,17 @@
     graphics: { label: 'Live graphics', color: '#F2453D', add: () => ({ kind: 'graphics', label: 'Live graphics', x: 0, y: 0, w: 1920, h: 1080 }) },
     media: { label: 'Reporter / SRT feed', color: '#A371F7', add: () => ({ kind: 'media', label: 'Field reporter', url: 'srt://', x: 960, y: 0, w: 960, h: 540 }) },
     browser: { label: 'Web page', color: '#D29922', add: () => ({ kind: 'browser', label: 'Web page', url: 'https://', x: 0, y: 0, w: 960, h: 540 }) },
-    color: { label: 'Colour background', color: '#6B7A90', add: () => ({ kind: 'color', label: 'Background', color: '#0C1119', x: 0, y: 0, w: 1920, h: 1080 }) }
+    color: { label: 'Colour background', color: '#6B7A90', add: () => ({ kind: 'color', label: 'Background', color: '#0C1119', x: 0, y: 0, w: 1920, h: 1080 }) },
+    text: { label: 'Text box', color: '#E8EDF3', el: true, add: () => Object.assign({ kind: 'text', label: '', x: 80, y: 80, w: 900, h: 140 }, E().DEFAULTS.text) },
+    lower: { label: 'Lower third', color: '#F2453D', el: true, add: () => Object.assign({ kind: 'lower', label: '', x: 80, y: 820, w: 1000, h: 150 }, E().DEFAULTS.lower) },
+    clock: { label: 'Clock', color: '#58A6FF', el: true, add: () => Object.assign({ kind: 'clock', label: '', x: 1440, y: 40, w: 440, h: 80 }, E().DEFAULTS.clock) },
+    image: { label: 'Image / logo', color: '#3FB950', el: true, add: () => Object.assign({ kind: 'image', label: 'Logo', x: 1640, y: 40, w: 240, h: 135 }, E().DEFAULTS.image) }
   };
+  const VIDEO = ['camera', 'media', 'map', 'graphics'];   // keep 16:9 when resizing
+  const TZ = [['', "OBS computer's time"], ['America/Los_Angeles', 'Pacific'], ['America/Denver', 'Mountain'], ['America/Phoenix', 'Arizona'], ['America/Chicago', 'Central'], ['America/New_York', 'Eastern'], ['America/Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Hawaii'], ['UTC', 'UTC']];
   const SPOTS = [['Full screen', 0, 0, 1920, 1080], ['Left half', 0, 0, 960, 1080], ['Right half', 960, 0, 960, 1080], ['Left ⅔', 0, 0, 1280, 1080], ['Right ⅓', 1280, 0, 640, 1080],
     ['Picture-in-picture ↘', 1392, 738, 480, 270], ['Picture-in-picture ↙', 48, 738, 480, 270], ['Picture-in-picture ↗', 1392, 72, 480, 270], ['Side-by-side left', 40, 270, 900, 506], ['Side-by-side right', 980, 270, 900, 506]];
-  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : KINDS[so.kind].label);
+  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : KINDS[so.kind].label);
   const full = (k, extra) => Object.assign(KINDS[k].add(), extra || {});
   const cam = (n, label, extra) => full('camera', Object.assign({ cam: n, label }, extra || {}));
   // The standard NWTT scenes (site/docs/obs-setup-guide.md §5) as a starting point. Live graphics sit on top of every
@@ -40,18 +49,40 @@
   const views = new Set();   // a route can render twice (hash change + sign-in); debug follows the one on screen
   NS.ObsScenes = { STANDARD, KINDS, get debug() { for (const v of views) { if (v.root.isConnected) return v; } return null; } };
   NS.ObsScenes.view = async function (sid) {
+    sid = sid || null;
     document.getElementById('main').className = 'view lmview';
     const root = h('div', { class: 'lms osd', id: 'obsScenes', style: 'display:flex;flex-direction:column;height:100%' });
     if (!C().signedIn()) { root.append(h('div', { class: 'empty', style: 'margin:24px' }, 'Sign in to design OBS scenes.')); return root; }
-    const sr = await C().client.from('broadcast_sessions').select('id,title,status,controller_id,channel_key').eq('id', sid).maybeSingle();
-    if (sr.error || !sr.data) { root.append(h('div', { class: 'empty', style: 'margin:24px' }, h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), ' ', sr.error ? C().msg(sr.error) : 'Session not found.')); return root; }
-    const sync = { id: sid, session: sr.data, me: () => C().user && C().user.id, isController() { return !!(this.session.controller_id && this.session.controller_id === this.me()); } };
     const canEdit = C().can('admin', 'producer');
-    const obs = new NS.ObsRemote.ObsRemote(sync);
-    obs.start().catch(e => toast('OBS remote control: ' + C().msg(e), 'err'));
+    // The broadcast session to send to (its OBS computer). Layouts belong to the team, not to a session, so the designer
+    // also works without one (#/scenes); switching session keeps the layout being edited.
+    let sync = null, obs = null, offObs = null, sessions = [];
+    const ssKey = 'nwtt.obsscenes.session', COLS = 'id,title,status,controller_id,channel_key';
+    async function loadSessions() {
+      const r = await C().client.from('broadcast_sessions').select(COLS).not('status', 'in', '(ended,archived)').order('updated_at', { ascending: false }).limit(50);
+      sessions = r.data || [];
+    }
+    async function setSession(id, quiet) {
+      if (obs) { obs.stop(); if (offObs) offObs(); } sync = null; obs = null; offObs = null;
+      if (id) {
+        const r = await C().client.from('broadcast_sessions').select(COLS).eq('id', id).maybeSingle();
+        if (r.error || !r.data) { if (!quiet) toast(r.error ? C().msg(r.error) : 'Session not found.', 'err'); id = null; }
+        else {
+          sync = { id, session: r.data, me: () => C().user && C().user.id, isController() { return !!(this.session.controller_id && this.session.controller_id === this.me()); } };
+          obs = new NS.ObsRemote.ObsRemote(sync);
+          obs.start().catch(e => toast('OBS remote control: ' + C().msg(e), 'err'));
+          offObs = obs.on(() => { if (!disposed) drawHead(); });
+          if (!sessions.some(x => x.id === id)) sessions.unshift(r.data);
+        }
+      }
+      sid = id; if (id) { try { localStorage.setItem(ssKey, id); } catch (e) {} }
+      const want = id ? '#/live/' + id + '/scenes' : '#/scenes';
+      if (/^#\/(scenes|live\/[^/]+\/scenes)$/.test(location.hash) && location.hash !== want) history.replaceState(null, '', want);   // still on the designer: no re-render, keeps unsaved edits
+      if (cur) drawHead();
+    }
 
     // ---------- state ----------
-    let layouts = [], cur = null, scene = 0, sel = null, dirty = false, sending = null, disposed = false;
+    let layouts = [], cur = null, scene = 0, sel = null, dirty = false, sending = null, disposed = false, stops = [];
     const lsKey = 'nwtt.obsscenes.layout';
     async function loadLayouts() {
       const r = await C().client.from('obs_layouts').select('id,name,data,updated_at,updated_by').is('deleted_at', null).order('name');
@@ -75,9 +106,11 @@
 
     function drawAll() { drawHead(); drawScenes(); drawTools(); drawFrame(); drawProps(); }
     function drawHead() {
-      const b = obs.bridge(), why = obs.reason(), ctl = sync.isController();
-      put(head, 
-        h('a', { class: 'btn sm', href: '#/live/' + sid }, '← Live Map'), h('h1', {}, 'OBS scenes'), h('b', {}, sync.session.title),
+      const b = obs && obs.bridge(), why = obs ? obs.reason() : 'Pick the broadcast session whose OBS computer gets these scenes', ctl = !!sync && sync.isController();
+      put(head,
+        sid ? h('a', { class: 'btn sm', href: '#/live/' + sid }, '← Live Map') : h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('h1', {}, 'OBS scene designer'),
+        h('select', { id: 'osdSession', 'aria-label': 'Broadcast session to send to', title: 'The broadcast session whose OBS computer gets the scenes', onchange: e => setSession(e.target.value || null) },
+          h('option', { value: '' }, '— send to which session? —'), sessions.map(x => h('option', { value: x.id, selected: x.id === sid }, x.title + (x.status === 'live' ? ' (LIVE)' : '')))),
         h('select', { id: 'osdLayout', 'aria-label': 'Layout', onchange: async e => { if (dirty && !(await NS.ui.confirm('Discard changes', 'Open another layout and lose the unsaved changes?', 'Discard', true))) { drawHead(); return; } open(layouts.find(l => l.id === e.target.value)); } },
           layouts.map(l => h('option', { value: l.id, selected: cur && (l.id === cur.id || (cur.builtin && l.builtin && !cur.id && cur.from === l.name)) }, l.builtin ? l.name + ' (built-in)' : l.name))),
         cur ? h('input', { type: 'text', id: 'osdName', value: cur.name, 'aria-label': 'Layout name', disabled: !canEdit, style: 'width:200px', oninput: e => { cur.name = e.target.value; dirty = true; } }) : null,
@@ -87,9 +120,9 @@
         canEdit && cur && cur.id ? h('button', { class: 'btn sm danger', id: 'osdDelete', onclick: del }, 'Delete') : null,
         h('span', { class: 'sp' }),
         h('span', { class: 'tag ' + (why ? 'err' : 'ok'), id: 'osdObsStatus' }, why || 'OBS: ' + b.label + ' connected'),
-        !ctl && canEdit ? h('button', { class: 'btn sm', id: 'osdControl', onclick: takeControl }, 'Take control') : null,
+        sync && !ctl && canEdit ? h('button', { class: 'btn sm', id: 'osdControl', onclick: takeControl }, 'Take control') : null,
         canEdit ? h('button', { class: 'btn primary', id: 'osdSend', disabled: !!sending || !!why || !ctl, title: why || (!ctl ? 'Take control of the session to send scenes to OBS.' : ''), onclick: sendDialog }, sending ? 'Waiting for OBS…' : 'Send to OBS…') : null,
-        h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(obs) }, 'OBS links…'));
+        obs ? h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(obs) }, 'OBS links…') : null);
     }
     function drawScenes() {
       const sc = cur.data.scenes;
@@ -117,18 +150,20 @@
 
     // ---------- the 16:9 frame: drag to move, corner handle to resize ----------
     function drawFrame() {
-      if (!cur) return; const k = scale();
+      if (!cur) return; const k = scale(); stops.forEach(f => f()); stops = [];
       put(frame, ...S().sources.map((so, i) => {
         const d = KINDS[so.kind], pass = so.kind === 'graphics' && i !== sel;   // live graphics are transparent in OBS: clicks go through (select it in the list)
-        const box = h('div', { class: 'osd-box' + (i === sel ? ' sel' : '') + (so.hidden ? ' hidden' : '') + (pass ? ' pass' : ''), 'data-src': i, title: name(so),
+        const inner = d.el ? h('div', { class: 'osd-el' }) : null;   // text / lower third / clock / image: drawn exactly as OBS will show it
+        if (inner) stops.push(E().render(inner, so, k));
+        const box = h('div', { class: 'osd-box' + (d.el ? ' el' : '') + (i === sel ? ' sel' : '') + (so.hidden ? ' hidden' : '') + (pass ? ' pass' : ''), 'data-src': i, title: name(so),
           style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;z-index:' + (i + 1) + ';--c:' + (so.kind === 'color' ? so.color : d.color) },
-          h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, d.label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h)),
+          inner, h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, d.label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h)),
           canEdit ? h('span', { class: 'osd-handle', 'data-handle': i }) : null);
         if (canEdit) box.addEventListener('pointerdown', e => drag(e, i, e.target.classList.contains('osd-handle')));
         else box.addEventListener('pointerdown', () => { sel = i; drawFrame(); drawProps(); });
         return box;
       }), h('div', { class: 'osd-guide v' }), h('div', { class: 'osd-guide hz' }));
-      if (!S().sources.length) frame.append(h('div', { class: 'osd-empty' }, canEdit ? 'Add a camera, the live map, live graphics or a feed above.' : 'No sources in this scene.'));
+      if (!S().sources.length) frame.append(h('div', { class: 'osd-empty' }, canEdit ? 'Add a camera, the live map, live graphics, a feed, text or a lower third above.' : 'No sources in this scene.'));
     }
     function snap(v, size, edges) { const s = Math.round(v / SNAP) * SNAP; for (const e of edges) { if (Math.abs(v - e) < 16) return e; if (Math.abs(v + size - e) < 16) return e - size; } return s; }
     function drag(e, i, resize) {
@@ -139,8 +174,8 @@
         const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k; if (Math.abs(dx) + Math.abs(dy) > 2) moved = true; if (!moved) return;
         if (resize) {
           let w = Math.max(40, Math.round((o.w + dx) / SNAP) * SNAP), hh = Math.max(24, Math.round((o.h + dy) / SNAP) * SNAP);
-          if (ev.shiftKey || so.kind === 'camera' || so.kind === 'media' || so.kind === 'map' || so.kind === 'graphics') hh = Math.round(w * 9 / 16);   // keep 16:9 (hold Shift for others)
-          if (Math.abs(o.x + w - FW) < 16) { w = FW - o.x; if (so.kind !== 'browser' && so.kind !== 'color') hh = Math.round(w * 9 / 16); }
+          if (ev.shiftKey || VIDEO.includes(so.kind)) hh = Math.round(w * 9 / 16);   // keep 16:9 (hold Shift for others)
+          if (Math.abs(o.x + w - FW) < 16) { w = FW - o.x; if (VIDEO.includes(so.kind)) hh = Math.round(w * 9 / 16); }
           so.w = Math.min(w, 3840); so.h = Math.min(hh, 2160);
         } else {
           so.x = snap(o.x + dx, so.w, [0, FW]); so.y = snap(o.y + dy, so.h, [0, FH]);
@@ -152,7 +187,7 @@
         el.querySelector('.osd-lbl span').textContent = KINDS[so.kind].label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h;
         frame.classList.toggle('gx', Math.abs(so.x + so.w / 2 - FW / 2) < 1); frame.classList.toggle('gy', Math.abs(so.y + so.h / 2 - FH / 2) < 1);
       };
-      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); frame.classList.remove('gx', 'gy'); if (moved) touch(); drawProps(); };
+      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); frame.classList.remove('gx', 'gy'); if (moved) touch(); if (moved && resize && KINDS[so.kind].el) drawFrame(); drawProps(); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
     }
     frame.addEventListener('pointerdown', e => { if (e.target === frame) { sel = null; drawFrame(); drawProps(); } });
@@ -163,11 +198,34 @@
       if (!so) { put(right, h('h3', {}, 'Source'), h('p', { class: 'hint' }, 'Click a source in the frame to edit it, drag to move it, drag its corner to resize. Live graphics let clicks through (they are transparent in OBS): pick them in the list below.'), layerList()); return; }
       const num = (k, lbl) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'number', step: 10, value: so[k], disabled: ro, 'data-prop': k, onchange: e => { so[k] = Math.round(+e.target.value || 0); touch(); drawFrame(); } }));
       const set = (k, v) => { so[k] = v; touch(); drawFrame(); };
+      const chk = (k, lbl) => h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', checked: !!so[k], disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.checked) }), ' ' + lbl);
+      const pick = (k, lbl, opts) => h('label', { class: 'osd-num' }, lbl, h('select', { disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.value) }, opts.map(([v, l]) => h('option', { value: v, selected: (so[k] || '') === v }, l))));
+      const colorIn = (k, lbl) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'color', value: so[k] || '#FFFFFF', disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.value.toUpperCase()) }));
+      const numK = (k, lbl, step, min, max) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'number', step, min, max, value: so[k], disabled: ro, 'data-prop': k, onchange: e => { so[k] = Math.max(min, Math.min(max, Math.round(+e.target.value || 0))); touch(); drawFrame(); } }));
+      const style = () => h('div', { class: 'osd-style' },
+        h('div', { class: 'osd-nums' }, pick('font', 'Font', E().FONTS), numK('size', 'Size', 2, 8, 400), colorIn('color', 'Colour'),
+          pick('align', 'Align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]), pick('valign', 'Vertical', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']])),
+        h('div', { class: 'osd-checks' }, chk('bold', 'Bold'), chk('italic', 'Italic'), chk('upper', 'CAPITALS'), chk('shadow', 'Shadow')),
+        h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdBgOn', checked: !!so.bg, disabled: ro, onchange: e => { so.bg = e.target.checked ? '#0C1119' : ''; touch(); drawFrame(); drawProps(); } }), ' Background box'),
+        so.bg ? h('div', { class: 'osd-nums' }, colorIn('bg', 'Box colour'),
+          h('label', { class: 'osd-num' }, 'Opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: so.bgAlpha, disabled: ro, 'data-prop': 'bgAlpha', oninput: e => { so.bgAlpha = +e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() })),
+          numK('pad', 'Padding', 2, 0, 200)) : null);
+      const elHint = h('p', { class: 'hint' }, 'OBS shows this through an NWTT page (Browser Source), so it looks the same on every computer. To change it later, edit it here and send the scene again.');
       put(right, h('h3', {}, KINDS[so.kind].label),
-        h('label', { class: 'hint', for: 'osdLabel' }, 'Name in OBS'), h('input', { type: 'text', id: 'osdLabel', value: so.label, maxlength: 60, disabled: ro, style: 'width:100%', oninput: e => { so.label = e.target.value; dirty = true; }, onchange: () => { touch(); drawFrame(); } }),
+        h('label', { class: 'hint', for: 'osdLabel' }, KINDS[so.kind].el ? 'Name in OBS (optional)' : 'Name in OBS'), h('input', { type: 'text', id: 'osdLabel', value: so.label, maxlength: 60, disabled: ro, style: 'width:100%', oninput: e => { so.label = e.target.value; dirty = true; }, onchange: () => { touch(); drawFrame(); } }),
         so.kind === 'camera' ? h('div', {}, h('label', { class: 'hint', for: 'osdCam' }, 'Camera slot'), h('select', { id: 'osdCam', disabled: ro, onchange: e => set('cam', +e.target.value) }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => h('option', { value: n, selected: so.cam === n }, 'Camera ' + n))),
           h('p', { class: 'hint' }, 'The same slot in several scenes is the same camera. The broadcaster picks the real camera for each slot on the OBS computer.')) : null,
-        so.kind === 'media' || so.kind === 'browser' ? h('div', {}, h('label', { class: 'hint', for: 'osdUrl' }, so.kind === 'media' ? 'Feed address (srt://, rtmp://, rtsp:// or https://)' : 'Page address (https://)'),
+        so.kind === 'text' ? h('div', {}, h('label', { class: 'hint', for: 'osdText' }, 'Text'),
+          h('textarea', { id: 'osdText', rows: 3, maxlength: 500, disabled: ro, style: 'width:100%;resize:vertical', oninput: e => { so.text = e.target.value; dirty = true; drawFrame(); }, onchange: () => { touch(); drawProps(); } }, so.text), style(), elHint) : null,
+        so.kind === 'lower' ? h('div', {}, h('label', { class: 'hint', for: 'osdLowerTitle' }, 'Name / headline'),
+          h('input', { type: 'text', id: 'osdLowerTitle', value: so.title, maxlength: 80, disabled: ro, style: 'width:100%', oninput: e => { so.title = e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() }),
+          h('label', { class: 'hint', for: 'osdLowerSub' }, 'Line under it'),
+          h('input', { type: 'text', id: 'osdLowerSub', value: so.sub, maxlength: 120, disabled: ro, style: 'width:100%', oninput: e => { so.sub = e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() }),
+          h('div', { class: 'osd-nums' }, colorIn('accent', 'Accent colour')), elHint) : null,
+        so.kind === 'clock' ? h('div', {}, h('div', { class: 'osd-nums' }, pick('tz', 'Time zone', TZ)),
+          h('div', { class: 'osd-checks' }, chk('h24', '24-hour'), chk('secs', 'Seconds'), chk('zone', 'Zone (e.g. MST)')), style(), elHint) : null,
+        so.kind === 'image' ? h('div', { class: 'osd-nums' }, pick('fit', 'Fit', [['contain', 'Fit inside'], ['cover', 'Fill (crop)']])) : null,
+        so.kind === 'media' || so.kind === 'browser' || so.kind === 'image' ? h('div', {}, h('label', { class: 'hint', for: 'osdUrl' }, so.kind === 'media' ? 'Feed address (srt://, rtmp://, rtsp:// or https://)' : so.kind === 'image' ? 'Image address (https://: PNG, JPG, SVG, GIF or WebP; transparent PNG works)' : 'Page address (https://)'),
           h('input', { type: 'text', id: 'osdUrl', value: so.url, disabled: ro, style: 'width:100%', onchange: e => set('url', e.target.value.trim()) }),
           so.kind === 'media' ? h('p', { class: 'hint' }, 'For a field reporter, the SRT read address from the relay. It is stored in the layout, visible to the team.') : null) : null,
         so.kind === 'color' ? h('div', {}, h('label', { class: 'hint', for: 'osdColor' }, 'Colour'), h('input', { type: 'color', id: 'osdColor', value: so.color, disabled: ro, onchange: e => set('color', e.target.value.toUpperCase()) })) : null,
@@ -209,13 +267,13 @@
       await loadLayouts(); dirty = false; open(STANDARD); dirty = false; drawHead();
     }
     async function takeControl() {
-      const r = await C().client.rpc('bc_acquire_control', { p_session: sid }); if (r.error) { toast(C().msg(r.error), 'err'); return; }
+      if (!sync) return; const r = await C().client.rpc('bc_acquire_control', { p_session: sid }); if (r.error) { toast(C().msg(r.error), 'err'); return; }
       sync.session = Object.assign(sync.session, { controller_id: r.data.controller_id }); toast('You control this session.', 'ok'); drawHead();
     }
 
     // ---------- send to OBS ----------
     async function sendDialog() {
-      const b = obs.bridge(); if (!b) return;
+      const b = obs && obs.bridge(); if (!b) return;
       const boxes = cur.data.scenes.map((x, i) => h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', checked: true, 'data-send': i }), ' ' + x.name + ' ', h('span', { class: 'hint' }, '(' + x.sources.length + ' sources)')));
       const taken = new Set(obs.scenes().map(x => x.name)), dup = cur.data.scenes.filter(x => taken.has(x.name)).map(x => x.name);
       const ok = await NS.ui.dialog('Send scenes to OBS', h('div', { style: 'width:560px;max-width:88vw' },
@@ -242,14 +300,17 @@
     // ---------- boot ----------
     try { await loadLayouts(); } catch (e) { put(root, h('div', { class: 'empty', style: 'margin:24px' }, h('a', { class: 'btn sm', href: '#/live/' + sid }, '← Live Map'), ' ', C().msg(e))); return root; }
     let last = null; try { last = localStorage.getItem(lsKey); } catch (e) {}
+    let s0 = sid; if (!s0) { try { s0 = localStorage.getItem(ssKey); } catch (e) {} }
+    await loadSessions(); if (!sid && s0 && !sessions.some(x => x.id === s0)) s0 = null;
+    await setSession(s0, !sid);
     open(layouts.find(l => l.id === last) || STANDARD);
-    obs.on(() => { if (!disposed) drawHead(); });
     const poll = setInterval(async () => {
-      if (!root.isConnected) { disposed = true; clearInterval(poll); obs.stop(); views.delete(me); return; }
-      const r = await C().client.from('broadcast_sessions').select('controller_id,status').eq('id', sid).maybeSingle();
-      if (r.data && r.data.controller_id !== sync.session.controller_id) { sync.session.controller_id = r.data.controller_id; drawHead(); }
+      if (!root.isConnected) { disposed = true; clearInterval(poll); if (obs) obs.stop(); stops.forEach(f => f()); views.delete(me); return; }
+      if (!sync) return; const sy = sync;
+      const r = await C().client.from('broadcast_sessions').select('controller_id,status').eq('id', sy.id).maybeSingle();
+      if (r.data && sy === sync && r.data.controller_id !== sy.session.controller_id) { sy.session.controller_id = r.data.controller_id; drawHead(); }
     }, 5000);
-    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, obs };
+    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, obs: () => obs, sid: () => sid };
     views.add(me);
     return root;
   };

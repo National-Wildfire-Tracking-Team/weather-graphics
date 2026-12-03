@@ -21,7 +21,12 @@ Producers switch OBS scenes and show / hide sources (cameras, reporters, the map
 - Revoke a link in **OBS control…** if it leaks. Closing the dock only stops remote control; the stream is unaffected.
 
 ## Build OBS scenes from Graphics Studio (scene designer)
-Lay out OBS scenes on a 16:9 frame and send them to the OBS computer. Live Map Studio → **OBS scenes…** (or the Deck's OBS panel → **Scenes…**, or `#/live/<session>/scenes`).
+Lay out OBS scenes on a 16:9 frame and send them to the OBS computer. Open it from:
+- the **Live Map** tab → **OBS Scene Designer** (top of the page), or **OBS scenes** on a session's row;
+- the sidebar → **Live production → OBS Scene Designer**, or type "scenes" / "lower third" in *Find a page or tool*;
+- Live Map Studio → **OBS scenes…**, the graphics console → **OBS scenes**, or the Deck's OBS panel → **Scene designer…**.
+
+Layouts belong to the team, not to a session. Pick the broadcast session to send to in the **send to which session?** menu at the top; you can design and save without one.
 
 1. **Start from a layout.** **NWTT standard scenes (built-in)** has scenes 00–10 from the setup guide. Or open a team layout.
 2. **Edit.** Pick a scene on the left (**+ Scene**, **Duplicate**, ↑ ↓, rename). Add sources from the bar above the frame:
@@ -29,6 +34,12 @@ Lay out OBS scenes on a 16:9 frame and send them to the OBS computer. Live Map S
    - **Live map** is this session's live map output. **Live graphics** is this session's graphics output (transparent while nothing is on air).
    - **Reporter / SRT feed**: an `srt://`, `rtmp(s)://`, `rtsp://` or `https://` address, e.g. a reporter's SRT read address from the relay. It is stored in the layout, so the team can see it.
    - **Web page** (`https://` only) and **Colour background**.
+   - **Text box**: your text (several lines are fine), font (Oswald, Barlow Condensed, Barlow, Merriweather, Roboto Mono), size, colour, alignment, bold / italic / CAPITALS / shadow, and an optional background box (colour, opacity, padding).
+   - **Lower third**: the NWTT name strap (dark slab, red accent bar), a name or headline and a line under it; the accent colour can change. Text sizes follow the box height.
+   - **Clock**: the time in a chosen zone (Pacific … Eastern, Alaska, Hawaii, UTC, or the OBS computer's own time), 12 / 24-hour, seconds, zone name (e.g. MST), with the same text styling as a text box.
+   - **Image / logo**: an `https://` image (PNG, JPG, SVG, GIF, WebP; transparent PNGs stay transparent), fitted inside the box or filling it.
+
+   Text boxes, lower thirds, clocks and images are drawn in the frame exactly as OBS will show them. In OBS they are Browser Sources on an NWTT page (`/broadcast/element.html`), so fonts look the same on Windows and Mac. To change one later (e.g. new reporter name), edit it in the designer and send the scene again: the old scene stays and the new one is added with " (2)".
 3. **Arrange.** Drag a source to move it (10 px snap, edges and centre). Drag its corner to resize: cameras, feeds, the map and graphics keep 16:9; hold Shift to keep 16:9 for the others. Use **Place** presets (full screen, halves, picture-in-picture corners, side-by-side) or type X / Y / size. **Forward / Backward** change stacking. The list shows the top source first. **Hidden in OBS at first** adds a source switched off, ready to show from the Deck. Live graphics let clicks through on the frame (they are transparent in OBS); select them in the list.
 4. **Save** stores the layout for the whole team (producers and administrators edit; everyone can view). Every layout is checked on the server: at most 20 scenes and 24 sources per scene, unique scene names, only the allowed source types and addresses.
 5. **Send to OBS…** needs session control and a connected OBS bridge. Tick the scenes to send.
@@ -38,5 +49,6 @@ What the build does in OBS:
 - **Only adds.** New scenes are created; when a name is taken, " (2)" is added. Nothing is deleted, renamed or switched, and existing sources are only reused, never changed.
 - Positions are scaled to OBS's canvas (e.g. 1280×720). Cameras and feeds fit inside their box; other sources stretch to it.
 - The live map and live graphics become one Browser Source each (`NWTT Live Map`, `NWTT Live Graphics`), shared by all scenes. Each build issues fresh 72-hour output links for them (counted in the 10 active outputs per session). The links go to the OBS computer once and are never readable from the command queue.
-- New sources are named `NWTT …` and remembered by that bridge. A later build refreshes their settings (e.g. a new output link) instead of making duplicates. A new camera source can be pointed at a device in the dock (**New camera sources**).
+- New sources are named `NWTT …` and remembered by that bridge. A later build reuses the live map / live graphics / camera sources it made (refreshing the output link) instead of making duplicates; every other source (text, colours, feeds, web pages) gets its own new source, so two with the same name never overwrite each other. A new camera source can be pointed at a device in the dock (**New camera sources**).
+- After an update of Graphics Studio, refresh the dock on the OBS computer (right-click it → Refresh) so it knows the newest source types; an old dock declines scenes it cannot build.
 - A build waits up to 15 minutes for the broadcaster. Only one build per bridge can wait at a time, and none while remote control is switched off.

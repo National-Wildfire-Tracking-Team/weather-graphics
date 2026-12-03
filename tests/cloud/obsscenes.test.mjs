@@ -34,6 +34,25 @@ await bad('25 sources in a scene', { scenes: [{ name: 'a', sources: Array.from({
 r = await rpc('producer', 'bc_obs_clean_layout', { p: { scenes: [{ name: 'a', sources: [src('map', { evil: '<script>', url: 'https://x' })] }] } });
 check('unknown fields are dropped', !r.error && !('evil' in r.data.scenes[0].sources[0]) && !('url' in r.data.scenes[0].sources[0]), r.data);
 
+// text boxes, lower thirds, clocks, images
+r = await rpc('producer', 'bc_obs_clean_layout', { p: { scenes: [{ name: 'els', sources: [
+  src('text', { text: 'TORNADO WARNING\n<b>Moore</b>', font: 'Oswald', size: 72.4, color: '#ffffff', bold: true, upper: true, align: 'center', valign: 'top', bg: '#0c1119', bgAlpha: 0.856, pad: 16, onclick: 'x' }),
+  src('lower', { title: '  Kyle  ', sub: 'Moore, OK', accent: '#f2453d' }),
+  src('clock', { tz: 'America/Denver', h24: true, secs: 'yes', zone: true, font: 'Roboto Mono', size: 44 }),
+  src('image', { url: 'https://example.org/logo.png', fit: 'cover' })] }] } });
+const els = r.data && r.data.scenes[0].sources;
+check('text box: text kept as typed (plain), style normalised, unknown fields dropped', !r.error && els[0].text === 'TORNADO WARNING\n<b>Moore</b>' && els[0].size === 72 && els[0].color === '#FFFFFF' && els[0].bg === '#0C1119' && els[0].bgAlpha === 0.86 && els[0].align === 'center' && els[0].valign === 'top' && !('onclick' in els[0]), r.error ? errOf(r) : els && els[0]);
+check('lower third, clock (non-boolean "secs" → false) and image are normalised', !r.error && els[1].title === 'Kyle' && els[1].accent === '#F2453D' && els[2].tz === 'America/Denver' && els[2].h24 === true && els[2].secs === false && els[3].fit === 'cover', els);
+await bad('empty text box', { scenes: [{ name: 'a', sources: [src('text', { text: '  ' })] }] }, /needs text/);
+await bad('501-character text', { scenes: [{ name: 'a', sources: [src('text', { text: 'x'.repeat(501) })] }] }, /500/);
+await bad('font not on the list', { scenes: [{ name: 'a', sources: [src('text', { text: 'a', font: 'Comic Sans; color:red' })] }] }, /font/);
+await bad('text size 1000', { scenes: [{ name: 'a', sources: [src('text', { text: 'a', size: 1000 })] }] }, /size/);
+await bad('box opacity 3', { scenes: [{ name: 'a', sources: [src('text', { text: 'a', bgAlpha: 3 })] }] }, /range/);
+await bad('lower third without a name', { scenes: [{ name: 'a', sources: [src('lower', { title: '' })] }] }, /lower third/);
+await bad('clock time zone with odd characters', { scenes: [{ name: 'a', sources: [src('clock', { tz: '../../etc' })] }] }, /time zone/);
+await bad('http image', { scenes: [{ name: 'a', sources: [src('image', { url: 'http://example.org/a.png' })] }] }, /https/);
+await bad('data: image', { scenes: [{ name: 'a', sources: [src('image', { url: 'data:image/svg+xml,<svg onload=alert(1)>' })] }] }, /https/);
+
 // ---- team layouts
 r = await U.producer.c.from('obs_layouts').insert({ name: '  Severe set ' + tag, data: good }).select().single();
 const LAY = r.data; check('a producer saves a layout (validated on save)', !r.error && LAY.name === 'Severe set ' + tag && LAY.data.scenes[0].sources[1].x === 1392 && LAY.data.name === LAY.name, errOf(r));
