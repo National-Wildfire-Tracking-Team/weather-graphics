@@ -16,7 +16,12 @@ check('point value is a plausible gust (0-150 mph)', hr.v >= 0 && hr.v < 150, hr
 const gfs = await ev(async () => { const p = NS.Providers.find(x => x.id === 'model-gfs-temp'); const d = await p.fetch({ fhr: 24 }); return { meta: d.meta, img: d.tiles[0].image.slice(0, 16), c: d.coordinates, n: d.tiles.length, tc: d.tiles.every(t => t.coordinates.length === 4) }; });
 check('GFS 2 m temperature F24 renders to georeferenced image patches', gfs.meta.fhr === 24 && /^data:image\/(webp|png)/.test(gfs.img) && gfs.n >= 1 && gfs.tc, { n: gfs.n, img: gfs.img });
 check('GFS has no snowfall field (not invented from a snow ratio)', await ev(() => !NS.Providers.some(p => p.id === 'model-gfs-snow')));
-check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,GFS,GFS,GFS,GFS'));
+const rot = await ev(async () => { const run = await NS.Models.latestRun('hrrr'), a = await NS.Models.loadField('hrrr', 'rot', run, 2), c = await NS.Models.loadField('hrrr', 'rot', run, 5);
+  let mono = true; for (let i = 0; i < c.values.length; i++) if (c.values[i] < a.values[i]) { mono = false; break; }
+  return { mono, inv: c.meta.inv, grid: c.grid.ni + 'x' + c.grid.nj, gfs: NS.Providers.some(p => p.id === 'model-gfs-rot'), f0: await NS.Models.loadField('hrrr', 'rot', run, 0).then(() => 'loaded', e => e.message) }; });
+check('HRRR rotation tracks = running max of 2-5 km updraft helicity from F01 (never less at a later hour)', rot.mono && /^MXUPHL 2-5 km: highest of the hourly maxima F01–F05$/.test(rot.inv) && rot.grid === '1799x1059', rot);
+check('rotation tracks are HRRR-only and start at F01', !rot.gfs && /starts at forecast hour 1/.test(rot.f0), rot.f0);
+check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,HRRR,GFS,GFS,GFS,GFS'));
 
 console.log('Weather data › Model Forecasts page');
 await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });

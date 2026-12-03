@@ -31,6 +31,7 @@ class Bad extends Error { constructor(msg: string, public status = 400) { super(
 function check(q: any) {
   const M = C.MODELS[q.model], F = C.FIELDS[q.field];
   if (!M || !F || !F.models.includes(q.model)) throw new Bad('Unknown model or field.');
+  if (F.track) throw new Bad(F.name + ' combines every hour of the run and is drawn in the browser, not cached here.');
   const run = +q.run, fhr = +q.fhr, min = +q.min || 0;
   if (!Number.isInteger(run) || run % (M.cycle * C.HOUR) || run > Date.now() || run < Date.now() - 4 * DAY) throw new Bad('Run must be a ' + M.name + ' run time from the last 4 days.');
   if (!M.hours(run).includes(fhr) || (F.noF0 && fhr === 0)) throw new Bad('Forecast hour ' + fhr + ' is not part of that run.');

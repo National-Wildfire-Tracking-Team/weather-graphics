@@ -30,6 +30,8 @@
     temp: { stops: [[-20, '#F0C8F0'], [-10, '#C58FE0'], [0, '#8C5AD0'], [10, '#4B3FBF'], [20, '#2F6FD8'], [32, '#5FC0EC'], [40, '#3FBF9F'], [50, '#62CC4A'], [60, '#D2E64A'], [70, '#F7C63D'], [80, '#F2703A'], [90, '#D6283F'], [100, '#A8179F'], [110, '#F0B0E8']], ticks: [0, 20, 32, 50, 70, 90, 110] },
     refc: { step: true, fade: 5, stops: [[5, '#04E9E7'], [10, '#019FF4'], [15, '#0300F4'], [20, '#02FD02'], [25, '#01C501'], [30, '#008E00'], [35, '#FDF802'], [40, '#E5BC00'], [45, '#FD9500'], [50, '#FD0000'], [55, '#D40000'], [60, '#BC0000'], [65, '#F800FD'], [70, '#9854C6']], min: 10, ticks: [10, 20, 30, 40, 50, 60, 70] },
     qpf: { stops: [[0.01, '#9ADBF2'], [0.1, '#4FC3E8'], [0.25, '#3FBF7F'], [0.5, '#6FD04A'], [0.75, '#B5E04A'], [1, '#F2E84A'], [1.5, '#F59A3A'], [2, '#E8453D'], [3, '#C2185B'], [4, '#A8179F'], [6, '#6A3FD0']], min: 0.01, ticks: [0.1, 0.5, 1, 2, 3, 4, 6], log: true },
+    // updraft helicity (m²/s²): ~25 = weak rotating updraft, 75+ = model supercell, 150+ = strong, long-lived rotation
+    uh: { step: true, fade: 8, stops: [[25, '#7FD8D2'], [50, '#3FBF7F'], [75, '#F2E84A'], [100, '#F59A3A'], [150, '#E8453D'], [200, '#C2185B'], [300, '#A8179F'], [400, '#E8B0F0']], min: 25, ticks: [25, 50, 75, 100, 150, 200, 300, 400] },
     snow: { stops: [[0.1, '#C6DBEF'], [1, '#9ECAE1'], [2, '#6BAED6'], [4, '#3182BD'], [6, '#08519C'], [8, '#7B4FB3'], [12, '#B04CE0'], [18, '#E04CA8'], [24, '#F2453D'], [36, '#F7C63D']], min: 0.1, ticks: [1, 2, 4, 8, 12, 18, 24, 36], log: true }
   };
   /* Fields: idx = regex on the .idx inventory line; conv = GRIB units -> display units. */
@@ -38,6 +40,9 @@
     temp: { name: 'Temperature (2 m)', title: 'TEMPERATURE (°F)', units: '°F', idx: /:TMP:2 m above ground:/, conv: v => (v - 273.15) * 9 / 5 + 32, scale: 'temp', models: ['hrrr', 'gfs'] },
     refc: { name: 'Simulated radar (composite reflectivity)', title: 'SIMULATED RADAR (DBZ)', units: 'dBZ', idx: /:REFC:entire atmosphere:/, conv: v => v, scale: 'refc', models: ['hrrr', 'gfs'] },
     qpf: { name: 'Total precipitation (since run start)', title: 'TOTAL PRECIPITATION (IN)', units: 'in', idx: /:APCP:surface:0-\d+ (hour|day) acc/, conv: v => v / 25.4, scale: 'qpf', models: ['hrrr', 'gfs'], noF0: true },
+    /* Rotation tracks: HRRR's hourly-maximum 2-5 km updraft helicity (MXUPHL), and at forecast hour N the highest value of
+       every hour from F01 to N ("track": swaths of the model's rotating storms, like the UH tracks on model sites). */
+    rot: { name: 'Rotation tracks (since run start)', title: 'ROTATION TRACKS · 2–5 KM UPDRAFT HELICITY (M²/S²)', units: 'm²/s²', idx: /:MXUPHL:5000-2000 m above ground:\d+-\d+ hour max/, conv: v => v, scale: 'uh', models: ['hrrr'], noF0: true, track: true },
     snow: { name: 'Total snowfall (since run start)', title: 'TOTAL SNOWFALL (IN)', units: 'in', idx: /:ASNOW:surface:0-\d+ (hour|day) acc/, conv: v => v * 39.3701, scale: 'snow', models: ['hrrr'], noF0: true }
   };
 
@@ -58,7 +63,7 @@
      HRRR (3 km) gets one pass; GFS (0.25°, already smooth) only for simulated radar. Value labels and city values
      always read the unsmoothed grid (NS.Models.value). */
   function smoothed(fld) {
-    const passes = fld.meta.model === 'hrrr' ? 1 : fld.meta.field === 'refc' ? 1 : 0;
+    const passes = FIELDS[fld.meta.field] && FIELDS[fld.meta.field].track ? 0 : fld.meta.model === 'hrrr' ? 1 : fld.meta.field === 'refc' ? 1 : 0;   // tracks are 1-3 cells wide: no blur (it would lower the peaks)
     if (!passes) return fld; if (fld._smooth) return fld._smooth;
     const { ni, nj } = fld.grid, wrap = fld.grid.type === 'latlon' && Math.abs(ni * Math.abs(fld.grid.di || 0) - 360) < 1;
     let a = Float32Array.from(fld.values), t = new Float32Array(a.length);
