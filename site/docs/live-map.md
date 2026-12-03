@@ -97,6 +97,7 @@ Open it from the Studio (**Open Producer Deck**, or **Copy Deck URL** for anothe
 - **Preview / Live switch:** in Preview mode buttons change the shared preview; in Live mode they change the live map directly (controller only, refused while locked).
 - Buttons show the **actual synchronized state** (ring and green dot = active), grey out with the reason when unavailable (no control, locked, nothing selected, unsupported product), and show small status badges (station, speed, counts).
 - **Show preview** opens a side panel with the ON AIR and PREVIEW maps, location search, warnings and the largest fires; pan and zoom the preview there. **Larger** enlarges it. **⛶** goes fullscreen.
+- **Graphics** (side panel): the session's graphics **Preview** and what is **ON AIR** (the same graphics as the session's graphics console). **+ From library** opens the shared library (shared projects, approved first; producers can untick *Approved only*, Graphics Editors see approved graphics only; non-16:9 graphics can't be picked). Picking one renders it at 1920×1080 and puts it in the graphics Preview with the usual options (transition, expiry, source) and the not-ready-to-air check. **Take Live / Update Live** and **Clear** ask for confirmation and need session control. The first pick loads the graphics engine, so it takes a few seconds.
 - **OBS URL…** creates an OBS output URL, lists outputs with their connection status and revokes them.
 - Keyboard shortcuts: any button can have one (set in Edit layout).
 

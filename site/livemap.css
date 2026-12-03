@@ -124,3 +124,17 @@ body.deck{background:#080B10;color:#E8EDF3;height:100%;overflow:hidden;user-sele
 .dk-obs-items{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
 .dk-obs-item{padding:5px 9px;border-radius:14px;border:1px solid #344056;background:#141B26;color:#9AA7B8;font:600 12px/1.2 Barlow,sans-serif;cursor:pointer}
 .dk-obs-item.on{border-color:#2EA043;color:#E8EDF3;background:#163020}
+/* Producer Deck: graphics panel (deckgraphics.js) */
+.dk-gfx{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--border,#263041)}
+.dk-gfx-slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dk-gfx-slot{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dk-gfx-img{position:relative;aspect-ratio:16/9;border-radius:6px;border:2px solid #344056;background:#0C1119 center/contain no-repeat;background-image:linear-gradient(45deg,#141b26 25%,transparent 25%,transparent 75%,#141b26 75%),linear-gradient(45deg,#141b26 25%,transparent 25%,transparent 75%,#141b26 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.dk-gfx-img[style*="url("]{background-size:contain;background-position:center}
+.dk-gfx-slot.pv .dk-gfx-img{border-color:#2EA043}
+.dk-gfx-slot.live .dk-gfx-img{border-color:#F2453D}
+.dk-gfx-name{font:600 13px/1.2 Barlow,sans-serif;color:#E8EDF3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;gap:4px;align-items:center}
+.dk-gfx-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;max-height:60vh;overflow:auto;padding:2px}
+.dk-gfx-card{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:6px;border-radius:8px;border:1px solid #344056;background:#1B2330;color:#E8EDF3;cursor:pointer;font:500 13px/1.2 Barlow,sans-serif}
+.dk-gfx-card:hover:not(:disabled){border-color:#2EA043}
+.dk-gfx-card:disabled{opacity:.5;cursor:not-allowed}
+.dk-gfx-thumb{width:100%;aspect-ratio:16/9;border-radius:4px;background:#0C1119 center/contain no-repeat;display:flex;align-items:center;justify-content:center;color:#6B7A90;font-size:12px}
