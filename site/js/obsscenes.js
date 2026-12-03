@@ -29,25 +29,77 @@
   const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : KINDS[so.kind].label);
   const full = (k, extra) => Object.assign(KINDS[k].add(), extra || {});
   const cam = (n, label, extra) => full('camera', Object.assign({ cam: n, label }, extra || {}));
-  // The standard NWTT scenes (site/docs/obs-setup-guide.md §5) as a starting point. Live graphics sit on top of every
-  // scene: the graphics console / Producer Deck decide what (if anything) shows there.
-  const STANDARD = { id: 'builtin:nwtt', builtin: true, name: 'NWTT standard scenes', data: { scenes: [
-    { name: '00 — Starting Soon', sources: [full('color', { label: 'Background' }), full('graphics')] },
-    { name: '01 — Breaking News', sources: [cam(1, 'Host camera'), full('graphics')] },
-    { name: '02 — Wildfire Coverage', sources: [full('map'), full('graphics')] },
-    { name: '03 — Severe Weather', sources: [full('map'), full('graphics')] },
-    { name: '04 — Hurricane Coverage', sources: [full('map'), full('graphics')] },
-    { name: '05 — Full-Screen Map', sources: [full('map'), full('graphics')] },
-    { name: '06 — Host + Map', sources: [full('map'), cam(1, 'Host camera', { x: 1392, y: 738, w: 480, h: 270 }), full('graphics')] },
-    { name: '07 — Correspondent', sources: [cam(2, 'Correspondent'), full('graphics')] },
-    { name: '08 — Official Briefing', sources: [cam(3, 'Briefing feed'), full('graphics')] },
-    { name: '09 — Technical Standby', sources: [full('color', { label: 'Background' }), full('graphics')] },
-    { name: '10 — Ending Coverage', sources: [full('color', { label: 'Background' }), full('graphics')] }] } };
+  /* ---------- built-in templates ----------
+     Each opens as an editable copy; Save keeps it as a team layout. Every scene ends with Live graphics on top (the
+     graphics console / Producer Deck decide what, if anything, shows there). Camera slots: 1 = host, 2 = reporter /
+     chaser / guest, 3 = briefing feed / second guest; the broadcaster maps them to real OBS sources when adding. */
+  const NAVY = '#0C1119', RED = '#F2453D';
+  const box = (x, y, w, h) => ({ x, y, w, h });
+  const PIP_R = box(1392, 738, 480, 270), PIP_L = box(48, 738, 480, 270), SIDE_L = box(40, 200, 900, 506), SIDE_R = box(980, 200, 900, 506);
+  const map = (b, o) => full('map', Object.assign({}, b || {}, o || {}));
+  const gfx = () => full('graphics');
+  const bg = (color) => full('color', { label: 'Background', color: color || NAVY });
+  const text = (t, b, o) => Object.assign(KINDS.text.add(), { text: t }, b, o || {});
+  const lower = (title, sub, b, o) => Object.assign(KINDS.lower.add(), { title, sub }, b || {}, o || {});
+  const clock = (b, o) => Object.assign(KINDS.clock.add(), b || {}, o || {});
+  const LT = box(80, 820, 1000, 150), LT_SMALL_L = box(40, 730, 900, 120), LT_SMALL_R = box(980, 730, 900, 120);
+  const CLOCK = box(1440, 40, 440, 80);
+  const title = (t, y) => text(t, box(160, y || 300, 1600, 300), { size: 120, align: 'center', bg: '', shadow: false });
+  const tagline = (t, y) => text(t, box(160, y || 620, 1600, 90), { font: 'Barlow Condensed', size: 44, color: '#9AA7B8', align: 'center', bold: false, bg: '', shadow: false });
+  const alert = (t) => text(t, box(60, 50, 1100, 200), { size: 68, bg: RED, bgAlpha: 0.95, pad: 28, valign: 'middle', shadow: false });
+  const info = (t) => text(t, box(1320, 200, 560, 700), { font: 'Barlow Condensed', size: 46, upper: false, valign: 'top', bg: NAVY, bgAlpha: 0.9, pad: 28, shadow: false });
+  function templates() {
+    return [
+      { id: 'builtin:nwtt', name: 'NWTT standard scenes', blurb: 'The 00–10 scene set from the OBS setup guide, with titles, lower thirds and clocks filled in.', data: { scenes: [
+        { name: '00 — Starting Soon', sources: [bg(), title('NWTT LIVE COVERAGE\nSTARTING SOON'), tagline('National Wildfire Tracking Team'), clock(box(740, 900, 440, 80)), gfx()] },
+        { name: '01 — Breaking News', sources: [cam(1, 'Host camera'), lower('Breaking news', 'Edit this line in the scene designer', LT), clock(CLOCK), gfx()] },
+        { name: '02 — Wildfire Coverage', sources: [map(), clock(CLOCK), gfx()] },
+        { name: '03 — Severe Weather', sources: [map(), clock(CLOCK), gfx()] },
+        { name: '04 — Hurricane Coverage', sources: [map(), clock(CLOCK), gfx()] },
+        { name: '05 — Full-Screen Map', sources: [map(), gfx()] },
+        { name: '06 — Host + Map', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'NWTT live coverage', LT), clock(CLOCK), gfx()] },
+        { name: '07 — Correspondent', sources: [cam(2, 'Correspondent'), lower('Correspondent name', 'Location', LT), gfx()] },
+        { name: '08 — Official Briefing', sources: [cam(3, 'Briefing feed'), lower('Official briefing', 'Agency · Location', LT), gfx()] },
+        { name: '09 — Technical Standby', sources: [bg(), title("WE'LL BE RIGHT BACK"), tagline('Technical difficulties: stay with us'), clock(box(740, 900, 440, 80)), gfx()] },
+        { name: '10 — Ending Coverage', sources: [bg(), title('THANKS FOR WATCHING'), tagline('National Wildfire Tracking Team'), gfx()] }] } },
+      { id: 'builtin:severe', name: 'Severe weather coverage', blurb: 'Radar, warnings and storm chasers: full radar, host + radar, warning banner, chaser live, chaser + radar, host + chaser.', data: { scenes: [
+        { name: 'SVR — Radar', sources: [map(), clock(CLOCK), gfx()] },
+        { name: 'SVR — Host + Radar', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'Severe weather coverage', LT), clock(CLOCK), gfx()] },
+        { name: 'SVR — Warning', sources: [map(), alert('TORNADO WARNING\nCounty, ST until 0:00 PM'), clock(CLOCK), gfx()] },
+        { name: 'SVR — Chaser Live', sources: [cam(2, 'Storm chaser'), lower('Chaser name', 'Live near Town, ST', LT), clock(CLOCK), gfx()] },
+        { name: 'SVR — Chaser + Radar', sources: [bg(), cam(2, 'Storm chaser', SIDE_L), map(SIDE_R), lower('Chaser name', 'Live near Town, ST', LT_SMALL_L), clock(CLOCK), gfx()] },
+        { name: 'SVR — Host + Chaser', sources: [bg(), cam(1, 'Host camera', SIDE_L), cam(2, 'Storm chaser', SIDE_R), lower('Host name', 'NWTT', LT_SMALL_L), lower('Chaser name', 'Town, ST', LT_SMALL_R), gfx()] }] } },
+      { id: 'builtin:wildfire', name: 'Wildfire coverage', blurb: 'Fire map, field reporters, evacuation information and official briefings.', data: { scenes: [
+        { name: 'FIRE — Fire Map', sources: [map(), clock(CLOCK), gfx()] },
+        { name: 'FIRE — Host + Map', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'Wildfire coverage', LT), clock(CLOCK), gfx()] },
+        { name: 'FIRE — Field Reporter', sources: [cam(2, 'Field reporter'), lower('Reporter name', 'Fire name · Location', LT), clock(CLOCK), gfx()] },
+        { name: 'FIRE — Reporter + Map', sources: [bg(), cam(2, 'Field reporter', SIDE_L), map(SIDE_R), lower('Reporter name', 'Fire name · Location', LT_SMALL_L), gfx()] },
+        { name: 'FIRE — Evacuations', sources: [bg(), map(box(40, 200, 1240, 698)), text('EVACUATION ORDERS', box(40, 60, 1240, 110), { size: 64, bg: '', shadow: false }),
+          info('Zone A: Evacuation order\nZone B: Evacuation warning\n\nShelter: Name, address\n\nUpdates: agency website'), clock(CLOCK), gfx()] },
+        { name: 'FIRE — Official Briefing', sources: [cam(3, 'Briefing feed'), lower('Official briefing', 'Agency · Location', LT), gfx()] }] } },
+      { id: 'builtin:hurricane', name: 'Hurricane coverage', blurb: 'Track map, reporter in the storm, landfall banner and shelter information.', data: { scenes: [
+        { name: 'TROP — Track Map', sources: [map(), clock(CLOCK), gfx()] },
+        { name: 'TROP — Host + Map', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'Hurricane coverage', LT), clock(CLOCK), gfx()] },
+        { name: 'TROP — Landfall Watch', sources: [map(), alert('HURRICANE NAME\nCategory 0 · Landfall expected 0:00 PM'), clock(CLOCK), gfx()] },
+        { name: 'TROP — Reporter Live', sources: [cam(2, 'Reporter'), lower('Reporter name', 'Live from Town, ST', LT), clock(CLOCK), gfx()] },
+        { name: 'TROP — Reporter + Map', sources: [bg(), cam(2, 'Reporter', SIDE_L), map(SIDE_R), lower('Reporter name', 'Live from Town, ST', LT_SMALL_L), gfx()] },
+        { name: 'TROP — Shelters', sources: [bg(), map(box(40, 200, 1240, 698)), text('SHELTERS & EVACUATIONS', box(40, 60, 1240, 110), { size: 64, bg: '', shadow: false }),
+          info('Open shelters:\n• Name, address\n• Name, address\n\nEvacuation zones: A, B\n\nInfo: county website'), clock(CLOCK), gfx()] }] } },
+      { id: 'builtin:interview', name: 'Interviews & panels', blurb: 'Host and guests: solo shots, two-shot, three-way panel, and host + guest over the map.', data: { scenes: [
+        { name: 'INT — Host', sources: [cam(1, 'Host camera'), lower('Host name', 'NWTT', LT), gfx()] },
+        { name: 'INT — Guest', sources: [cam(2, 'Guest'), lower('Guest name', 'Title · Organisation', LT), gfx()] },
+        { name: 'INT — Two-Shot', sources: [bg(), cam(1, 'Host camera', SIDE_L), cam(2, 'Guest', SIDE_R), lower('Host name', 'NWTT', LT_SMALL_L), lower('Guest name', 'Title · Organisation', LT_SMALL_R), gfx()] },
+        { name: 'INT — Panel of Three', sources: [bg(), cam(1, 'Host camera', box(40, 280, 600, 338)), cam(2, 'Guest 1', box(660, 280, 600, 338)), cam(3, 'Guest 2', box(1280, 280, 600, 338)),
+          lower('Host name', 'NWTT', box(40, 640, 600, 100)), lower('Guest name', 'Organisation', box(660, 640, 600, 100)), lower('Guest name', 'Organisation', box(1280, 640, 600, 100)), gfx()] },
+        { name: 'INT — Host + Guest + Map', sources: [map(), cam(1, 'Host camera', PIP_L), cam(2, 'Guest', PIP_R), gfx()] }] } }
+    ].map(t => Object.assign(t, { builtin: true }));
+  }
+  let TEMPLATES = null; const tpl = () => (TEMPLATES = TEMPLATES || templates());
   const clone = o => JSON.parse(JSON.stringify(o));
   const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));   // replaceChildren would print null as text
 
   const views = new Set();   // a route can render twice (hash change + sign-in); debug follows the one on screen
-  NS.ObsScenes = { STANDARD, KINDS, get debug() { for (const v of views) { if (v.root.isConnected) return v; } return null; } };
+  NS.ObsScenes = { get STANDARD() { return tpl()[0]; }, get TEMPLATES() { return tpl(); }, KINDS, get debug() { for (const v of views) { if (v.root.isConnected) return v; } return null; } };
   NS.ObsScenes.view = async function (sid) {
     sid = sid || null;
     document.getElementById('main').className = 'view lmview';
@@ -86,10 +138,10 @@
     const lsKey = 'nwtt.obsscenes.layout';
     async function loadLayouts() {
       const r = await C().client.from('obs_layouts').select('id,name,data,updated_at,updated_by').is('deleted_at', null).order('name');
-      if (r.error) throw r.error; layouts = [STANDARD, ...r.data];
+      if (r.error) throw r.error; layouts = [...tpl(), ...r.data];
     }
     function open(l) {
-      cur = { id: l.builtin ? null : l.id, builtin: !!l.builtin, name: l.builtin ? 'My NWTT scenes' : l.name, from: l.builtin ? l.name : null, data: clone(l.data) };
+      cur = { id: l.builtin ? null : l.id, builtin: !!l.builtin, name: l.name, from: l.builtin ? l.name : null, data: clone(l.data) };
       if (!cur.data.scenes.length) cur.data.scenes.push({ name: 'Scene 1', sources: [] });
       scene = 0; sel = null; dirty = false; try { localStorage.setItem(lsKey, l.id); } catch (e) {}
       drawAll();
@@ -112,8 +164,11 @@
         h('select', { id: 'osdSession', 'aria-label': 'Broadcast session to send to', title: 'The broadcast session whose OBS computer gets the scenes', onchange: e => setSession(e.target.value || null) },
           h('option', { value: '' }, '— send to which session? —'), sessions.map(x => h('option', { value: x.id, selected: x.id === sid }, x.title + (x.status === 'live' ? ' (LIVE)' : '')))),
         h('select', { id: 'osdLayout', 'aria-label': 'Layout', onchange: async e => { if (dirty && !(await NS.ui.confirm('Discard changes', 'Open another layout and lose the unsaved changes?', 'Discard', true))) { drawHead(); return; } open(layouts.find(l => l.id === e.target.value)); } },
-          layouts.map(l => h('option', { value: l.id, selected: cur && (l.id === cur.id || (cur.builtin && l.builtin && !cur.id && cur.from === l.name)) }, l.builtin ? l.name + ' (built-in)' : l.name))),
+          [['Templates (open as a copy)', layouts.filter(l => l.builtin)], ['Team layouts', layouts.filter(l => !l.builtin)]].filter(([, ls]) => ls.length).map(([g, ls]) => h('optgroup', { label: g },
+            ls.map(l => h('option', { value: l.id, selected: cur && (l.id === cur.id || (cur.builtin && l.builtin && !cur.id && cur.from === l.name)) }, l.builtin ? l.name + ' (template)' : l.name))))),
+        h('button', { class: 'btn sm', id: 'osdTemplates', onclick: gallery, title: 'Start from a ready-made set of scenes' }, 'Templates…'),
         cur ? h('input', { type: 'text', id: 'osdName', value: cur.name, 'aria-label': 'Layout name', disabled: !canEdit, style: 'width:200px', oninput: e => { cur.name = e.target.value; dirty = true; } }) : null,
+        cur && !cur.id ? h('span', { class: 'tag', title: 'Change anything, then Save to keep it as a team layout.' }, 'copy of a template') : null,
         dirty ? h('span', { class: 'tag warn' }, 'unsaved') : null,
         canEdit ? h('button', { class: 'btn sm primary', id: 'osdSave', onclick: () => save(false) }, 'Save') : null,
         canEdit && cur && cur.id ? h('button', { class: 'btn sm', id: 'osdSaveAs', onclick: () => save(true) }, 'Save as new') : null,
@@ -247,6 +302,35 @@
         h('div', { class: 'osd-layer' + (i === sel ? ' on' : ''), 'data-layer': i, onclick: () => { sel = i; drawFrame(); drawProps(); } }, h('span', { class: 'osd-sw', style: 'background:' + (so.kind === 'color' ? so.color : KINDS[so.kind].color) }), name(so), so.hidden ? h('span', { class: 'hint' }, ' (hidden)') : null))));
     }
 
+    // ---------- template gallery ----------
+    function mini(sc, w) {
+      const k = w / FW, f = h('div', { class: 'osd-mini', style: 'width:' + w + 'px;height:' + Math.round(w * 9 / 16) + 'px' }), st = [];
+      sc.sources.forEach(so => {
+        const d = KINDS[so.kind], b = h('div', { class: 'osd-mini-box' + (d.el ? ' el' : ''), style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;--c:' + (so.kind === 'color' ? so.color : d.color) + (so.kind === 'graphics' ? ';display:none' : '') });
+        if (d.el) st.push(E().render(b, so, k)); f.append(b);
+      });
+      return { f, stop: () => st.forEach(x => x()) };
+    }
+    async function gallery() {
+      const stops = [];
+      const cards = tpl().map(t => {
+        const shots = t.data.scenes.slice(0, 4).map(sc => { const m = mini(sc, 150); stops.push(m.stop); return h('div', { class: 'osd-shot' }, m.f, h('div', { class: 'hint' }, sc.name)); });
+        return h('div', { class: 'osd-tpl', 'data-template': t.id },
+          h('div', { class: 'osd-tpl-head' }, h('b', {}, t.name), h('span', { class: 'hint' }, t.data.scenes.length + ' scenes'), h('span', { class: 'sp' }),
+            h('button', { class: 'btn sm primary', 'data-use': t.id, onclick: e => { use = t.id; e.target.closest('dialog').dispatchEvent(new Event('cancel', { cancelable: true })); } }, 'Use this template')),
+          h('p', { class: 'hint', style: 'margin:2px 0 6px' }, t.blurb), h('div', { class: 'osd-shots' }, shots),
+          t.data.scenes.length > 4 ? h('p', { class: 'hint', style: 'margin:4px 0 0' }, '+ ' + t.data.scenes.slice(4).map(x => x.name).join(', ')) : null);
+      });
+      let use = null;
+      await NS.ui.dialog('Scene templates', h('div', { style: 'width:720px;max-width:90vw;max-height:70vh;overflow:auto' },
+        h('p', {}, 'Ready-made scene sets. A template opens as a copy: change names, text, cameras and positions, then ', h('b', {}, 'Save'), ' to keep it as a team layout everyone can edit.'), cards),
+        [{ label: 'Close', value: null }]);
+      stops.forEach(f => f());
+      if (!use) return;
+      if (dirty && !(await NS.ui.confirm('Discard changes', 'Open the template and lose the unsaved changes?', 'Discard', true))) return;
+      open(tpl().find(t => t.id === use));
+    }
+
     // ---------- save / delete ----------
     async function save(asNew) {
       const nm = (cur.name || '').trim(); if (!nm) { toast('Give the layout a name.', 'err'); return; }
@@ -264,7 +348,7 @@
       if (!(await NS.ui.confirm('Delete layout', 'Delete "' + cur.name + '" for the whole team? Scenes already in OBS are not affected.', 'Delete', true))) return;
       const r = await C().client.from('obs_layouts').update({ deleted_at: new Date().toISOString() }).eq('id', cur.id).select();
       if (r.error || !r.data.length) { toast(r.error ? C().msg(r.error) : 'Not allowed.', 'err'); return; }
-      await loadLayouts(); dirty = false; open(STANDARD); dirty = false; drawHead();
+      await loadLayouts(); dirty = false; open(tpl()[0]); dirty = false; drawHead();
     }
     async function takeControl() {
       if (!sync) return; const r = await C().client.rpc('bc_acquire_control', { p_session: sid }); if (r.error) { toast(C().msg(r.error), 'err'); return; }
@@ -303,7 +387,7 @@
     let s0 = sid; if (!s0) { try { s0 = localStorage.getItem(ssKey); } catch (e) {} }
     await loadSessions(); if (!sid && s0 && !sessions.some(x => x.id === s0)) s0 = null;
     await setSession(s0, !sid);
-    open(layouts.find(l => l.id === last) || STANDARD);
+    open(layouts.find(l => l.id === last) || tpl()[0]);
     const poll = setInterval(async () => {
       if (!root.isConnected) { disposed = true; clearInterval(poll); if (obs) obs.stop(); stops.forEach(f => f()); views.delete(me); return; }
       if (!sync) return; const sy = sync;
