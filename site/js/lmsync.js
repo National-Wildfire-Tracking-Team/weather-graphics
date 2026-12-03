@@ -189,7 +189,7 @@
         return { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: await D().alertBounds(a), center: null }; },
       nextWarning: async (ev, curId) => { const list = warnings(ev); if (!list.length) return null; const i = list.findIndex(a => a.id === curId), a = list[(i + 1) % list.length];
         return { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: await D().alertBounds(a), center: null }; },
-      preset: id => sync.preset(id),
+      preset: id => sync.preset(id), obs: sync.obs || null,
       layerUnavailable: k => k === 'lightning' && !(NS.config && NS.config.lightningUrl) ? 'Lightning not configured (config.json → lightningUrl)' : null,
       takeLive: () => sync.takeLive(), setLock: on => sync.setLock(on), setAutoSync: on => sync.setAutoSync(on),
       toggleControl: () => sync.isController() ? sync.release() : sync.acquire(),

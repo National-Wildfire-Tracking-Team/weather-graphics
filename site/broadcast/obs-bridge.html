@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>NWTT OBS bridge</title>
+<!-- OBS remote control bridge. Runs ON THE OBS COMPUTER, ideally as an OBS Custom Browser Dock
+     (View → Docks → Custom Browser Docks). It connects to OBS WebSocket on this computer and OUT to Graphics Studio,
+     so producers anywhere can switch scenes from the Producer Deck. The OBS WebSocket password stays on this computer.
+     Credential: an OBS-control token in the URL fragment (#t=…), never sent to servers in requests or Referer headers. -->
+<style>
+  :root { color-scheme: dark; --bg: #0C1119; --panel: #141B26; --line: #263041; --text: #E8EDF3; --muted: #9AA7B8; --ok: #2EA043; --warn: #D29922; --err: #F2453D; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { padding: 10px; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+  h1 { font-size: 14px; margin: 0; letter-spacing: .04em; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+  label { color: var(--muted); font-size: 12px; }
+  input[type=text], input[type=password], input[type=number] { background: #0A0F16; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 7px; font: inherit; min-width: 0; }
+  button { background: #222C3B; color: var(--text); border: 1px solid #344056; border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  button.primary { background: #1F6FEB; border-color: #1F6FEB; }
+  button.big { font-weight: 700; padding: 8px 12px; }
+  button.on { background: var(--ok); border-color: var(--ok); }
+  button.off { background: #5A1D1A; border-color: var(--err); }
+  .log { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 12px; }
+  .log li { padding: 3px 0; border-top: 1px solid var(--line); }
+  .log .bad { color: var(--err); }
+  .hint { color: var(--muted); font-size: 12px; margin: 0; }
+  .big-msg { font-size: 14px; font-weight: 600; }
+  code { background: #0A0F16; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="/js/obsbridge.js"></script>
+</body>
+</html>

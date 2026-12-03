@@ -328,7 +328,7 @@
       const box = h('div', { class: 'livecol', id: 'liveOutputs' }, h('h3', {}, 'OBS outputs'));
       const canMake = !ended() && (isCtl() || C.can('admin') || (C.can('producer', 'broadcaster') && [S.producer_id, S.broadcaster_id].includes(C.user.id)));
       const active = state.outputs.filter(o => !o.revoked_at && new Date(o.expires_at) > new Date());
-      const fresh = active.filter(o => o.scope !== 'map'), maps = active.filter(o => o.scope === 'map');
+      const fresh = active.filter(o => !o.scope || o.scope === 'graphics'), maps = active.filter(o => o.scope === 'map');   // 'obs' = OBS remote control links (Producer Deck)
       box.append(fresh.length ? h('table', { class: 't' }, h('tbody', {}, fresh.map(o => {
         const seen = o.last_seen_at ? (Date.now() - Date.parse(o.last_seen_at)) / 1000 : Infinity, behind = o.last_rendered_seq != null && o.last_rendered_seq < S.live_seq, src = NS.obsSource(o.last_status);
         const health = seen > 60 ? ['not connected', 'err'] : seen > 20 ? ['connection unstable', 'warn'] : behind ? ['updating…', 'warn'] : src.status === 'error' ? ['render error', 'err'] : src.issue ? [src.issue, 'warn'] : ['showing current state', 'ok'];

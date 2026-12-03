@@ -101,4 +101,26 @@ const imp = A.validateProfile({ name: 'x', grid: { cols: 99 }, pages: [{ id: 'a'
 check('import: invalid buttons dropped, colours sanitized, grid clamped, missing folder target reported', imp.profile.pages[0].buttons.length === 2 && !imp.profile.pages[0].buttons[0].color && imp.profile.pages[0].buttons[0].key === 'F5' && imp.profile.grid.cols === 10 && imp.errors.length === 2, imp);
 check('describe gives every action a label, icon and category colour', A.list().every(d => { const x = A.describe({ action: d.id, params: {} }); return x.label && A.ICONS[x.icon] && /^#/.test(x.color); }));
 
+// ---- OBS remote control actions (side effects only; the server re-validates)
+{
+  const calls = [];
+  const obs = { reason: () => null, program: () => 'Cam 1', preview: () => null, studio: () => false, hasScene: n => ['Cam 1', 'Map'].includes(n),
+    item: (sc, n) => sc === 'Cam 1' && n === 'Webcam' ? { id: 3, enabled: true } : null,
+    scene: n => calls.push(['scene', n]), setPreview: n => calls.push(['preview', n]), transition: () => calls.push(['transition']), source: (sc, n, m) => calls.push(['source', sc, n, m]) };
+  const st = S.defaultState(), ctl = { obs, session: { controller: true } };
+  check('obs.scene validates a scene name; empty / control characters refused', !A.validate({ action: 'obs.scene', params: { scene: 'Cam 1' } }).length && A.validate({ action: 'obs.scene', params: {} }).length && A.validate({ action: 'obs.scene', params: { scene: 'a\u0001' } }).length);
+  check('obs.scene: active + ON AIR badge for the program scene', (x => x.active && x.badge === 'ON AIR' && !x.disabled)(A.status({ action: 'obs.scene', params: { scene: 'Cam 1' } }, st, ctl)));
+  check('obs.scene: disabled for a scene OBS does not have, without control, or when OBS is unreachable',
+    /no scene/.test(A.status({ action: 'obs.scene', params: { scene: 'Nope' } }, st, ctl).disabled) && /control/.test(A.status({ action: 'obs.scene', params: { scene: 'Map' } }, st, { obs, session: { controller: false } }).disabled)
+    && /not connected/.test(A.status({ action: 'obs.scene', params: { scene: 'Map' } }, st, { obs: Object.assign({}, obs, { reason: () => 'The OBS computer is not connected' }), session: { controller: true } }).disabled)
+    && /not available/.test(A.status({ action: 'obs.scene', params: { scene: 'Map' } }, st, { session: { controller: true } }).disabled));
+  check('obs.transition / obs.preview need Studio Mode', /Studio Mode/.test(A.status({ action: 'obs.transition' }, st, ctl).disabled) && /Studio Mode/.test(A.status({ action: 'obs.preview', params: { scene: 'Map' } }, st, ctl).disabled));
+  check('obs.source: active when the source is visible in the program scene', A.status({ action: 'obs.source', params: { source: 'Webcam' } }, st, ctl).active);
+  let committed = 0;
+  await A.execute({ action: 'macro', params: { steps: [{ action: 'region.go', params: { region: 'plains' } }, { action: 'obs.scene', params: { scene: 'Map' } }, { action: 'obs.source', params: { source: 'Webcam', mode: 'hide' } }] } },
+    { target: 'preview', state: () => st, commit: async () => { committed++; }, obs, session: { controller: true } });
+  check('macro: map change committed once, then OBS scene switch and source hide run in order', committed === 1 && JSON.stringify(calls) === JSON.stringify([['scene', 'Map'], ['source', 'Cam 1', 'Webcam', 'hide']]), calls);
+  check('describe: OBS buttons are labelled by scene / source', A.describe({ action: 'obs.scene', params: { scene: 'Cam 2' } }).label === 'Cam 2' && A.describe({ action: 'obs.source', params: { source: 'Reporter', mode: 'show' } }).label === 'Show Reporter');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
