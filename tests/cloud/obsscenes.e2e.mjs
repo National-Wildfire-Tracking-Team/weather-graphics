@@ -138,7 +138,7 @@ check('camera slot 1 is pre-matched to the existing webcam', await O.page.inputV
 check('the designer says it waits for the broadcaster', await until(P.page, () => /broadcaster to confirm/.test(document.querySelector('#osdSendStatus').textContent), null, 15000));
 check('nothing is created in OBS before the broadcaster confirms', obs.scenes.length === nScenes && !obs.requests.some(t => /^Create/.test(t)));
 await O.page.click('#obsbBuildAdd');
-check('designer reports the result from OBS', await until(P.page, () => /Added 2 scenes \(7 sources\) to OBS/.test(document.querySelector('#osdSendStatus').textContent), null, 20000));
+check('designer reports the result from OBS', await until(P.page, () => /Added 2 scenes \(9 sources\) to OBS/.test(document.querySelector('#osdSendStatus').textContent), null, 20000));
 const desk = scn('Storm Desk'), hm = scn('06 — Host + Map');
 check('both scenes now exist in OBS', !!desk && !!hm);
 check('Storm Desk has map, camera, graphics, colour — bottom → top', desk && desk.items.map(i => i.sourceName).join('|') === 'NWTT Live Map|Logitech Webcam|NWTT Live Graphics|NWTT Colour #0C1119', desk && desk.items.map(i => i.sourceName));
@@ -146,7 +146,7 @@ const camT = desk && desk.items[1].transform;
 check('positions are scaled to OBS\'s 1280×720 canvas (PiP at 32,492 320×180, fit inside)', camT && camT.positionX === 32 && camT.positionY === 492 && camT.boundsWidth === 320 && camT.boundsHeight === 180 && camT.boundsType === 'OBS_BOUNDS_SCALE_INNER' && camT.alignment === 5, camT);
 check('the map fills the canvas (stretch to 1280×720)', desk && desk.items[0].transform.boundsWidth === 1280 && desk.items[0].transform.boundsHeight === 720 && desk.items[0].transform.boundsType === 'OBS_BOUNDS_STRETCH');
 check('the hidden colour slab is added switched off', desk && desk.items[3].sceneItemEnabled === false && desk.items[2].sceneItemEnabled === true);
-check('the live map / graphics inputs are shared between the scenes (one each)', obs.inputs.filter(i => /^NWTT Live/.test(i.inputName)).length === 2 && hm.items.map(i => i.sourceName).join('|') === 'NWTT Live Map|Logitech Webcam|NWTT Live Graphics');
+check('the live map / graphics inputs are shared between the scenes (one each)', obs.inputs.filter(i => /^NWTT Live/.test(i.inputName)).length === 2 && hm.items.map(i => i.sourceName).join('|') === 'NWTT Live Map|Logitech Webcam|NWTT Lower third: Host name|NWTT Clock: local time|NWTT Live Graphics', hm && hm.items.map(i => i.sourceName));
 check('the existing webcam is reused, not duplicated or changed', !obs.inputs.some(i => /NWTT Camera/.test(i.inputName)) && !obs.log.some(x => x.t === 'SetInputSettings' && x.q.inputName === 'Logitech Webcam'));
 const mapUrl = input('NWTT Live Map').settings.url, gfxUrl = input('NWTT Live Graphics').settings.url;
 check('map browser source points at this session\'s live map output with a credential', new RegExp('/broadcast/live-map\\.html\\?session=' + SID + '#t=[0-9a-f]{64}$').test(mapUrl) && input('NWTT Live Map').settings.width === 1280, mapUrl.replace(/#t=.*/, '#t=…'));
@@ -232,6 +232,20 @@ check('…and nothing was added', obs.scenes.length === before);
 
 check('OBS was never asked to remove, rename or change anything it did not get from the bridge', !obs.requests.some(t => /^(Remove|Delete|Set(SceneName|InputName|CurrentProgramScene))/.test(t))
   && obs.log.filter(x => x.t === 'SetInputSettings').every(x => /^NWTT /.test(x.q.inputName)), [...new Set(obs.requests)]);
+
+// ---------- templates: open one as an editable copy, save it as a team layout ----------
+await P.page.click('#osdTemplates');
+check('the template gallery lists the built-in scene sets', await until(P.page, () => ['builtin:nwtt', 'builtin:severe', 'builtin:wildfire', 'builtin:hurricane', 'builtin:interview'].every(id => document.querySelector('dialog[open] [data-template="' + id + '"]')) && document.querySelectorAll('dialog[open] .osd-mini').length >= 16, null, 15000));
+await P.page.click('dialog[open] [data-use="builtin:severe"]');
+const discard = P.page.locator('dialog[open] button', { hasText: 'Discard' });
+if (await discard.count().catch(() => 0)) await discard.first().click();
+check('"Use this template" opens the severe weather set as an unsaved copy', await until(P.page, () => document.querySelectorAll('#osdScenes .osd-scene').length === 6 && /SVR — Chaser \+ Radar/.test(document.querySelector('#osdScenes').textContent) && document.querySelector('#osdName').value === 'Severe weather coverage' && /copy of a template/.test(document.body.textContent), null, 15000));
+check('template text boxes are ordinary editable sources', await P.page.evaluate(() => NS.ObsScenes.debug.cur().data.scenes.some(sc => sc.sources.some(x => x.kind === 'text')) && !NS.ObsScenes.debug.cur().id));
+await P.page.fill('#osdName', 'E2E severe ' + tag); await P.page.dispatchEvent('#osdName', 'input');
+await P.page.click('#osdSave');
+let sev = null;
+check('saving a template copy creates a team layout; the template itself is unchanged', await waitFor(async () => { sev = (await U.viewer.c.from('obs_layouts').select('*').eq('name', 'E2E severe ' + tag).maybeSingle()).data; return !!sev; }) && sev.data.scenes.length === 6
+  && await P.page.evaluate(() => NS.ObsScenes.TEMPLATES.find(t => t.id === 'builtin:severe').data.scenes.length === 6 && !!NS.ObsScenes.debug.cur().id), sev && sev.data.scenes.map(x => x.name));
 
 // ---------- an editor: view only ----------
 const E = await computer();

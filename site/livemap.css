@@ -176,3 +176,14 @@ body.deck{background:#080B10;color:#E8EDF3;height:100%;overflow:hidden;user-sele
 .osd-check{display:flex;align-items:center;gap:4px;margin:6px 0}
 .osd-spots{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}
 .osd-sendlist{display:flex;flex-direction:column;max-height:40vh;overflow:auto}
+
+/* OBS scene designer: template gallery */
+.osd-tpl{border:1px solid var(--border,#263041);border-radius:6px;padding:10px 12px;margin:10px 0}
+.osd-tpl-head{display:flex;align-items:center;gap:8px}
+.osd-tpl-head .sp{flex:1}
+.osd-shots{display:flex;gap:10px;flex-wrap:wrap}
+.osd-shot{display:flex;flex-direction:column;gap:3px;width:150px}
+.osd-shot .hint{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.osd-mini{position:relative;overflow:hidden;background:#05080C;border:1px solid #263041;border-radius:3px}
+.osd-mini-box{position:absolute;box-sizing:border-box;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 35%,transparent);overflow:hidden}
+.osd-mini-box.el{border:0;background:none}

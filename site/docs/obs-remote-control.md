@@ -28,7 +28,14 @@ Lay out OBS scenes on a 16:9 frame and send them to the OBS computer. Open it fr
 
 Layouts belong to the team, not to a session. Pick the broadcast session to send to in the **send to which session?** menu at the top; you can design and save without one.
 
-1. **Start from a layout.** **NWTT standard scenes (built-in)** has scenes 00–10 from the setup guide. Or open a team layout.
+1. **Start from a layout.** Click **Templates…** to pick a ready-made scene set; it opens as an editable copy that you save as a team layout. The templates are:
+   - **NWTT standard scenes**: scenes 00–10 from the setup guide, with titles, lower thirds and clocks already placed.
+   - **Severe weather coverage** (SVR): radar, host + radar, warning banner, chaser live, chaser + radar, host + chaser.
+   - **Wildfire coverage** (FIRE): fire map, host + map, field reporter, reporter + map, evacuations panel, official briefing.
+   - **Hurricane coverage** (TROP): track map, host + map, landfall watch, reporter live, reporter + map, shelters panel.
+   - **Interviews & panels** (INT): host, guest, two-shot, panel of three, host + guest + map.
+
+   Or open one of your team's layouts. Templates themselves never change, so you can always start again from a clean copy.
 2. **Edit.** Pick a scene on the left (**+ Scene**, **Duplicate**, ↑ ↓, rename). Add sources from the bar above the frame:
    - **Camera** is a numbered slot (Camera 1–8). The same slot in several scenes is the same camera. The real camera is picked on the OBS computer.
    - **Live map** is this session's live map output. **Live graphics** is this session's graphics output (transparent while nothing is on air).
