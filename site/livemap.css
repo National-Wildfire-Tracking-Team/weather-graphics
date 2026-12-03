@@ -13,7 +13,7 @@
 .lm-title .lm-live{display:block;font-size:.42em;letter-spacing:.18em;color:#F2B53D;margin-bottom:.1em}
 .lm-chip{font-size:1em;font-weight:700}
 .lm-warn{background:rgba(120,20,16,.92);color:#FFE3DF}
-.lm-region{font-size:1.25em;border-left:.18em solid #F2B53D}
+.lm-region{font-size:1.25em;border-left:.18em solid #F2B53D;white-space:normal;max-width:34em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .lm-clock{display:flex;flex-direction:column;align-items:flex-end;font-size:1.3em}.lm-clock span{font-size:.6em;color:#9AA7B8;letter-spacing:.12em}
 .lm-brand{display:flex;flex-direction:column;align-items:flex-end;background:#F2453D;color:#0C1119;font-size:1.35em;font-weight:800;padding:.15em .55em}.lm-brand span{font-size:.45em;letter-spacing:.2em;font-weight:700}
 .lm-legend{min-width:22em;padding:.45em .7em .35em}.lm-lg-h{font-size:.85em;letter-spacing:.12em}.lm-lg-h small{color:#9AA7B8;font-size:1em}
