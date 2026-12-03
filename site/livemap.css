@@ -13,7 +13,7 @@
 .lm-title .lm-live{display:block;font-size:.42em;letter-spacing:.18em;color:#F2B53D;margin-bottom:.1em}
 .lm-chip{font-size:1em;font-weight:700}
 .lm-warn{background:rgba(120,20,16,.92);color:#FFE3DF}
-.lm-region{font-size:1.25em;border-left:.18em solid #F2B53D}
+.lm-region{font-size:1.25em;border-left:.18em solid #F2B53D;white-space:normal;max-width:34em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .lm-clock{display:flex;flex-direction:column;align-items:flex-end;font-size:1.3em}.lm-clock span{font-size:.6em;color:#9AA7B8;letter-spacing:.12em}
 .lm-brand{display:flex;flex-direction:column;align-items:flex-end;background:#F2453D;color:#0C1119;font-size:1.35em;font-weight:800;padding:.15em .55em}.lm-brand span{font-size:.45em;letter-spacing:.2em;font-weight:700}
 .lm-legend{min-width:22em;padding:.45em .7em .35em}.lm-lg-h{font-size:.85em;letter-spacing:.12em}.lm-lg-h small{color:#9AA7B8;font-size:1em}
@@ -112,3 +112,15 @@ body.deck{background:#080B10;color:#E8EDF3;height:100%;overflow:hidden;user-sele
 
 .lm-lg-cats{display:flex;flex-wrap:wrap;gap:.25em .8em;font-size:.72em;margin:.25em 0 .2em;color:#DCE3EC}.lm-lg-cats span{display:inline-flex;align-items:center;gap:.35em;white-space:nowrap}.lm-lg-cats i{width:.95em;height:.95em;border-radius:.15em;display:inline-block}
 .lm-toast{position:fixed;right:16px;top:64px;z-index:9999;display:flex;flex-direction:column;gap:8px;max-width:380px}.lm-toast>div{background:#1b0f12;border:1px solid #F2453D;border-left:6px solid #F2453D;color:#fff;padding:10px 12px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-size:14px}.lm-toast>div.tor{background:#2a0610;border-color:#FF2D55}.lm-toast b{display:block;letter-spacing:.04em}.lm-toast small{color:#C8D1DC;display:block;margin:2px 0 6px}.lm-toast button{margin-right:6px}
+
+/* ---------- OBS remote control (Producer Deck) ---------- */
+.dk-obs{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--border,#263041)}
+.dk-obs-scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
+.dk-obs-scene{min-height:48px;padding:6px;border-radius:8px;border:2px solid #344056;background:#1B2330;color:#E8EDF3;font:700 14px/1.15 "Barlow Condensed",sans-serif;letter-spacing:.03em;text-transform:uppercase;cursor:pointer;word-break:break-word}
+.dk-obs-scene.pvw{border-color:#2EA043;box-shadow:inset 0 0 0 2px rgba(46,160,67,.35)}
+.dk-obs-scene.pgm{border-color:#F2453D;background:#5A1D1A}
+.dk-obs-scene:disabled,.dk-obs-item:disabled{opacity:.55;cursor:not-allowed}
+.dk-obs-scene.busy,.dk-obs-item.busy{opacity:.6}
+.dk-obs-items{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.dk-obs-item{padding:5px 9px;border-radius:14px;border:1px solid #344056;background:#141B26;color:#9AA7B8;font:600 12px/1.2 Barlow,sans-serif;cursor:pointer}
+.dk-obs-item.on{border-color:#2EA043;color:#E8EDF3;background:#163020}

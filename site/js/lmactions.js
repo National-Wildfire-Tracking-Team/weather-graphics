@@ -9,7 +9,7 @@
 (function (root) {
   const LMS = () => (root.NS && root.NS.LiveMap && root.NS.LiveMap.State) || root.__LMState;
   const A = {}, REG = new Map();
-  const GROUPS = { radar: ['Radar', '#1F6FEB'], layers: ['Map layers', '#23864F'], nav: ['Navigation', '#4D5D78'], playback: ['Radar playback', '#7B4FE0'], broadcast: ['Broadcast', '#C8322B'], region: ['Regions', '#B7701A'], macro: ['Macros', '#0E8C8C'], folder: ['Folders', '#3A4658'] };
+  const GROUPS = { radar: ['Radar', '#1F6FEB'], layers: ['Map layers', '#23864F'], nav: ['Navigation', '#4D5D78'], playback: ['Radar playback', '#7B4FE0'], broadcast: ['Broadcast', '#C8322B'], region: ['Regions', '#B7701A'], macro: ['Macros', '#0E8C8C'], folder: ['Folders', '#3A4658'], obs: ['OBS', '#8A3FC4'] };
   A.GROUPS = GROUPS;
   const def = d => { REG.set(d.id, d); return d; };
   const L = (s, k) => s.layers[k].on;
@@ -133,6 +133,27 @@
   def({ id: 'deck.fullscreen', label: 'Fullscreen', group: 'nav', icon: 'fullscreen', side: true, run: (p, ctx) => ctx.fullscreen() });
   def({ id: 'deck.preview', label: 'Show / hide preview', group: 'nav', icon: 'monitor', side: true, run: (p, ctx) => ctx.togglePreview() });
 
+  /* ---------------- OBS remote control (obsremote.js → OBS bridge on the OBS computer) ----------------
+     Side effects only (no map state). ctx.obs is the session's ObsRemote; the server re-checks everything
+     (controller only, scene / source must exist in OBS, audited). Buttons name scenes and sources, not ids. */
+  const obsWhy = (ctx, more) => { const o = ctx && ctx.obs; if (!o) return 'OBS remote control is not available here'; const r = o.reason(); if (r) return r;
+    if (!(ctx.session && ctx.session.controller)) return 'Take control to switch OBS'; return more ? more(o) : null; };
+  const OBS_NAME = /^[^\u0000-\u001f]{1,200}$/;
+  def({ id: 'obs.scene', label: 'OBS scene', group: 'obs', icon: 'camera', side: true, params: [{ name: 'scene', type: 'string', pattern: OBS_NAME }],
+    run: (p, ctx) => ctx.obs.scene(p.scene), active: (s, p, ctx) => !!(ctx && ctx.obs && ctx.obs.program() === p.scene),
+    disabled: (s, p, ctx) => obsWhy(ctx, o => o.hasScene(p.scene) ? null : 'OBS has no scene "' + p.scene + '"'),
+    badge: (s, p, ctx) => ctx && ctx.obs && ctx.obs.program() === p.scene ? 'ON AIR' : ctx && ctx.obs && ctx.obs.preview() === p.scene ? 'PVW' : '' });
+  def({ id: 'obs.preview', label: 'OBS preview scene', group: 'obs', icon: 'monitor', side: true, params: [{ name: 'scene', type: 'string', pattern: OBS_NAME }],
+    run: (p, ctx) => ctx.obs.setPreview(p.scene), active: (s, p, ctx) => !!(ctx && ctx.obs && ctx.obs.preview() === p.scene),
+    disabled: (s, p, ctx) => obsWhy(ctx, o => !o.studio() ? 'OBS is not in Studio Mode' : o.hasScene(p.scene) ? null : 'OBS has no scene "' + p.scene + '"') });
+  def({ id: 'obs.transition', label: 'OBS transition', group: 'obs', icon: 'transition', side: true,
+    run: (p, ctx) => ctx.obs.transition(), disabled: (s, p, ctx) => obsWhy(ctx, o => o.studio() ? null : 'OBS is not in Studio Mode') });
+  def({ id: 'obs.source', label: 'OBS source show / hide', group: 'obs', icon: 'eye', side: true,
+    params: [{ name: 'source', type: 'string', pattern: OBS_NAME }, { name: 'scene', type: 'string', pattern: OBS_NAME, optional: true }, { name: 'mode', type: 'enum', options: ['toggle', 'show', 'hide'], optional: true }],
+    run: (p, ctx) => ctx.obs.source(p.scene || ctx.obs.program(), p.source, p.mode || 'toggle'),
+    active: (s, p, ctx) => { const o = ctx && ctx.obs, it = o && o.item(p.scene || o.program(), p.source); return !!(it && it.enabled); },
+    disabled: (s, p, ctx) => obsWhy(ctx, o => o.item(p.scene || o.program(), p.source) ? null : '"' + p.source + '" is not in OBS scene "' + (p.scene || o.program() || '?') + '"') });
+
   A.get = id => REG.get(id);
   A.list = () => [...REG.values()];
 
@@ -188,6 +209,7 @@
 
   /* ---------- icons (24×24 stroke paths) ---------- */
   A.ICONS = {
+    camera: 'M3 7h11v10H3zM14 10l7-4v12l-7-4', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0', transition: 'M4 6h7v12H4zM13 6h7v12h-7zM9 12h6M13 9l3 3-3 3',
     filter: 'M3 5h18l-7 8v6l-4 2v-8z',
     tilt: 'M3 20h18M4 20L18 6M4 20l10-14M4 20l4-12', future: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3 3M3 4l3 3', outlook: 'M3 18c3-6 6-9 9-9s6 3 9 9M6 18c2-4 4-6 6-6s4 2 6 6M3 18h18', meso: 'M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M19 5l-3 3',
     radar: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 12L19 5', us: 'M3 8l4-2 6 1 5-2 3 3-1 5-3 2-2 4-3-1-4 1-3-3-2-4z', ref: 'M4 18c3-8 6-12 8-12s5 4 8 12M8 18c1-3 2-5 4-5s3 2 4 5',
@@ -233,6 +255,10 @@
     if (spec.action === 'select.newestWarning') label = { tornado: 'Newest TOR', severe: 'Newest SVR', 'flash-flood': 'Newest FFW', any: 'Newest warning' }[p.event];
     if (spec.action === 'select.nextWarning') label = { tornado: 'Next TOR', severe: 'Next SVR', 'flash-flood': 'Next FFW', any: 'Next warning' }[p.event];
     if (spec.action === 'radar.loop') label = p.frames + ' frames';
+    if (spec.action === 'obs.scene') label = p.scene;
+    if (spec.action === 'obs.preview') label = 'PVW ' + p.scene;
+    if (spec.action === 'obs.transition') label = 'TAKE (OBS)';
+    if (spec.action === 'obs.source') label = ({ show: 'Show ', hide: 'Hide ' }[p.mode] || '') + p.source;
     return { label: spec.label || label || d.label, icon: spec.icon || icon, color: spec.color || GROUPS[d.group][1], group: d.group };
   };
 

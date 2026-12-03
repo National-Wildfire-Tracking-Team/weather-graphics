@@ -249,8 +249,8 @@
     const outBox = h('details', { open: true, id: 'lmsOutputBox' });
     function outputsBox() {
       const canMake = !sync.ended() && (sync.isController() || C.can('admin') || (C.can('producer', 'broadcaster') && [sync.session.producer_id, sync.session.broadcaster_id].includes(C.user.id)) || (sync.members || []).some(m => m.user_id === C.user.id && ['producer', 'broadcaster'].includes(m.session_role)));
-      const health = o => { const seen = o.last_seen_at ? (Date.now() - Date.parse(o.last_seen_at)) / 1000 : Infinity;
-        return seen > 60 ? ['not connected', 'err'] : seen > 20 ? ['connection unstable', 'warn'] : o.last_rendered_seq != null && o.last_rendered_seq < sync.liveVersion ? ['updating…', 'warn'] : /error|offline/.test(o.last_status || '') ? [o.last_status, 'err'] : [sync.liveVersion ? 'showing live map v' + o.last_rendered_seq : 'standing by', 'ok']; };
+      const health = o => { const seen = o.last_seen_at ? (Date.now() - Date.parse(o.last_seen_at)) / 1000 : Infinity, src = NS.obsSource(o.last_status);
+        return seen > 60 ? ['not connected', 'err'] : seen > 20 ? ['connection unstable', 'warn'] : o.last_rendered_seq != null && o.last_rendered_seq < sync.liveVersion ? ['updating…', 'warn'] : /error|offline/.test(src.status) ? [src.status, 'err'] : src.issue ? [src.issue, 'warn'] : [sync.liveVersion ? 'showing live map v' + o.last_rendered_seq : 'standing by', 'ok']; };
       const issue = async (label, hours) => { const r = await C.client.rpc('bc_issue_output_token', { p_session: id, p_label: label, p_ttl_hours: hours, p_scope: 'map' }); if (r.error) throw r.error; return r.data; };
       const showUrl = async t => { const url = LM().outputUrl(id, t.token), inp = h('input', { type: 'text', value: url, readonly: true, id: 'lmsOutputUrl', class: 'lms-url', onfocus: e => e.target.select() });
         await NS.ui.dialog('OBS Browser Source URL', h('div', { style: 'max-width:680px' }, h('p', {}, 'In OBS: Sources → + → ', h('b', {}, 'Browser'), '. Paste this URL. Width 1920 × height 1080 (or 3840 × 2160 for 4K; other sizes and aspect ratios scale automatically). Leave "Shutdown source when not visible" off. This is the only time the full URL is shown.'), inp,
@@ -271,8 +271,11 @@
     function deckBox() {
       return h('details', {}, h('summary', {}, 'Producer Deck'), h('p', { class: 'hint' }, 'A Stream Deck-style control panel for this session that runs on its own (another computer, a tablet or a touchscreen). Producers sign in there with their own account.'),
         h('div', { class: 'lms-row' }, h('button', { class: 'btn sm primary', onclick: () => window.open(LM().deckUrl(id), 'nwtt-deck-' + id, 'width=1280,height=860') }, 'Open Producer Deck'), h('button', { class: 'btn sm', onclick: () => copy(LM().deckUrl(id), 'Producer Deck URL') }, 'Copy Deck URL')),
-        h('input', { type: 'text', readonly: true, value: LM().deckUrl(id), class: 'lms-url', onfocus: e => e.target.select() }));
+        h('input', { type: 'text', readonly: true, value: LM().deckUrl(id), class: 'lms-url', onfocus: e => e.target.select() }),
+        h('p', { class: 'hint' }, 'OBS remote control: producers switch OBS scenes and show / hide cameras and sources from the Deck, from anywhere. The broadcaster opens a bridge link once on the OBS computer.'),
+        h('button', { class: 'btn sm', id: 'lmsObsRemote', onclick: async () => { try { if (!obsR) { obsR = new NS.ObsRemote.ObsRemote(sync); await obsR.start(); } await NS.ObsRemote.manageDialog(obsR); } catch (e) { toast(C.msg(e), 'err'); } } }, 'OBS remote control…'));
     }
+    let obsR = null;
     let audit = [];
     async function loadAudit() { const r = await C.client.from('audit_log').select('at,actor_email,action,detail').eq('session_id', id).order('at', { ascending: false }).limit(60); audit = r.data || []; }
     function sessionBox() {
@@ -331,7 +334,7 @@
       edit(s2 => { s2.selected.warning = { id: a.id, label: a.headline || a.event, event: a.event, expires: a.ends || a.expires, bounds: b, center: null }; s2.selected.incident = null;
         if (b) { s2.camera = S().fitCamera(b, { padding: 160, top: 220 }); s2.camera.zoom = Math.min(s2.camera.zoom, 10); s2.transition = { type: 'fly', durationMs: 2500 }; } s2.region = a.headline || a.event; return s2; }); };
     const unWarn = ro ? () => {} : LM().WarnWatch.start(goWarn);
-    const dispose = () => { if (disposed) return; disposed = true; unWarn(); sync.stop(); pv.destroy(); live.destroy(); unA(); unF(); clearInterval(slow); document.removeEventListener('keydown', keys); };
+    const dispose = () => { if (disposed) return; disposed = true; unWarn(); sync.stop(); if (obsR) obsR.stop(); pv.destroy(); live.destroy(); unA(); unF(); clearInterval(slow); document.removeEventListener('keydown', keys); };
     (function wait(n) { if (root.isConnected) { sync.start().catch(e => toast(C.msg(e), 'err')); slow = setInterval(async () => { if (!root.isConnected) return dispose(); await loadOutputs(); if (!document.querySelector('#lmsRight details[open] input:focus')) drawRest(); }, 15000); LM().debug = { sync, pv, live, draw, edit, dispose }; return; } if (n > 150) return dispose(); setTimeout(() => wait(n + 1), 100); })(0);
     return root;
   };
