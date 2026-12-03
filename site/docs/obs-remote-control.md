@@ -16,5 +16,27 @@ Producers switch OBS scenes and show / hide sources (cameras, reporters, the map
 
 ## Safety
 - The dock's **REMOTE CONTROL ON / OFF** switch stops all remote commands at once.
-- The bridge only ever runs four OBS requests: switch program scene, set preview scene, Studio Mode transition, show / hide a scene item. No streaming / recording control, settings, stream key, filters or inputs.
+- Remote commands only ever run four OBS requests: switch program scene, set preview scene, Studio Mode transition, show / hide a scene item. No streaming / recording control, settings, stream key or filters.
+- Scene builds (below) run only after the broadcaster confirms them in the dock. They only create scenes / sources and change settings of sources that bridge created itself.
 - Revoke a link in **OBS control…** if it leaks. Closing the dock only stops remote control; the stream is unaffected.
+
+## Build OBS scenes from Graphics Studio (scene designer)
+Lay out OBS scenes on a 16:9 frame and send them to the OBS computer. Live Map Studio → **OBS scenes…** (or the Deck's OBS panel → **Scenes…**, or `#/live/<session>/scenes`).
+
+1. **Start from a layout.** **NWTT standard scenes (built-in)** has scenes 00–10 from the setup guide. Or open a team layout.
+2. **Edit.** Pick a scene on the left (**+ Scene**, **Duplicate**, ↑ ↓, rename). Add sources from the bar above the frame:
+   - **Camera** is a numbered slot (Camera 1–8). The same slot in several scenes is the same camera. The real camera is picked on the OBS computer.
+   - **Live map** is this session's live map output. **Live graphics** is this session's graphics output (transparent while nothing is on air).
+   - **Reporter / SRT feed**: an `srt://`, `rtmp(s)://`, `rtsp://` or `https://` address, e.g. a reporter's SRT read address from the relay. It is stored in the layout, so the team can see it.
+   - **Web page** (`https://` only) and **Colour background**.
+3. **Arrange.** Drag a source to move it (10 px snap, edges and centre). Drag its corner to resize: cameras, feeds, the map and graphics keep 16:9; hold Shift to keep 16:9 for the others. Use **Place** presets (full screen, halves, picture-in-picture corners, side-by-side) or type X / Y / size. **Forward / Backward** change stacking. The list shows the top source first. **Hidden in OBS at first** adds a source switched off, ready to show from the Deck. Live graphics let clicks through on the frame (they are transparent in OBS); select them in the list.
+4. **Save** stores the layout for the whole team (producers and administrators edit; everyone can view). Every layout is checked on the server: at most 20 scenes and 24 sources per scene, unique scene names, only the allowed source types and addresses.
+5. **Send to OBS…** needs session control and a connected OBS bridge. Tick the scenes to send.
+6. **On the OBS computer** the bridge dock shows *"… wants to add N scenes to OBS"*. For each camera slot the broadcaster picks an existing OBS source (a camera named `NWTT Camera n`, or the nth capture device, is pre-selected), **New camera source**, or **Leave out**. Then **Add to OBS** or **Decline**. The designer shows the result.
+
+What the build does in OBS:
+- **Only adds.** New scenes are created; when a name is taken, " (2)" is added. Nothing is deleted, renamed or switched, and existing sources are only reused, never changed.
+- Positions are scaled to OBS's canvas (e.g. 1280×720). Cameras and feeds fit inside their box; other sources stretch to it.
+- The live map and live graphics become one Browser Source each (`NWTT Live Map`, `NWTT Live Graphics`), shared by all scenes. Each build issues fresh 72-hour output links for them (counted in the 10 active outputs per session). The links go to the OBS computer once and are never readable from the command queue.
+- New sources are named `NWTT …` and remembered by that bridge. A later build refreshes their settings (e.g. a new output link) instead of making duplicates. A new camera source can be pointed at a device in the dock (**New camera sources**).
+- A build waits up to 15 minutes for the broadcaster. Only one build per bridge can wait at a time, and none while remote control is switched off.

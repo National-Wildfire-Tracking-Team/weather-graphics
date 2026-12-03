@@ -66,14 +66,30 @@
     item(scene, source) { return this.items(scene).find(i => i.name === source) || null; }
 
     /* ---------- commands ---------- */
-    async send(action, args) {
+    async send(action, args, opts) {
       const b = this.bridge(), why = this.reason(); if (why) throw new Error(why);
       if (!this.sync.isController()) throw new Error('Take control of this session to switch OBS.');
       const r = await C().client.rpc('bc_obs_command', { p_session: this.id, p_bridge: b.id, p_action: action, p_args: args || {} });
       if (r.error) throw r.error;
       const id = r.data.id; this.lastCmd = { id, action, args, status: 'pending', at: Date.now() }; this.emit();
       try { if (this.out) this.out.send({ type: 'broadcast', event: 'cmd', payload: { cmd: id } }).catch(() => {}); } catch (e) {}
-      return this._result(id);
+      return opts && opts.noWait ? id : this._result(id);
+    }
+    /* Send a scene layout to the OBS computer. The broadcaster confirms there, so this resolves only when they
+       added (→ the bridge's note) or declined it, or after 15 minutes. onStatus(status) reports progress. */
+    async build(layout, onStatus) {
+      const id = await this.send('build', { layout }, { noWait: true }); const t0 = Date.now();
+      onStatus && onStatus('pending');
+      while (Date.now() - t0 < 15.5 * 60000) {
+        await new Promise(r => setTimeout(r, 1500));
+        const r = await C().client.from('obs_commands').select('status,result').eq('id', id).maybeSingle();
+        const st = r.data && r.data.status; if (!st) continue;
+        if (st === 'sent' || st === 'pending') { onStatus && onStatus(st); continue; }
+        this.lastCmd.status = st; this.emit();
+        if (st === 'done') return r.data.result || 'Added to OBS.';
+        throw new Error(st === 'expired' ? 'The OBS computer did not pick up the scenes. Is its OBS bridge open?' : (r.data.result || 'OBS: failed'));
+      }
+      throw new Error('No answer from the OBS computer within 15 minutes.');
     }
     // Wait (up to 8 s) for the bridge's answer. Resolves on success, throws with OBS's reason otherwise.
     async _result(id) {

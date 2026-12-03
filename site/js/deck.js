@@ -199,12 +199,13 @@
     const o = sync.obs, b = o.bridge(), why = o.reason(), ctl = sync.isController(), can = !why && ctl && !sync.ended();
     const go = async (e, fn) => { const x = e.currentTarget; x.classList.add('busy'); try { await fn(); } catch (er) { toast(C.msg(er), 'err'); } finally { x.classList.remove('busy'); } };
     const links = h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(o) }, o.bridges.length ? 'Links…' : 'Set up OBS remote control');
+    const design = h('a', { class: 'btn sm', id: 'dkObsScenes', href: '/#/live/' + sid + '/scenes', target: '_blank', rel: 'noopener', title: 'Design OBS scenes and send them to OBS' }, 'Scenes…');
     if (!o.loaded) { put(obsBox, h('h3', {}, 'OBS'), h('p', { class: 'hint' }, 'Loading…')); return; }
     if (!o.bridges.length) { put(obsBox, h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'), links), h('p', { class: 'hint' }, 'Switch OBS scenes and cameras from here: set up a link and open it once on the OBS computer.')); return; }
     const studio = o.studio(), prog = o.program(), pvw = o.preview(), sc = studio && pvw ? pvw : prog;
     put(obsBox,
       h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'),
-        o.bridges.length > 1 ? h('select', { 'aria-label': 'OBS computer', onchange: e => o.select(e.target.value) }, o.bridges.map(x => h('option', { value: x.id, selected: b && x.id === b.id }, x.label))) : null, links),
+        o.bridges.length > 1 ? h('select', { 'aria-label': 'OBS computer', onchange: e => o.select(e.target.value) }, o.bridges.map(x => h('option', { value: x.id, selected: b && x.id === b.id }, x.label))) : null, design, links),
       h('div', { class: 'lms-row' }, h('span', { class: 'tag ' + (why ? 'err' : 'ok'), id: 'dkObsStatus' }, why || 'OBS connected · ' + b.label),
         !why && b.st.streaming ? h('span', { class: 'tag lms-onair' }, 'STREAMING') : null, !why && b.st.recording ? h('span', { class: 'tag' }, 'REC') : null),
       !why && !ctl ? h('p', { class: 'hint' }, 'Take control of the session to switch OBS.') : null,

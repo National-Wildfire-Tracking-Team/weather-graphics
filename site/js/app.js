@@ -219,7 +219,7 @@
     return root;
   };
   views.headlines = () => NS.HeadlinesView();
-  views.live = (arg, sub) => !arg || sub === 'graphics' ? NS.Live.view(arg) : NS.LiveMap.studioView(arg);   // #/live (sessions), #/live/<id> (Live Map Studio), #/live/<id>/graphics (graphics console)
+  views.live = (arg, sub) => sub === 'scenes' ? NS.ObsScenes.view(arg) : !arg || sub === 'graphics' ? NS.Live.view(arg) : NS.LiveMap.studioView(arg);   // + #/live/<id>/scenes (OBS scene designer)   // #/live (sessions), #/live/<id> (Live Map Studio), #/live/<id>/graphics (graphics console)
   views.team = () => NS.Cloud.teamView();
   views.incidents = () => NS.IncidentsView();
   views.incident = key => NS.IncidentPageView(key);
