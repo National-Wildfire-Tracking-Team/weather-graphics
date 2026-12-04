@@ -82,14 +82,28 @@
     if (r.data.session) { C.user = r.data.user; await refreshMe(); emit(); return 'signed-in'; }
     return 'confirm-email';
   };
+  /* Sign in: a real <form> (Enter signs in, password managers recognise it), dark inputs sized to the dialog (fits a phone),
+     buttons disabled while a request is running so a second click or Enter can't send it twice. */
   C.signInDialog = async function () {
     if (C.user) await C.signOut();
-    const email = h('input', { type: 'email', id: 'loginEmail', autocomplete: 'username', style: 'width:300px', 'aria-label': 'Email' }), pw = h('input', { type: 'password', id: 'loginPassword', autocomplete: 'current-password', style: 'width:300px', 'aria-label': 'Password' }), msg = h('p', { class: 'hint', id: 'loginMsg' });
-    const body = h('div', {}, h('p', { class: 'hint' }, 'Sign in with your NWTT Graphics Studio account. New here? Enter your email and a password, then Request access: an administrator must approve your account before you can see anything.'), h('div', { class: 'prop' }, h('label', {}, 'Email'), email), h('div', { class: 'prop' }, h('label', {}, 'Password'), pw), msg);
+    const inp = (type, id, ac, label) => h('input', { type, id, name: id, autocomplete: ac, required: true, autocapitalize: 'none', spellcheck: 'false', style: 'width:100%;box-sizing:border-box', 'aria-label': label });
+    const email = inp('email', 'loginEmail', 'username', 'Email'), pw = inp('password', 'loginPassword', 'current-password', 'Password'), msg = h('p', { class: 'hint', id: 'loginMsg', role: 'status', 'aria-live': 'polite' });
+    email.placeholder = 'you@nationalwildfiretrackingteam.org';
+    let busy = false, dlg = null;
+    const run = async fn => {
+      if (busy) return false; busy = true; const btns = dlg ? [...dlg.querySelectorAll('.dlgfoot button')] : []; btns.forEach(b => { b.disabled = true; });
+      try { return await fn(); } finally { busy = false; btns.forEach(b => { b.disabled = false; }); }
+    };
+    const need = (pass) => { if (!email.value.trim()) { msg.textContent = 'Enter your email address.'; email.focus(); return false; } if (pass && !pw.value) { msg.textContent = 'Enter your password.'; pw.focus(); return false; } return true; };
+    const form = h('form', { id: 'loginForm', method: 'post', action: '#', onsubmit: e => { e.preventDefault(); const b = dlg && dlg.querySelector('.dlgfoot .primary'); if (b && !b.disabled) b.click(); } },
+      h('div', { class: 'prop' }, h('label', { for: 'loginEmail' }, 'Email'), email), h('div', { class: 'prop' }, h('label', { for: 'loginPassword' }, 'Password'), pw),
+      h('button', { type: 'submit', hidden: true, tabindex: '-1', 'aria-hidden': 'true' }));
+    const body = h('div', { style: 'width:420px;max-width:100%' }, h('p', { class: 'hint' }, 'Sign in with your NWTT Graphics Studio account. New here? Enter your email and a password, then Request access: an administrator must approve your account before you can see anything.'), form, msg);
     await NS.ui.dialog('Sign in', body, [{ label: 'Cancel', value: null },
-      { label: 'Request access', onclick: async () => { msg.textContent = 'Requesting access…'; try { const r = await C.requestAccess(email.value, pw.value); msg.textContent = r === 'signed-in' ? 'Account created. It is waiting for an administrator to approve it; you will have access once they give you a role.' : 'Check your email to confirm the address. After that, an administrator must approve your account.'; } catch (e) { msg.textContent = C.msg(e); } return false; } },
-      { label: 'Email me a sign-in link', onclick: async () => { try { await C.sendLink(email.value); msg.textContent = 'If that address has an account, a sign-in link is on its way.'; } catch (e) { msg.textContent = C.msg(e); } return false; } },
-      { label: 'Sign in', primary: true, onclick: async () => { msg.textContent = 'Signing in…'; try { const me = await C.signIn(email.value, pw.value); if (!me || !me.role) { msg.textContent = 'Signed in, but this account has no access yet: it is waiting for an administrator to approve it.'; return false; } toast('Signed in as ' + ROLE_LABEL[me.role] + '.', 'ok'); return true; } catch (e) { msg.textContent = C.msg(e); return false; } } }]);
+      { label: 'Request access', onclick: () => run(async () => { if (!need(true)) return false; msg.textContent = 'Requesting access…'; try { const r = await C.requestAccess(email.value, pw.value); msg.textContent = r === 'signed-in' ? 'Account created. It is waiting for an administrator to approve it; you will have access once they give you a role.' : 'Check your email to confirm the address. After that, an administrator must approve your account.'; } catch (e) { msg.textContent = C.msg(e); } return false; }) },
+      { label: 'Email me a sign-in link', onclick: () => run(async () => { if (!need(false)) return false; msg.textContent = 'Sending…'; try { await C.sendLink(email.value); msg.textContent = 'If that address has an account, a sign-in link is on its way.'; } catch (e) { msg.textContent = C.msg(e); } return false; }) },
+      { label: 'Sign in', primary: true, onclick: () => run(async () => { if (!need(true)) return false; msg.textContent = 'Signing in…'; try { const me = await C.signIn(email.value, pw.value); if (!me || !me.role) { msg.textContent = 'Signed in, but this account has no access yet: it is waiting for an administrator to approve it.'; return false; } toast('Signed in as ' + ROLE_LABEL[me.role] + '.', 'ok'); return true; } catch (e) { msg.textContent = C.msg(e); pw.select(); return false; } }) }],
+      { onOpen: d => { dlg = d; email.focus(); } });
   };
 
   /* ---------- Team (administrators manage roles; everyone else sees the list) ---------- */

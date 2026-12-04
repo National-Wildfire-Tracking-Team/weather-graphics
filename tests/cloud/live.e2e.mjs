@@ -21,7 +21,12 @@ async function computer(name, opts = {}) {
 async function signIn(c, who) {
   await c.page.goto(SITE + 'index.html#/dashboard'); await c.page.waitForSelector('#signInBtn', { timeout: 15000 });
   await c.page.click('#signInBtn'); await c.page.fill('#loginEmail', U[who].email); await c.page.fill('#loginPassword', PASSWORD);
-  await c.page.click('dialog[aria-label="Sign in"] .btn.primary'); await c.page.waitForFunction(() => NS.Cloud.signedIn(), null, { timeout: 15000 });
+  if (!signIn.checked) {   // the dialog is a real form: dark, readable fields; Enter signs in
+    signIn.checked = true;
+    check('sign-in fields are readable (dark field, light text) and inside a form', await c.page.evaluate(() => { const e = document.querySelector('#loginEmail'), cs = getComputedStyle(e); return !!e.closest('form') && cs.backgroundColor !== 'rgb(255, 255, 255)' && cs.color !== 'rgb(0, 0, 0)'; }));
+    await c.page.press('#loginPassword', 'Enter');
+  } else await c.page.click('dialog[aria-label="Sign in"] .btn.primary');
+  await c.page.waitForFunction(() => NS.Cloud.signedIn(), null, { timeout: 15000 });
 }
 const back = async c => { await c.page.click('#backBtn'); await c.page.waitForSelector('main h1:has-text("Dashboard")', { timeout: 15000 }); };
 const confirmDlg = async (page, label) => { await page.click(`dialog .dlgfoot button:has-text("${label}")`); };
