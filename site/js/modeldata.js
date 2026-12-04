@@ -13,6 +13,7 @@
     if (fid === 'temp') return Math.round(v) + '°F';
     if (fid === 'gust') return Math.round(v) + ' MPH';
     if (fid === 'refc') return Math.round(v) + ' dBZ';
+    if (fid === 'rot') return Math.round(v) + ' M²/S²';
     if (fid === 'qpf') return (v < 0.005 ? '0.00' : v.toFixed(2)) + '"';
     if (fid === 'snow') return (v < 0.05 ? '0' : v.toFixed(v < 10 ? 1 : 0)) + '"';
     return String(Math.round(v * 10) / 10);

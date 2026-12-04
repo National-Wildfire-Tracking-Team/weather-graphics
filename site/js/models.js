@@ -141,7 +141,15 @@
     const M = MODELS[mid], F = FIELDS[fid]; if (!M || !F) throw new Error('Unknown model field.');
     if (!F.models.includes(mid)) throw new Error(F.name + ' is not available from ' + M.name + '.');
     if (F.noF0 && fhr === 0) throw new Error(F.name + ' starts at forecast hour 1.');
+    if (F.track) return loadTrack(mid, fid, run, fhr);
     const key = [mid, fid, run, fhr, min].join('|'); if (fieldCache.has(key)) return fieldCache.get(key);
+    const fld = await readMessage(mid, fid, run, fhr, min);
+    fieldCache.set(key, fld); while (fieldCache.size > 6) fieldCache.delete(fieldCache.keys().next().value);
+    return fld;
+  }
+  /* One GRIB2 message (one field, one step) from NOAA: .idx lookup + HTTP Range read + decode. */
+  async function readMessage(mid, fid, run, fhr, min) {
+    const M = MODELS[mid], F = FIELDS[fid];
     const src = C.source(mid, fid, run, fhr, min), url = M.bucket + src.file, idxR = await get(url + '.idx');
     if (!idxR) {
       delete availCache[mid + '|' + run]; const av = await availableHours(mid, run).catch(() => []);
@@ -154,7 +162,40 @@
     const r = await get(url, 'bytes=' + a + '-' + b, 90000); if (!r) throw new Error('Could not read the ' + M.name + ' file.');
     const fld = NS.Grib2.decode(new Uint8Array(await r.arrayBuffer()));
     fld.meta = { model: mid, field: fid, run, fhr, min, valid: run + fhr * HOUR + min * 60000, inv: lines[k].split(':').slice(3, 6).join(':') };
-    fieldCache.set(key, fld); while (fieldCache.size > 6) fieldCache.delete(fieldCache.keys().next().value);
+    return fld;
+  }
+  /* Track fields (rotation tracks): at hour N, the highest value of each grid cell over the hourly maxima F01..N.
+     Each hour is read once per run and kept sparse (only cells above 1: helicity is zero almost everywhere, so about 1 MB an
+     hour instead of 7.6 MB), shared by every request; Map Studio's prefetch, the timeline, loops and GIF/MP4 then rebuild any
+     hour from memory. At most 6 hours are read from NOAA at a time. */
+  const tracks = new Map();   // mid|fid|run -> {hours: Map(k -> Promise<{idx, val}>), base: grid template (set by the first hour read), out: Map(fhr -> field)}
+  let reading = 0; const waiting = [];
+  const slot = async fn => { while (reading >= 6) await new Promise(r => waiting.push(r)); reading++; try { return await fn(); } finally { reading--; const w = waiting.shift(); if (w) w(); } };
+  function trackRun(mid, fid, run) {
+    const rk = [mid, fid, run].join('|'); let T = tracks.get(rk);
+    if (!T) { T = { hours: new Map(), base: null, out: new Map() }; tracks.set(rk, T); while (tracks.size > 2) tracks.delete(tracks.keys().next().value); }
+    return T;
+  }
+  function trackHour(T, mid, fid, run, k) {
+    if (!T.hours.has(k)) {
+      const p = slot(() => readMessage(mid, fid, run, k, 0)).then(f => {
+        if (!T.base) T.base = { grid: f.grid, refTime: f.refTime, discipline: f.discipline, n: f.values.length, nan: (() => { const a = []; f.values.forEach((x, i) => { if (x !== x) a.push(i); }); return Uint32Array.from(a); })() };
+        const v = f.values, idx = []; for (let i = 0; i < v.length; i++) if (v[i] > 1) idx.push(i);
+        return { idx: Uint32Array.from(idx), val: Float32Array.from(idx, i => v[i]), n: v.length };
+      });
+      p.catch(() => T.hours.delete(k)); T.hours.set(k, p);   // a failed hour (not published yet) is tried again next time
+    }
+    return T.hours.get(k);
+  }
+  async function loadTrack(mid, fid, run, fhr) {
+    const T = trackRun(mid, fid, run); if (T.out.has(fhr)) return T.out.get(fhr);
+    const hours = []; for (let k = 1; k <= fhr; k++) hours.push(trackHour(T, mid, fid, run, k));
+    const got = await Promise.all(hours), B = T.base, acc = new Float32Array(B.n);
+    for (const i of B.nan) acc[i] = NaN;
+    for (const g of got) { if (g.n !== B.n) throw new Error('HRRR grid changed between hours.'); for (let j = 0; j < g.idx.length; j++) { const i = g.idx[j]; if (g.val[j] > acc[i]) acc[i] = g.val[j]; } }
+    const fld = { grid: B.grid, values: acc, refTime: B.refTime, discipline: B.discipline,
+      meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'MXUPHL 2-5 km: highest of the hourly maxima F01–F' + pad(fhr, 2), track: true } };
+    T.out.set(fhr, fld); while (T.out.size > 3) T.out.delete(T.out.keys().next().value);
     return fld;
   }
   const value = (fld, lon, lat) => { const v = NS.Grib2.sample(fld, lon, lat, fld._loc || (fld._loc = NS.Grib2.locator(fld.grid))); return isNaN(v) ? NaN : FIELDS[fld.meta.field].conv(v); };
@@ -165,7 +206,7 @@
      Returns null when no Supabase project is configured or config "modelCache" is false; errors fall back to the browser. */
   const cacheBase = () => { const sb = NS.config && NS.config.supabase; return sb && sb.url && NS.config.modelCache !== false ? sb.url.replace(/\/$/, '') : null; };
   async function fromCache(mid, fid, run, fhr, min) {
-    const base = cacheBase(); if (!base) return null;
+    const base = cacheBase(); if (!base || FIELDS[fid].track) return null;   // tracks combine many hours: drawn in the browser
     const key = mid + '/' + fid + '/' + run + '/' + fhr + (min ? 'm' + min : ''), pub = p => base + '/storage/v1/object/public/model-cache/' + p, sb = NS.config.supabase;
     // a missing object answers 400 or 404 (Storage versions differ): either way, ask the function to make the hour
     let man = null; try { const r = await fetch(pub(key + '.json'), { cache: 'no-store' }); if (r.ok) man = await r.json(); } catch (e) {}
