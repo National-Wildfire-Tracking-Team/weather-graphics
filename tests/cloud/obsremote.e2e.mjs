@@ -145,6 +145,22 @@ await P.page.evaluate(() => window.__nwttDeck.sync.acquire());
 await P.page.click('#dkObsLinks'); await P.page.click('dialog [data-bridge] .btn.danger'); await P.page.locator('dialog[open]').last().locator('.btn.danger').click();
 check('revoking the link stops the bridge', await until(O.page, () => window.__nwttObsBridge.server === 'revoked', null, 20000));
 
+// ---------- no OBS link for the session: the button editor still suggests the scenes OBS last reported, says why, offers setup ----------
+await P.page.locator('dialog[open] .dlgfoot .btn.primary').last().click();
+await until(P.page, () => !window.__nwttDeck.obs().bridges.length && !!window.__nwttDeck.obs().fallback, null, 20000);
+await P.page.click('#dkEdit');
+await P.page.locator('#dkGrid .dk-btn.empty').first().click();
+await P.page.waitForSelector('dialog[aria-label="Add button"]');
+await P.page.selectOption('dialog[aria-label="Add button"] .prop select', 'obs.scene');
+const off = await P.page.evaluate(() => { const i = document.querySelector('dialog[aria-label="Add button"] input[name="nwtt-param-scene"]'), n = document.querySelector('#dkObsListNote');
+  return { list: [...i.list.options].map(o => o.value), note: n && n.textContent, setup: !!document.querySelector('#dkObsSetup') }; });
+check('without an OBS link: last-reported scenes suggested, reason given, "Set up OBS" offered', off.list.includes('Map') && off.list.includes('Cam 1') && /has no OBS link yet/.test(off.note) && /last reported/.test(off.note) && off.setup, off);
+await P.page.click('#dkObsSetup');
+check('"Set up OBS for this session…" opens the OBS link dialog', await until(P.page, () => !!document.querySelector('dialog[open] #obsCreate')));
+await P.page.locator('dialog[open] .dlgfoot .btn.primary').last().click();
+await P.page.locator('dialog[aria-label="Add button"] .dlgfoot .btn', { hasText: 'Cancel' }).click();
+await P.page.click('#dkEdit');
+
 check('no script errors on the Deck or the bridge', !P.errs.length && !O.errs.length, P.errs.concat(O.errs));
 await b.close();
 process.exit(summary() ? 1 : 0);

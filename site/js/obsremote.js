@@ -36,7 +36,28 @@
       if (t.error) throw t.error;
       const st = new Map((b.data || []).map(x => [x.token_id, x]));
       this.bridges = t.data.filter(x => Date.parse(x.expires_at) > Date.now()).map(x => Object.assign({ id: x.id, label: x.label, expires_at: x.expires_at, last_seen_at: x.last_seen_at }, { st: st.get(x.id) || null }));
+      // No scene list from this session's bridges: also keep the newest list OBS reported for any session this user can see
+      // (obs_bridges RLS), so the button editor can still suggest names while OBS is offline or set up for another session.
+      if (!this.bridges.some(x => x.st && (x.st.scenes || []).length) && (!this._fbAt || Date.now() - this._fbAt > 60000)) {
+        this._fbAt = Date.now();
+        const f = await C().client.from('obs_bridges').select('scenes,updated_at').order('updated_at', { ascending: false }).limit(5);
+        this.fallback = ((f && f.data) || []).find(x => (x.scenes || []).length) || null;
+      }
       this.loaded = true; this.emit();
+    }
+    /* Scene list for suggestions: OBS's live list, else the newest one OBS reported (this session's bridges first). */
+    known() {
+      const live = this.reason() ? [] : this.scenes(); if (live.length) return { scenes: live, live: true };
+      const own = this.bridges.map(x => x.st).filter(x => x && (x.scenes || []).length).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0];
+      const k = own || this.fallback; return k ? { scenes: k.scenes, live: false, at: k.updated_at, own: !!own } : { scenes: [], live: false };
+    }
+    /* Why there is no live scene list, in plain words (null = there is one). */
+    listNote() {
+      const b = this.bridge();
+      if (!b) return 'This session has no OBS link yet (or its link expired), so OBS can\'t send its scene list.';
+      if (!this.online(b)) return 'The OBS bridge for this session isn\'t open on the OBS computer right now.';
+      if (!b.st.obs_connected) return 'The OBS bridge is open but can\'t reach OBS on that computer.';
+      return null;
     }
     _merge(row) { if (!row || !row.token_id) return; const b = this.bridges.find(x => x.id === row.token_id); if (b) { b.st = row; this.emit(); } else this.load().catch(() => {}); }
 
