@@ -294,11 +294,13 @@
       else if (actionId === 'folder') { inp = h('select', { onchange: e => { params.page = e.target.value; onChange(); } }, profile.config.pages.map(x => h('option', { value: x.id, selected: x.id === cur }, x.name))); if (!cur) params.page = profile.config.pages[0].id; }
       else if (actionId === 'preset.apply') return;
       else if (/^obs\./.test(actionId) && sync.obs) {
-        const names = p.name === 'scene' ? sync.obs.scenes().map(s => s.name) : [...new Set(sync.obs.scenes().flatMap(s => s.items.map(i => i.name)))], lid = 'dkObsNames-' + p.name;
-        const what = p.name === 'scene' ? 'scene' : 'source';
-        inp = h('span', { style: 'display:block;min-width:0' }, textIn(p, cur, params, onChange, { type: 'search', list: lid, placeholder: names.length ? 'Pick from OBS or type the ' + what + ' name' : 'Type the exact OBS ' + what + ' name' }),
+        const k = sync.obs.known(), names = p.name === 'scene' ? k.scenes.map(s => s.name) : [...new Set(k.scenes.flatMap(s => (s.items || []).map(i => i.name)))], lid = 'dkObsNames-' + p.name;
+        const what = p.name === 'scene' ? 'scene' : 'source', note = k.live ? null : sync.obs.listNote(), when = k.at ? new Date(k.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+        inp = h('span', { style: 'display:block;min-width:0' }, textIn(p, cur, params, onChange, { type: 'search', list: lid, placeholder: names.length ? 'Pick from the list or type the ' + what + ' name' : 'Type the exact OBS ' + what + ' name' }),
           h('datalist', { id: lid }, names.map(n => h('option', { value: n }))),
-          names.length ? null : h('div', { class: 'hint', style: 'margin-top:4px' }, 'OBS isn\'t connected, so its ' + what + ' list can\'t be shown. Type the name exactly as it appears in OBS.'));
+          k.live ? null : h('div', { class: 'hint', id: 'dkObsListNote', style: 'margin-top:4px' }, (note ? note + ' ' : ''),
+            names.length ? 'Suggesting the ' + what + 's OBS last reported' + (k.own ? '' : ' (from another session)') + ', ' + when + '. Check the name matches OBS.' : 'Type the name exactly as it appears in OBS.',
+            note ? h('div', { style: 'margin-top:4px' }, h('button', { class: 'btn sm', id: 'dkObsSetup', onclick: async () => { await NS.ObsRemote.manageDialog(sync.obs); await sync.obs.load().catch(() => {}); onChange(); } }, 'Set up OBS for this session…')) : null));
       }
       else inp = textIn(p, cur, params, onChange, {});
       box.append(h('div', { class: 'prop' }, h('label', {}, p.name.charAt(0).toUpperCase() + p.name.slice(1)), inp));
