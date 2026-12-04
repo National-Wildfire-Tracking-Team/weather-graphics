@@ -276,6 +276,12 @@
     NS.ui.dialog('Grid', h('div', {}, h('div', { class: 'prop' }, h('label', {}, 'Columns'), cols), h('div', { class: 'prop' }, h('label', {}, 'Rows'), rows), h('div', { class: 'prop' }, h('label', {}, 'Button size'), size)),
       [{ label: 'Cancel', value: null }, { label: 'Apply', primary: true, onclick: () => { g.cols = Math.max(2, Math.min(10, +cols.value || 5)); g.rows = Math.max(1, Math.min(8, +rows.value || 4)); g.size = size.value; changed(); } }]);
   }
+  /* A text parameter box: full width; the value is kept on every keystroke (so tapping Save straight after typing on a
+     touch screen never loses it) and the dialog redraws only on change; not a contact field, so Safari / Chrome don't
+     offer AutoFill. */
+  const NOFILL = { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-form-type': 'other' };
+  const textIn = (p, cur, params, onChange, o) => h('input', Object.assign({ type: 'text', value: cur || '', name: 'nwtt-param-' + p.name, style: 'width:100%;box-sizing:border-box',
+    oninput: e => { params[p.name] = e.target.value.trim() || undefined; }, onchange: e => { params[p.name] = e.target.value.trim() || undefined; onChange(); } }, NOFILL, o));
   /* Button editor: action + parameters (generated from the action's schema), label, icon, colour, shortcut, macro steps. */
   function paramInputs(actionId, params, onChange) {
     const d = A.get(actionId), box = h('div', {});
@@ -289,11 +295,13 @@
       else if (actionId === 'preset.apply') return;
       else if (/^obs\./.test(actionId) && sync.obs) {
         const names = p.name === 'scene' ? sync.obs.scenes().map(s => s.name) : [...new Set(sync.obs.scenes().flatMap(s => s.items.map(i => i.name)))], lid = 'dkObsNames-' + p.name;
-        inp = h('span', {}, h('input', { type: 'text', list: lid, value: cur || '', placeholder: names.length ? 'pick from OBS or type' : 'OBS is not connected: type the exact name', onchange: e => { params[p.name] = e.target.value || undefined; onChange(); } }),
-          h('datalist', { id: lid }, names.map(n => h('option', { value: n }))));
+        const what = p.name === 'scene' ? 'scene' : 'source';
+        inp = h('span', { style: 'display:block;min-width:0' }, textIn(p, cur, params, onChange, { type: 'search', list: lid, placeholder: names.length ? 'Pick from OBS or type the ' + what + ' name' : 'Type the exact OBS ' + what + ' name' }),
+          h('datalist', { id: lid }, names.map(n => h('option', { value: n }))),
+          names.length ? null : h('div', { class: 'hint', style: 'margin-top:4px' }, 'OBS isn\'t connected, so its ' + what + ' list can\'t be shown. Type the name exactly as it appears in OBS.'));
       }
-      else inp = h('input', { type: 'text', value: cur || '', onchange: e => { params[p.name] = e.target.value || undefined; onChange(); } });
-      box.append(h('div', { class: 'prop' }, h('label', {}, p.name), inp));
+      else inp = textIn(p, cur, params, onChange, {});
+      box.append(h('div', { class: 'prop' }, h('label', {}, p.name.charAt(0).toUpperCase() + p.name.slice(1)), inp));
     });
     return box;
   }
@@ -311,15 +319,15 @@
           h('div', { class: 'lms-row' }, h('b', {}, (i + 1) + '.'), actionSelect(st.action, v => { st.action = v; st.params = {}; draw(); }, true),
             h('button', { class: 'btn sm', disabled: i === 0, onclick: () => { steps.splice(i - 1, 0, steps.splice(i, 1)[0]); draw(); } }, '↑'), h('button', { class: 'btn sm danger', onclick: () => { steps.splice(i, 1); draw(); } }, '✕')),
           paramInputs(st.action, st.params, () => {}))), h('button', { class: 'btn sm', disabled: steps.length >= 20, onclick: () => { steps.push({ action: 'layer.set', params: { layer: 'radar', on: true } }); draw(); } }, '+ Step')) : paramInputs(b.action, b.params, draw),
-        h('div', { class: 'prop' }, h('label', {}, 'Label'), h('input', { type: 'text', value: b.label || '', placeholder: d.label, maxlength: 40, oninput: e => { b.label = e.target.value || undefined; } })),
+        h('div', { class: 'prop' }, h('label', {}, 'Label'), h('input', Object.assign({ type: 'text', name: 'nwtt-button-label', value: b.label || '', placeholder: d.label, maxlength: 40, style: 'width:100%;box-sizing:border-box', oninput: e => { b.label = e.target.value || undefined; } }, NOFILL))),
         h('div', { class: 'prop' }, h('label', {}, 'Colour'), h('input', { type: 'color', value: b.color || d.color, oninput: e => { b.color = e.target.value; } }), h('button', { class: 'btn sm', onclick: () => { delete b.color; draw(); } }, 'Category colour')),
-        h('div', { class: 'prop' }, h('label', {}, 'Shortcut key'), h('input', { type: 'text', value: b.key || '', maxlength: 3, placeholder: 'e.g. 1, q, F5', style: 'width:80px', oninput: e => { b.key = e.target.value || undefined; } })),
+        h('div', { class: 'prop' }, h('label', {}, 'Shortcut key'), h('input', Object.assign({ type: 'text', name: 'nwtt-button-key', value: b.key || '', maxlength: 3, placeholder: 'e.g. 1, q, F5', style: 'width:80px', oninput: e => { b.key = e.target.value || undefined; } }, NOFILL))),
         h('div', {}, h('label', {}, 'Icon'), h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;max-height:140px;overflow:auto;margin-top:4px' }, Object.keys(A.ICONS).map(k => { const x = h('button', { class: 'btn sm' + ((b.icon || d.icon) === k ? ' on' : ''), title: k, style: 'width:36px;height:36px;padding:4px', onclick: () => { b.icon = k; draw(); } }, svg(k)); x.querySelector('svg').style.cssText = 'width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2'; return x; }))), err);
     };
     draw();
     const btns = [{ label: 'Cancel', value: null }];
     if (!isNew) btns.push({ label: 'Duplicate', onclick: () => { const c = clone(b); c.id = 'b' + Date.now().toString(36); pg.buttons.splice(slot + 1, 0, c); changed(); } }, { label: 'Delete', danger: true, onclick: () => { pg.buttons.splice(slot, 1); changed(); } });
-    btns.push({ label: 'Save', primary: true, onclick: () => { const e = A.validate(b); if (e.length) { err.textContent = e.join('; '); return false; } if (b.key && !/^[\w`\-=[\];',./]$|^F([1-9]|1[0-2])$/.test(b.key)) { err.textContent = 'Shortcut: one key (letter, digit, punctuation) or F1–F12.'; return false; } while (pg.buttons.length < slot) pg.buttons.push(null); pg.buttons[slot] = b; changed(); } });
+    btns.push({ label: 'Save', primary: true, onclick: () => { const e = A.validate(b); if (e.length) { err.textContent = e.map(x => x.replace(/^[\w.]+: "(\w+)" is required$/, (m, n) => 'Fill in ' + n.charAt(0).toUpperCase() + n.slice(1) + '.')).join(' '); return false; } if (b.key && !/^[\w`\-=[\];',./]$|^F([1-9]|1[0-2])$/.test(b.key)) { err.textContent = 'Shortcut: one key (letter, digit, punctuation) or F1–F12.'; return false; } while (pg.buttons.length < slot) pg.buttons.push(null); pg.buttons[slot] = b; changed(); } });
     await NS.ui.dialog(isNew ? 'Add button' : 'Edit button', body, btns);
   }
   /* Drag to rearrange (pointer events, so it works with touch). Drop on another slot swaps the two. */

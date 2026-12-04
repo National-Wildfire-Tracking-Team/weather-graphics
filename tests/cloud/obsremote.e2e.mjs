@@ -98,6 +98,25 @@ await P.page.click('#dkObs [data-obs-item="Lower third"]');
 check('Deck shows a hidden source (Lower third) in OBS', await until(P.page, () => document.querySelector('#dkObs [data-obs-item="Lower third"]').classList.contains('on'), null, 10000) && obs.scenes[0].items[1].sceneItemEnabled === true);
 check('only allowed OBS requests were ever made (reads + the 4 commands)', obs.requests.every(t => /^(Get(Version|SceneList|SceneItemList|StudioModeEnabled|StreamStatus|RecordStatus)|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetSceneItemEnabled)$/.test(t)), [...new Set(obs.requests)]);
 
+// ---------- Deck button editor: an "OBS scene" button (touch-screen typing, no contact AutoFill) ----------
+await P.page.click('#dkEdit');
+await P.page.evaluate(() => { const g = window.__nwttDeck.profile().config.grid; g.cols = 8; });
+await P.page.locator('#dkGrid .dk-btn.empty').first().click();
+await P.page.waitForSelector('dialog[aria-label="Add button"]');
+await P.page.selectOption('dialog[aria-label="Add button"] .prop select', 'obs.scene');
+const sceneBox = 'dialog[aria-label="Add button"] input[name="nwtt-param-scene"]';
+await P.page.waitForSelector(sceneBox);
+const box = await P.page.evaluate(sel => { const i = document.querySelector(sel), d = i.closest('dialog').querySelector('input[name="nwtt-button-label"]');
+  return { ac: i.autocomplete, list: [...i.list.options].map(o => o.value), w: i.getBoundingClientRect().width, lw: d.getBoundingClientRect().width, labAc: d.autocomplete, label: i.closest('.prop').querySelector('label').textContent }; }, sceneBox);
+check('OBS scene box: full width, scene list from OBS, AutoFill off, readable label', box.ac === 'off' && box.labAc === 'off' && box.list.includes('Map') && box.w > box.lw * 0.9 && box.label === 'Scene', box);
+await P.page.evaluate(() => document.querySelector('dialog[aria-label="Add button"] .btn.primary').click());
+check('Save with no scene says what to fill in (no internal code)', await until(P.page, () => /^Fill in Scene\.$/.test(document.querySelector('dialog[aria-label="Add button"] p.hint[style*="accent"]').textContent.trim())));
+await P.page.focus(sceneBox); await P.page.keyboard.type('Cam 1');
+// tap Save straight away, without leaving the box first (what an iPad does): the typed name must not be lost
+await P.page.evaluate(() => document.querySelector('dialog[aria-label="Add button"] .btn.primary').click());
+check('typed scene name is kept when Save is tapped right after typing', await until(P.page, () => !document.querySelector('dialog[aria-label="Add button"]') && window.__nwttDeck.profile().config.pages.some(pg => pg.buttons.some(b => b && b.action === 'obs.scene' && b.params.scene === 'Cam 1')), null, 10000));
+await P.page.click('#dkEdit');
+
 // ---------- Studio Mode: preview + TAKE ----------
 obs.studio = true; obs.preview = 'Reporter';
 // The bridge re-reads OBS on OBS events; a direct switch (the Deck still thinks Studio Mode is off) produces one.
