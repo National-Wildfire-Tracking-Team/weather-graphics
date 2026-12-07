@@ -128,7 +128,10 @@
         h('div', { class: 'meta' }, h('b', {}, s.name), h('span', {}, s.scenes.length + ' scene' + (s.scenes.length === 1 ? '' : 's') + ' · edited ' + NS.ui.fmtDate(s.updated)))),
         h('div', { class: 'acts' }, h('button', { class: 'btn sm', onclick: () => location.hash = '#/animate/' + s.id }, 'Open'),
           h('button', { class: 'btn sm danger', onclick: async () => { if (await NS.ui.confirm('Delete animation', 'Delete "' + s.name + '"? The graphics it uses are not deleted.', 'Delete', true)) { await NS.Store.del('settings', s.id); NS.App.render(); } } }, 'Delete')));
-    }))) : h('div', { class: 'empty' }, 'No animations yet. Create one here, or open a graphic and press "Animate" in its top bar.'));
+    }))) : h('div', { class: 'empty', id: 'seqEmpty' }, h('b', {}, 'No animations yet.'), h('ol', { style: 'margin:8px 0 0;padding-left:20px;line-height:1.7' },
+      h('li', {}, 'Make the graphics you want to play: e.g. an ', h('a', { href: '#/data/alerts' }, 'NWS alert graphic'), ' and an ', h('a', { href: '#/data/models' }, 'HRRR / GFS forecast map'), ' (a forecast map plays as a loop through its hours).'),
+      h('li', {}, 'Press New animation and add them as scenes, or press Animate in a graphic\'s top bar.'),
+      h('li', {}, 'Render an MP4 (X, YouTube, OBS) or a GIF and download it.'))));
     return root;
   }
 
@@ -136,13 +139,13 @@
     const seq = await S.get(id); if (!seq) { location.hash = '#/animate'; return h('div'); }
     const projects = (await NS.Store.all('projects').catch(() => [])).sort((a, b) => b.updated - a.updated), byId = new Map(projects.map(p => [p.id, p]));
     const root = h('div', { id: 'seqEditor' }), body = h('div', {}), out = h('div', { id: 'seqOut', style: 'margin-top:12px' });
-    let busy = false, objUrl = null, last = null;
+    let busy = false, objUrl = null, last = null, dragFrom = null;
     const save = async () => { try { await S.save(seq); } catch (e) { toast('Could not save: ' + e.message, 'err'); } };
     const num = (v, min, max, step, fn, label, id) => h('input', { type: 'number', value: v, min, max, step, 'aria-label': label, id, style: 'width:70px', onchange: e => { const x = +e.target.value; if (x >= min && x <= max) { fn(x); save(); drawTotal(); } } });
     const total = h('span', { class: 'tag', id: 'seqTotal' }), drawTotal = async () => { total.textContent = 'Length about ' + (await S.duration(seq)).toFixed(1) + ' s'; };
     root.append(h('div', { class: 'row', style: 'margin-bottom:6px' }, h('a', { href: '#/animate', class: 'btn sm' }, '← Animations'),
       h('input', { type: 'text', id: 'seqName', value: seq.name, 'aria-label': 'Animation name', style: 'font:700 22px var(--font-display);min-width:320px', onchange: e => { seq.name = e.target.value.trim() || 'Untitled animation'; save(); } })),
-      h('p', { class: 'hint' }, 'Scenes play top to bottom. A graphic with an HRRR / GFS map layer becomes a model loop: it plays the chosen forecast hours of its run, and city values, valid time and the color bar update every hour. To show alert outlines over the model field, add the NWS alert layer with "Outline only" in that graphic\'s Map Studio.'),
+      h('p', { class: 'hint' }, 'Scenes play top to bottom (drag a scene to move it). A graphic with an HRRR / GFS map layer becomes a model loop: it plays the chosen forecast hours of its run, and city values, valid time and the color bar update every hour. To show alert outlines over the model field, add the NWS alert layer with "Outline only" in that graphic\'s Map Studio.'),
       body, out);
 
     async function draw() {
@@ -175,10 +178,15 @@
         const move = d => { const j = i + d; if (j < 0 || j >= seq.scenes.length) return; [seq.scenes[i], seq.scenes[j]] = [seq.scenes[j], seq.scenes[i]]; save(); draw(); };
         card.append(info, h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('button', { class: 'btn sm', 'aria-label': 'Move up', disabled: !i, onclick: () => move(-1) }, '↑'), h('button', { class: 'btn sm', 'aria-label': 'Move down', disabled: i === seq.scenes.length - 1, onclick: () => move(1) }, '↓'),
           h('button', { class: 'btn sm danger', 'aria-label': 'Remove scene', onclick: () => { seq.scenes.splice(i, 1); save(); draw(); } }, '✕')));
+        card.draggable = true; card.title = 'Drag to change the order';
+        card.addEventListener('dragstart', e => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; card.style.opacity = '.5'; });
+        card.addEventListener('dragend', () => { card.style.opacity = ''; list.querySelectorAll('[data-scene]').forEach(c => c.classList.remove('dropto')); });
+        card.addEventListener('dragover', e => { if (dragFrom == null) return; e.preventDefault(); list.querySelectorAll('[data-scene]').forEach(c => c.classList.toggle('dropto', c === card)); });
+        card.addEventListener('drop', e => { e.preventDefault(); if (dragFrom == null || dragFrom === i) return; const [m] = seq.scenes.splice(dragFrom, 1); seq.scenes.splice(i, 0, m); dragFrom = null; save(); draw(); });
         list.append(card);
       }
-      if (!seq.scenes.length) list.append(h('div', { class: 'empty' }, 'No scenes yet. Add a graphic: an alert graphic, a model graphic, a title card…'));
-      body.append(list, h('div', { class: 'row', style: 'margin:10px 0' }, h('button', { class: 'btn', id: 'seqAdd', onclick: addDialog }, '+ Add graphic'), total));
+      if (!seq.scenes.length) list.append(h('div', { class: 'empty' }, 'No scenes yet. Press "+ Add graphics" below to pick saved graphics: an alert graphic, an HRRR / GFS forecast map (plays as a loop), a title card…', projects.length ? null : makeFirst()));
+      body.append(list, h('div', { class: 'row', style: 'margin:10px 0' }, h('button', { class: 'btn' + (seq.scenes.length ? '' : ' primary'), id: 'seqAdd', onclick: addDialog }, '+ Add graphics'), total));
       const fmt = h('select', { id: 'seqFormat', 'aria-label': 'Format', onchange: e => { seq.format = e.target.value; save(); draw(); } }, [['mp4', 'MP4 video (X, YouTube, OBS)'], ['gif', 'GIF']].map(([v, l]) => h('option', { value: v, selected: v === seq.format }, l)));
       const size = seq.format === 'gif' ? h('select', { id: 'seqSize', 'aria-label': 'Size', onchange: e => { seq.gifSize = e.target.value; save(); } }, Object.keys(GIF_SIZES).map(k => h('option', { value: k, selected: k === seq.gifSize }, k.replace('x', ' × '))))
         : h('select', { id: 'seqSize', 'aria-label': 'Size', onchange: e => { seq.size = e.target.value; save(); } }, Object.keys(SIZES).map(k => h('option', { value: k, selected: k === seq.size }, k.replace('x', ' × '))));
@@ -188,16 +196,27 @@
         h('p', { class: 'hint' }, 'Rendering happens in this browser: one image per still scene and one per forecast hour, read from NOAA on AWS. Model hours from the same run as each graphic are used. MP4 needs Chrome or Edge.'));
       drawTotal();
     }
+    const makeFirst = () => h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { class: 'hint' }, 'Make one:'),
+      [['HRRR / GFS forecast map (loop)', '#/data/models'], ['NWS alert graphic', '#/data/alerts'], ["Today's risk map", '#/data/today'], ['From a template', '#/templates/all']].map(([l, href]) => h('a', { class: 'btn sm', href }, l)));
     async function addDialog() {
-      if (!projects.length) { toast('No saved graphics yet. Create one first.', 'err'); return; }
-      let pick = null; const grid = h('div', { class: 'grid', style: 'max-height:60vh;overflow:auto;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))' }, projects.map(p => {
+      if (!projects.length) { await NS.ui.dialog('Add a graphic', h('div', { style: 'max-width:520px' }, h('p', {}, 'Scenes are graphics you have saved, and there are none in this browser yet. Make one, then come back here (this animation is saved).'), makeFirst())); return; }
+      /* Pick one or several (click to tick, in the order they should play); double-click adds just that one. */
+      const picks = []; let dlgEl = null;
+      const mark = () => { grid.querySelectorAll('.tile').forEach(t => { const n = picks.findIndex(p => p.id === t.dataset.pick); t.style.outline = n >= 0 ? '2px solid var(--accent)' : ''; t.querySelector('.picknum').textContent = n >= 0 ? n + 1 : ''; t.querySelector('.picknum').hidden = n < 0; });
+        const b = dlgEl && [...dlgEl.querySelectorAll('.dlgfoot .btn.primary')].pop(); if (b) { b.textContent = picks.length > 1 ? 'Add ' + picks.length + ' graphics' : 'Add'; b.disabled = !picks.length; } };
+      const grid = h('div', { class: 'grid', style: 'max-height:56vh;overflow:auto;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))' }, projects.map(p => {
         const src = NS.Export.gifSource(p);
-        return h('button', { class: 'tile', 'data-pick': p.id, style: 'cursor:pointer;text-align:left', onclick: e => { pick = p; grid.querySelectorAll('.tile').forEach(t => t.style.outline = ''); e.currentTarget.style.outline = '2px solid var(--accent)'; } },
-          h('div', { class: 'thumb', style: p.thumb ? 'background-image:url(' + p.thumb + ')' : '' }), h('div', { class: 'meta' }, h('b', {}, p.name), h('span', {}, src ? 'Model loop · ' + src.provider.name : 'Still')));
+        return h('button', { class: 'tile', 'data-pick': p.id, 'data-name': p.name.toLowerCase(), style: 'cursor:pointer;text-align:left;position:relative',
+          onclick: () => { const n = picks.findIndex(x => x.id === p.id); n >= 0 ? picks.splice(n, 1) : picks.push(p); mark(); },
+          ondblclick: () => { picks.length = 0; picks.push(p); mark(); const b = dlgEl && [...dlgEl.querySelectorAll('.dlgfoot .btn.primary')].pop(); if (b) b.click(); } },
+          h('span', { class: 'picknum', hidden: true }), h('div', { class: 'thumb', style: p.thumb ? 'background-image:url(' + p.thumb + ')' : '' }), h('div', { class: 'meta' }, h('b', {}, p.name), h('span', {}, src ? 'Model loop · ' + src.provider.name : 'Still')));
       }));
-      const r = await NS.ui.dialog('Add a graphic', h('div', { style: 'width:760px;max-width:86vw' }, grid), [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, onclick: () => pick ? 'ok' : false }]);
-      if (r !== 'ok' || !pick) return;
-      const sc = S.sceneFor(pick); if (!seq.scenes.length) sc.transition = 'cut'; seq.scenes.push(sc); await save(); draw();
+      const find = h('input', { type: 'search', id: 'seqPickFind', placeholder: 'Find a graphic…', style: 'width:100%;margin-bottom:8px', oninput: e => { const t = e.target.value.trim().toLowerCase(); grid.querySelectorAll('.tile').forEach(x => { x.style.display = !t || x.dataset.name.includes(t) ? '' : 'none'; }); } });
+      const r = await NS.ui.dialog('Add graphics', h('div', { style: 'width:760px;max-width:86vw' }, h('p', { class: 'hint', style: 'margin-top:0' }, 'Click to pick one or more, in playing order. Double-click to add one straight away.'), find, grid),
+        [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, disabled: true, onclick: () => picks.length ? 'ok' : false }], { onOpen: d => { dlgEl = d; mark(); } });
+      if (r !== 'ok' || !picks.length) return;
+      for (const pk of picks) { const sc = S.sceneFor(pk); if (!seq.scenes.length) sc.transition = 'cut'; seq.scenes.push(sc); }
+      await save(); draw();
     }
     async function go(preview) {
       if (busy) return;

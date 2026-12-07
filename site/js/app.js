@@ -179,7 +179,8 @@
       const pr = NS.PRESETS.find(x => x.id === sz.value), s = NS.defaultMapState(reg.value); s.style = st.value; s.projection = st.value === 'broadcast' || reg.value === 'Lower 48' ? 'albers' : 'mercator';
       const p = NS.blankProject(pr.w, pr.h, 'Map — ' + reg.value, 'weather'); p.canvas.bg.color = '#1A2230'; s.size = [pr.w, pr.h];
       const m = new fabric.MapFrame({ left: 0, top: 0, width: pr.w, height: pr.h, mapState: s, name: 'Map', id: NS.uid('o') }); p.objects.push(m.toObject(NS.PROPS)); bump('map'); await App.createProject(p, { openMap: true }); } }, 'Create map graphic')));
-    root.append(h('h2', {}, 'Data layers and sources'), h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Layer', 'Source', 'Update', 'Status in this build'].map(x => h('th', {}, x)))), h('tbody', {}, NS.Providers.map(p => h('tr', {}, h('td', {}, p.name), h('td', {}, p.attribution || '—'), h('td', {}, p.updateFreq), h('td', {}, p.mode === 'none' ? h('span', { class: 'tag' }, 'Not configured') : h('span', { class: 'tag ok' }, 'Available (fetched on demand)')))))));
+    root.append(h('p', { class: 'hint' }, 'Next: Map Studio opens. Pick weather layers on the left (Popular has the common ones), frame the map, then Apply to graphic.'));
+    root.append(h('details', { id: 'mapSources' }, h('summary', {}, 'All data layers and sources (' + NS.Providers.length + ')'), h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Layer', 'Source', 'Update', 'Status in this build'].map(x => h('th', {}, x)))), h('tbody', {}, NS.Providers.map(p => h('tr', {}, h('td', {}, p.name), h('td', {}, p.attribution || '—'), h('td', {}, p.updateFreq), h('td', {}, p.mode === 'none' ? h('span', { class: 'tag' }, 'Not configured') : h('span', { class: 'tag ok' }, 'Available (fetched on demand)'))))))));
     return root;
   }
   async function projectsView() {
@@ -252,6 +253,8 @@
   async function render() {
     const my = ++seq, hash = location.hash.replace(/^#\//, '') || 'dashboard'; let [route, arg, sub] = hash.split('/');
     if (ALIAS[route]) [route, arg] = ALIAS[route];   // old routes open the combined page on the right sub-tab
+    // Leaving while Map Studio is open (browser Back, a link…): close it the same way Cancel does (asks before discarding changes).
+    if (document.getElementById('mapStudio') && NS.MapStudio.current) { await NS.MapStudio.current.close(false); if (document.getElementById('mapStudio')) { if (App.editor) history.replaceState(null, '', '#/edit/' + App.editor.project.id); return; } }
     if (App.editor) { const ed = App.editor; const ok = await ed.closeGuard(); if (!ok) { location.hash = '#/edit/' + ed.project.id; return; } ed.destroy(); App.editor = null; }
     if (my !== seq) return;
     nav.querySelectorAll('a').forEach(a => a.classList.toggle('active', a.dataset.r === (route === 'edit' ? 'projects' : route)));

@@ -21,12 +21,13 @@
 
       const root = h('div', { id: 'mapStudio', role: 'dialog', 'aria-label': 'Map Studio' });
       const left = h('div', { id: 'msLeft' }), right = h('div', { id: 'msRight' }), mapEl = h('div', { id: 'msMap' }), frame = h('div', { id: 'msFrame', style: 'width:' + FW + 'px;height:' + FH + 'px' }, mapEl), scaler = h('div', { id: 'msScaler' }, frame), stage = h('div', { id: 'msStage' }, scaler);
-      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud, right);   // the properties panel floats over the map's right edge, so opening it never resizes or shifts the map
+      const hud = h('div', { id: 'msHud' }, '—'); stage.append(hud, right);
+      const emptyHint = h('div', { id: 'msEmptyHint', role: 'status' }, 'No weather data on this map yet. Turn on a layer under Data layers on the left (try Popular), or draw with the tools above.'); stage.append(emptyHint);   // the properties panel floats over the map's right edge, so opening it never resizes or shifts the map
       const timeline = h('div', { id: 'msTimeline', role: 'group', 'aria-label': 'Model timeline' }); timeline.hidden = true;
       const validPill = h('div', { id: 'msValid', 'aria-live': 'polite', title: 'Valid time of the model step shown (preview only, not exported)' }); validPill.hidden = true; stage.append(validPill);
       const toolbar = h('div', { class: 'row', role: 'toolbar', 'aria-label': 'Map tools', id: 'msTools' });
       const top = h('div', { id: 'topbar' }, h('strong', {}, 'Map Studio'), h('span', { class: 'status' }, (opts.title || '') + ' · frame ' + FW + '×' + FH), h('span', { class: 'sp' }),
-        h('button', { class: 'btn', id: 'msKeys', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => showKeys() }, '⌨'),
+        h('button', { class: 'btn', id: 'msKeys', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', onclick: () => showKeys() }, '⌨ Shortcuts'),
         h('button', { class: 'btn', id: 'msLeftBtn', title: 'Show or hide the layers panel', onclick: () => panel('left') }, 'Layers'),
         h('button', { class: 'btn', id: 'msRightBtn', title: 'Show or hide the feature properties panel', onclick: () => panel('right') }, 'Properties'),
         h('button', { class: 'btn', id: 'msFs', onclick: () => { fsOn = !fsOn; root.classList.toggle('fs', fsOn); setTimeout(fit, 30); } }, 'Full screen'), h('button', { class: 'btn', id: 'msCancel', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn primary', id: 'msApply', onclick: () => close(true) }, 'Apply to graphic'));
@@ -243,6 +244,12 @@
         const onNow = NS.Providers.filter(isOn), recent = recentIds().map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p)).slice(0, 6);
         if (onNow.length) dl.append(h('div', { class: 'chips', 'data-on-chips': '' }, h('span', { class: 'hint' }, 'On'), onNow.map(p => h('button', { class: 'chip on', title: 'Turn off ' + p.name, onclick: () => flip(p.id) }, short(p.name), h('span', { 'aria-hidden': 'true' }, ' ×')))));
         if (recent.length) dl.append(h('div', { class: 'chips', 'data-recent-chips': '' }, h('span', { class: 'hint' }, 'Recent'), recent.map(p => h('button', { class: 'chip', title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), short(p.name)))));
+        // Popular: the layers most graphics start from, one click each (hidden once on, or already under Recent).
+        const POPULAR = ['spc-d1-overview', 'nws-custom', 'radar-nexrad', 'ero-d1', 'model-hrrr-temp', 'nifc-fire'];
+        const POP_LABEL = { 'spc-d1-overview': 'SPC Day 1 outlook', 'nws-custom': 'NWS alerts', 'radar-nexrad': 'Radar', 'ero-d1': 'Excessive rain Day 1', 'model-hrrr-temp': 'HRRR temperature', 'nifc-fire': 'Wildfire perimeters' };
+        const popular = POPULAR.map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p) && !recent.includes(p));
+        if (popular.length) dl.append(h('div', { class: 'chips', 'data-popular-chips': '' }, h('span', { class: 'hint' }, 'Popular'), popular.map(p => h('button', { class: 'chip', 'data-popular': p.id, title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), POP_LABEL[p.id] || short(p.name)))));
+        emptyHint.hidden = onNow.length > 0 || (state.features.features || []).length > 0;
         const remember = (det, key) => det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[key] = det.open; });
         Object.entries(groups).forEach(([g, ps]) => {
           const count = h('small', { style: 'display:inline;margin-left:6px;font-weight:400' }), det = h('details', { class: 'lgrp', 'data-group': g }, h('summary', {}, g, count));
