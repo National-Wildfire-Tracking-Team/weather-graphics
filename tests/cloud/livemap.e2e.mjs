@@ -105,7 +105,7 @@ check('… and the output did not change', await B.page.evaluate(() => window.__
 // Live mode needs control
 await Cc.page.click('#dkModeLive');
 check('Live mode refused without control', await Cc.page.evaluate(() => window.__nwttDeck.target() === 'preview'));
-check('Deck Take Live disabled without control', await Cc.page.evaluate(() => { const x = document.querySelector('#dkGrid .dk-btn[data-action="bc.takeLive"]'); return !x || x.disabled; }));
+check('Deck Take Live disabled without control', await Cc.page.evaluate(() => { const x = document.querySelector('#dkGrid .dk-btn[data-action="bc.takeLive"]'); return !x || x.disabled || x.getAttribute('aria-disabled') === 'true'; }));
 check('Deck cannot take control while A is connected', await (async () => { await Cc.page.click('#dkControl'); await sleep(1500); return Cc.page.evaluate(() => !window.__nwttDeck.sync.isController()); })());
 await A.page.click('#lmsRelease'); await until(A.page, () => !NS.LiveMap.debug.sync.isController());
 await Cc.page.click('#dkControl');

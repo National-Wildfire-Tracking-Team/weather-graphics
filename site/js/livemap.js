@@ -160,15 +160,15 @@
       const r = s.radar, prods = r.source === 'mosaic' ? S().MOSAIC_PRODUCTS : r.source === 'future' ? S().FUTURE_PRODUCTS : S().SITE_PRODUCTS, st = D().feeds.stations.data || [];
       put(left, 
         h('h3', {}, 'Basemap'), h('select', { id: 'lmsStyle', disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.style = e.target.value; return s2; }) }, S().STYLES.filter(([k]) => k !== 'broadcast' || NS.config.style).map(([k, l]) => opt(k, l, s.style))),
-        h('h3', {}, 'Radar'),
+        h('h3', {}, 'Radar source'),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'mosaic', disabled: dis, id: 'lmsSrcMosaic', onchange: () => edit(s2 => { s2.radar.source = 'mosaic'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' Mosaic: all radars in view (NEXRAD Level 3)')),
         h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'site', disabled: dis, id: 'lmsSrcSite', onchange: () => edit(s2 => { s2.radar.source = 'site'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; if (!s2.radar.site) { s2.radar.autoSite = true; s2.radar.site = nearest(s2); } s2.layers.radarSites.on = true; return s2; }) }), ' Single NEXRAD station')),
         h('div', { class: 'lms-row' }, h('label', { title: 'HRRR simulated reflectivity, hourly to 18 h: a model forecast, labelled on air as not observed radar' }, h('input', { type: 'radio', name: 'lmsSrc', checked: r.source === 'future', disabled: dis, id: 'lmsSrcFuture', onchange: () => edit(s2 => { s2.radar.source = 'future'; s2.radar.product = 'reflectivity'; s2.layers.radar.on = true; s2.radar.frameTime = null; return s2; }) }), ' Future radar (HRRR model)')),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsProduct', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.radar.product = e.target.value; s2.radar.frameTime = null; return s2; }) }, prods.map(p => opt(p[0], p[1], r.product)))),
-        r.source === 'site' ? h('div', { class: 'lms-row' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1', title: 'Or turn on Radar sites and click a station on the map', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
+        r.source === 'site' ? h('div', { class: 'lms-row wrap' }, h('select', { id: 'lmsSite', disabled: dis || r.autoSite, style: 'flex:1 1 100%;min-width:0', title: 'Or turn on Radar sites and click a station on the map', onchange: e => edit(s2 => { s2.radar.site = e.target.value; s2.radar.autoSite = false; s2.radar.frameTime = null; return s2; }) },
           opt('', st.length ? '— station —' : 'Loading stations…', r.site || ''), st.map(x => opt(x.id, x.id + ' ' + x.name + (x.type === 'tdwr' ? ' (TDWR)' : '') + (x.down ? ' · DOWN' : ''), r.site))),
           S().TILT_PRODUCTS.includes(r.product) ? h('select', { id: 'lmsTilt', 'aria-label': 'Tilt', title: 'Elevation angle (Level 3 N0-N3)', disabled: dis, onchange: e => edit(s2 => { s2.radar.tilt = +e.target.value; s2.radar.frameTime = null; return s2; }) }, S().TILTS.map(([v, l]) => opt(v, l, r.tilt))) : null,
-          h('label', { title: 'Pick the nearest operating station to the map centre' }, h('input', { type: 'checkbox', checked: r.autoSite, disabled: dis, id: 'lmsAutoSite', onchange: e => edit(s2 => { s2.radar.autoSite = e.target.checked; if (e.target.checked) s2.radar.site = nearest(s2) || s2.radar.site; return s2; }) }), ' Auto')) : null,
+          h('label', { class: 'fixed', title: 'Pick the nearest operating station to the map centre' }, h('input', { type: 'checkbox', checked: r.autoSite, disabled: dis, id: 'lmsAutoSite', onchange: e => edit(s2 => { s2.radar.autoSite = e.target.checked; if (e.target.checked) s2.radar.site = nearest(s2) || s2.radar.site; return s2; }) }), ' Auto')) : null,
         h('div', { class: 'lms-row', title: 'Reflectivity gate filter: radar returns outside this range are not drawn (reflectivity at any tilt, the mosaic and future radar). Shown in the on-air legend while active.' },
           h('label', {}, 'Gate filter'),
           h('input', { type: 'number', id: 'lmsGateMin', min: -30, max: 90, step: 5, value: r.gate.min, disabled: dis, style: 'width:64px', 'aria-label': 'Minimum dBZ', onchange: e => edit(s2 => { const v = Math.max(-30, Math.min(90, Math.round(+e.target.value || -30))); s2.radar.gate = { min: Math.min(v, s2.radar.gate.max), max: s2.radar.gate.max }; return s2; }) }),
@@ -176,7 +176,7 @@
           h('input', { type: 'number', id: 'lmsGateMax', min: -30, max: 90, step: 5, value: r.gate.max, disabled: dis, style: 'width:64px', 'aria-label': 'Maximum dBZ', onchange: e => edit(s2 => { const v = Math.max(-30, Math.min(90, Math.round(+e.target.value || 90))); s2.radar.gate = { min: Math.min(s2.radar.gate.min, v), max: v }; return s2; }) }),
           h('span', {}, 'dBZ'),
           S().gateActive(r) ? h('button', { class: 'btn sm', disabled: dis, onclick: () => edit(s2 => { s2.radar.gate = { min: -30, max: 90 }; return s2; }) }, 'Reset') : null),
-        h('div', { class: 'lms-row' }, ...[['radar.prev', '⏮'], ['radar.playToggle', r.playing ? '⏸ Pause' : '▶ Play'], ['radar.next', '⏭'], ['radar.latest', 'Latest']].map(([a, l]) => h('button', { class: 'btn sm', disabled: dis, 'data-act': a, onclick: e => act({ action: a }, e.target) }, l)),
+        h('div', { class: 'lms-row wrap' }, ...[['radar.prev', '⏮'], ['radar.playToggle', r.playing ? '⏸ Pause' : '▶ Play'], ['radar.next', '⏭'], ['radar.latest', 'Latest']].map(([a, l]) => h('button', { class: 'btn sm', disabled: dis, 'data-act': a, onclick: e => act({ action: a }, e.target) }, l)),
           h('select', { 'aria-label': 'Playback speed', disabled: dis, id: 'lmsSpeed', onchange: e => edit(s2 => { s2.radar.frameMs = +e.target.value; if (s2.radar.playing) s2.radar.playEpoch = sync.now(); return s2; }) }, S().SPEEDS.map(v => opt(v, +(1000 / v).toFixed(1) + '/s', r.frameMs))),
           h('select', { 'aria-label': 'Loop length', disabled: dis, onchange: e => edit(s2 => { s2.radar.frames = +e.target.value; return s2; }) }, S().LOOP_LENGTHS.map(v => opt(v, v + ' frames', r.frames)))),
         h('h3', {}, 'SPC outlook'),
@@ -185,10 +185,10 @@
         h('h3', {}, 'NHC wind probability'),
         h('div', { class: 'lms-row' }, h('select', { id: 'lmsWindProb', 'aria-label': 'NHC wind speed probability threshold', disabled: dis, style: 'flex:1', onchange: e => edit(s2 => { s2.windProb = { kt: +e.target.value }; s2.layers.windProb.on = true; return s2; }) }, S().WIND_PROB.map(([v, l]) => opt(v, l, s.windProb.kt)))),
         h('h3', {}, 'New warning alerts'),
-        h('div', { class: 'lms-row' }, h('label', { title: 'A tone when a new warning is issued (on this computer only; never on air)' }, h('input', { type: 'checkbox', id: 'lmsWarnSound', checked: LM().WarnWatch.settings().sound, onchange: e => LM().WarnWatch.save({ sound: e.target.checked }) }), ' Sound'),
-          h('select', { id: 'lmsWarnScope', 'aria-label': 'Which new warnings to announce', onchange: e => LM().WarnWatch.save({ scope: e.target.value }) }, [['severe', 'Tornado, severe, flash flood + emergencies'], ['tornado', 'Tornado + emergencies only']].map(([v, l]) => opt(v, l, LM().WarnWatch.settings().scope)))),
+        h('div', { class: 'lms-row wrap' }, h('label', { class: 'fixed', title: 'A tone when a new warning is issued (on this computer only; never on air)' }, h('input', { type: 'checkbox', id: 'lmsWarnSound', checked: LM().WarnWatch.settings().sound, onchange: e => LM().WarnWatch.save({ sound: e.target.checked }) }), ' Sound'),
+          h('select', { id: 'lmsWarnScope', style: 'flex:1;min-width:0', 'aria-label': 'Which new warnings to announce', onchange: e => LM().WarnWatch.save({ scope: e.target.value }) }, [['severe', 'Tornado, severe, flash flood + emergencies'], ['tornado', 'Tornado + emergencies only']].map(([v, l]) => opt(v, l, LM().WarnWatch.settings().scope)))),
         h('h3', {}, 'Satellite'), h('select', { disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.satellite.product = e.target.value; s2.layers.satellite.on = true; return s2; }) }, S().SATELLITE_PRODUCTS.map(p => opt(p[0], p[1], s.satellite.product))),
-        ...groups.map(g => h('div', {}, h('h3', {}, g), ...S().LAYERS.filter(l => l.group === g).map(lyr))),
+        ...groups.map(g => h('div', {}, h('h3', {}, g === 'Radar' ? 'Radar extras' : g), ...S().LAYERS.filter(l => l.group === g).map(lyr))),
         h('h3', {}, 'On-air overlays'),
         ...S().OVERLAYS.map(o => h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'checkbox', checked: s.overlays[o.key].on, disabled: dis, 'data-overlay': o.key, onchange: e => edit(s2 => { s2.overlays[o.key].on = e.target.checked; return s2; }) }), ' ', o.label),
           h('select', { 'aria-label': o.label + ' position', disabled: dis, onchange: e => edit(s2 => { s2.overlays[o.key].pos = e.target.value; return s2; }) }, S().POSITIONS.map(p => opt(p, { tl: 'Top left', tc: 'Top centre', tr: 'Top right', bl: 'Bottom left', bc: 'Bottom centre', br: 'Bottom right' }[p], s.overlays[o.key].pos))))),
@@ -197,6 +197,18 @@
         h('div', { class: 'lms-row' }, h('select', { disabled: dis, onchange: e => edit(s2 => { s2.transition.type = e.target.value; return s2; }) }, [['fly', 'Fly (smooth arc)'], ['ease', 'Ease'], ['cut', 'Cut']].map(([v, l]) => opt(v, l, s.transition.type))),
           h('select', { disabled: dis, onchange: e => edit(s2 => { s2.transition.durationMs = +e.target.value; return s2; }) }, [800, 1500, 2500, 4000, 6000].map(v => opt(v, v / 1000 + ' s', s.transition.durationMs)))),
         h('p', { class: 'hint' }, 'Camera zoom is stored for a 1920 px wide output, so the preview, the Deck and every OBS output frame the same area.'));
+      foldLeft();
+    }
+    /* Each heading in the left panel becomes a collapsible section (all open by default); what a producer folds away stays folded on this computer. */
+    function foldLeft() {
+      const key = t => 'lm.studio.fold.' + t, kids = [...left.children], out = []; let cur = null;
+      const start = (title, first) => { const open = localStorage.getItem(key(title)) !== '0'; cur = h('details', { class: 'lms-fold', open }, h('summary', {}, title)); cur.addEventListener('toggle', () => { try { localStorage.setItem(key(title), cur2.open ? '1' : '0'); } catch (e) {} }); const cur2 = cur; out.push(cur); if (first) cur.append(first); };
+      kids.forEach(k => {
+        if (k.tagName === 'H3') { start(k.textContent); return; }
+        if (k.tagName === 'DIV' && k.firstElementChild && k.firstElementChild.tagName === 'H3') { const t = k.firstElementChild.textContent; k.firstElementChild.remove(); start(t, k); return; }
+        if (cur && k.tagName !== 'P') cur.append(k); else out.push(k);
+      });
+      left.replaceChildren(...out);
     }
 
     // ---------- right panel ----------
@@ -204,7 +216,15 @@
     right.append(h('h3', {}, 'On air'), liveBox, rightTop, rightRest);
     function drawRightTop() {
       const diff = sync.differs(), canTake = sync.isController() && !sync.locked && !!sync.preview && !sync.ended();
-      put(rightTop, 
+      const outs = (sync.hbData && sync.hbData.map_outputs) || [];
+      /* Going-live checklist until the map is on air and OBS has an output: each step ticks itself off from the session state. */
+      const steps = [[sync.isController(), 'Take control of the map', !sync.isController() && ROLE_OK() && !sync.ended() ? h('button', { class: 'btn sm', onclick: () => ctl(() => sync.acquire(), 'You control the map.') }, 'Take control') : null],
+        [sync.liveVersion > 0, 'Set up the preview: region, radar, warnings (left panel and map)', null],
+        [sync.liveVersion > 0, 'Press TAKE LIVE', null],
+        [outs.length > 0, 'Give OBS the map: make an OBS map output', h('button', { class: 'btn sm', onclick: () => { const b = document.getElementById('lmsOutputBox'); if (b) { b.open = true; b.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 'Show me')]];
+      const guide = (sync.liveVersion > 0 && outs.length) || sync.ended() || ro ? null : h('div', { class: 'lms-guide', id: 'lmsGuide' }, h('b', {}, 'Going live'),
+        h('ol', {}, steps.map(([done, t, b]) => h('li', { class: done ? 'done' : '' }, h('span', { class: 'ck' }, done ? '✓' : ''), h('span', {}, t), b))));
+      put(rightTop, guide,
         sync.liveVersion ? h('div', { class: 'hint', id: 'lmsLiveInfo' }, 'Live v' + sync.liveVersion + ' · ' + (sync.lastAction || '') + ' · ' + fmtT(sync.updatedAt)) : h('div', { class: 'hint' }, 'Nothing has been taken live yet: OBS map outputs show the standby card.'),
         h('div', { class: 'lms-diff', id: 'lmsDiff' }, !sync.preview ? '' : diff.length ? 'Preview differs from air: ' + diff.join(', ') : 'Preview matches what is on air.'),
         h('button', { class: 'btn lms-take', id: 'lmsTakeLive', disabled: !canTake, title: !sync.isController() ? 'Take control first' : sync.locked ? 'Unlock the live map first' : '', onclick: async e => { e.target.disabled = true; try { await sync.takeLive(); toast('Preview is on air.', 'ok'); } catch (er) { toast(C.msg(er), 'err', 8000); } finally { drawRightTop(); } } }, 'TAKE LIVE'),

@@ -106,6 +106,7 @@
       h('optgroup', { label: 'My layouts' }, profiles.filter(p => p.owner === C.user.id).map(p => h('option', { value: p.id, selected: p.id === profile.id }, p.name))),
       h('optgroup', { label: 'Shared by the team' }, profiles.filter(p => p.owner && p.owner !== C.user.id).map(p => h('option', { value: p.id, selected: p.id === profile.id }, p.name))),
       h('optgroup', { label: 'Default layouts' }, profiles.filter(p => p.builtin).map(p => h('option', { value: p.id, selected: p.id === profile.id }, p.name))));
+    el.classList.toggle('live-mode', target === 'live');
     put(head, h('h1', {}, 'Producer Deck'), h('b', { id: 'dkSession' }, s.title),
       live ? h('span', { class: 'tag lms-onair' }, 'LIVE MAP ON AIR') : h('span', { class: 'tag' }, 'nothing live yet'),
       h('span', { class: 'tag ' + conn.cls, id: 'dkConn' }, conn.text),
@@ -115,11 +116,12 @@
       sync.locked ? h('span', { class: 'tag err' }, 'LOCKED') : null, sync.liveControl ? h('span', { class: 'tag warn' }, 'AUTO SYNC') : null,
       h('span', { class: 'tag' + (sync.isController() ? ' ok' : '') , id: 'dkController' }, 'Control: ' + who(sync.session.controller_id)),
       !sync.ended() ? h('button', { class: 'btn sm' + (sync.isController() ? '' : ' primary'), id: 'dkControl', onclick: () => ctl(() => sync.isController() ? sync.release() : sync.acquire()) }, sync.isController() ? 'Release control' : 'Take control') : null,
-      h('span', { class: 'sp' }), psel,
+      h('span', { class: 'sp' }), h('button', { class: 'btn sm dk-morebtn', 'aria-expanded': el.classList.contains('showsec') ? 'true' : 'false', onclick: () => { el.classList.toggle('showsec'); drawHead(); } }, el.classList.contains('showsec') ? 'Less ▴' : 'More ▾'),
+      h('span', { class: 'dk-sec' }, psel,
       h('button', { class: 'btn sm' + (editing ? ' on' : ''), id: 'dkEdit', onclick: () => { editing = !editing; el.classList.toggle('editing', editing); drawAll(); } }, editing ? 'Done editing' : 'Edit layout'),
       h('button', { class: 'btn sm', onclick: profileMenu }, 'Profiles…'), h('button', { class: 'btn sm', onclick: outputsMenu }, 'OBS URL…'), sync.obs ? h('button', { class: 'btn sm', id: 'dkObsLinks', onclick: () => NS.ObsRemote.manageDialog(sync.obs) }, 'OBS control…') : null,
       h('button', { class: 'btn sm', id: 'dkPvToggle', onclick: () => hooks().togglePreview() }, showPv ? 'Hide preview' : 'Show preview'),
-      h('button', { class: 'btn sm', id: 'dkFullscreen', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } }, '⛶'));
+      h('button', { class: 'btn sm', id: 'dkFullscreen', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }, title: 'Full screen' }, '⛶')));
   }
   async function ctl(fn) { try { await fn(); } catch (e) { toast(C.msg(e), 'err'); } }
   function drawTabs() {
@@ -153,6 +155,7 @@
     btnEls.set(b.id, [b, e]); return e;
   }
   async function press(b, e) {
+    if (e.classList.contains('off')) { toast(A.describe(b).label + ': ' + (e.dataset.why || 'not available right now'), 'warn', 3500); return; }   // a tap on an unavailable button explains why (no hover on touch screens)
     if (e.disabled || e.classList.contains('busy')) return;
     e.classList.add('busy');
     try { await LM.run(b, sync, hooks()); } catch (er) { toast(C.msg(er), 'err'); }
@@ -165,7 +168,7 @@
     btnEls.forEach(([b, e]) => {
       const x = A.status(b, st, ctx), badge = e.querySelector('.dk-badge');
       e.classList.toggle('active', !!x.active); e.classList.toggle('idle', !x.active);
-      e.disabled = !editing && !!x.disabled; e.title = A.describe(b).label + (x.disabled ? ' — ' + x.disabled : '');
+      const off = !editing && !!x.disabled; e.classList.toggle('off', off); e.setAttribute('aria-disabled', off ? 'true' : 'false'); e.dataset.why = off ? x.disabled : ''; e.title = A.describe(b).label + (x.disabled ? ' — ' + x.disabled : '');
       badge.hidden = !x.badge; if (x.badge) badge.textContent = x.badge;
       let dot = e.querySelector('.dk-dot'); if (x.active && !dot) e.append(h('span', { class: 'dk-dot' })); if (!x.active && dot) dot.remove();
     });
@@ -187,7 +190,7 @@
       h('span', { class: 'tag' }, people + ' connected'), h('span', { class: 'tag ' + (outs.length && ok === outs.length ? 'ok' : outs.length ? 'warn' : '') }, 'OBS map outputs ' + ok + '/' + outs.length),
       ...fresh.map(([l, st]) => h('span', { class: 'tag ' + (st === 'error' ? 'err' : 'warn') }, l + ' ' + (st === 'error' ? 'unavailable' : 'delayed'))),
       h('span', { class: 'hint' }, 'Synced ' + (sync.lastSync ? new Date(sync.lastSync).toLocaleTimeString() : '—')),
-      h('span', { class: 'hint' }, 'The OBS output is separate: closing this Deck does not affect it. "Connected" outputs are not proof the stream is public.'));
+      h('span', { class: 'hint', title: '"Connected" OBS outputs are not proof the stream is public.' }, 'Closing this Deck never affects the OBS output.'));
   }
 
   /* ---------- preview panel ---------- */
