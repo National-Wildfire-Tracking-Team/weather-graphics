@@ -30,8 +30,8 @@ const nProj0 = await ev(async () => (await NS.Store.all('projects')).length); aw
 check('variant is a new project at new size', await ev(() => NS.App.editor.ed.p.canvas.w === 1080 && NS.App.editor.ed.p.canvas.h === 1920 && !!NS.App.editor.ed.p.variantOf));
 const orig = await ev(async (id) => { const p = await NS.Store.get('projects', id); return [p.canvas.w, p.canvas.h]; }, await ev(() => NS.App.editor.ed.p.variantOf)); check('original project unchanged by variant', orig[0] === 1280 && orig[1] === 720, orig);
 check('variant saved as separate project', await ev(async () => (await NS.Store.all('projects')).length) === nProj0 + 1);
-// align / distribute
-await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(600);
+// align / distribute (the editor is full width; ← Dashboard brings the sidebar back)
+await page.click('#backBtn'); await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(600);
 await ev(() => { const e = NS.App.editor.ed; [100, 500, 1400].forEach((x, i) => e.addShape('rect', { left: x, top: 200 + i * 100, width: 100, height: 100 })); e.selectAll(); });
 await page.click('#alL'); await ev(() => NS.App.editor.ed.selectAll()); const lefts = await ev(() => NS.App.editor.ed.canvas.getObjects().map(o => Math.round(o.getBoundingRect(true, true).left))); check('align left', lefts.every(l => l === lefts[0]), lefts);
 await ev(() => { const e = NS.App.editor.ed; e.canvas.discardActiveObject(); [100, 300, 1400].forEach((x, i) => { e.canvas.getObjects()[i].set({ left: x }).setCoords(); }); e.selectAll(); });

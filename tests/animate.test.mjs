@@ -32,7 +32,7 @@ check('city values are re-read for each hour (match that hour\'s grid)', vals.ev
 console.log('Animations page');
 await page.click('#nav a[data-r=animate]'); await page.click('#seqNew'); await page.waitForSelector('#seqEditor');
 await page.fill('#seqName', 'Windy Sunday'); await page.press('#seqName', 'Tab');
-for (const id of [ids.a, ids.m]) { await page.click('#seqAdd'); await page.click('[data-pick="' + id + '"]'); await page.click('dialog[aria-label="Add a graphic"] .btn.primary'); await page.waitForSelector('[data-scene="' + (id === ids.a ? 0 : 1) + '"]'); }
+for (const id of [ids.a, ids.m]) { await page.click('#seqAdd'); await page.click('[data-pick="' + id + '"]'); await page.click('dialog[aria-label="Add graphics"] .btn.primary'); await page.waitForSelector('[data-scene="' + (id === ids.a ? 0 : 1) + '"]'); }
 const sc = await page.$$eval('[data-scene]', e => e.map(x => x.innerText.split('\n').slice(0, 2).join(' ')));
 console.log('   ', JSON.stringify(sc));
 check('alert graphic is a still, model graphic a model loop', /Still/.test(sc[0]) && /Model loop/.test(sc[1]), sc);

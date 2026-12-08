@@ -52,8 +52,18 @@
     let busy = false, loadedAt = null;
     const root = h('div', {}, h('h1', {}, "Today's Risks"),
       h('p', { class: 'sub' }, 'Every official risk in place for today, from the SPC, WPC and NHC Day 1 products and the NWS warnings in effect right now. Tick the risks to show, then create one graphic: a map per risk, or all of them on one map.'));
-    const bar = h('div', { class: 'row', style: 'margin-bottom:10px' }), list = h('div', { id: 'trList' }), form = h('div', {});
-    root.append(bar, list, form);
+    const bar = h('div', { class: 'row', style: 'margin-bottom:10px' }), list = h('div', { id: 'trList' }), form = h('div', { id: 'trForm' }), dock = h('div', { class: 'stickybar', id: 'trDock' });
+    root.append(bar, list, form, dock);
+    /* Always-visible summary at the bottom of the screen: how many risks are ticked, jump to the options, or create straight away with them. */
+    function drawDock() {
+      const sel = chosen(), fs = document.getElementById('trCreate');
+      dock.innerHTML = '';
+      dock.append(h('b', {}, busy ? 'Loading today\'s risks…' : sel.length ? sel.length + ' risk' + (sel.length > 1 ? 's' : '') + ' ticked' : 'Tick at least one risk'),
+        h('span', { class: 'sp', style: 'flex:1' }),
+        h('button', { class: 'btn sm', onclick: () => form.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, 'Title, layout and region ↓'),
+        h('button', { class: 'btn primary', id: 'trDockCreate', disabled: !fs || fs.disabled, onclick: () => { const b = document.getElementById('trCreate'); if (b && !b.disabled) b.click(); } }, 'Create graphic'));
+      dock.hidden = !items.length;
+    }
 
     async function load() {
       items.forEach(it => { it.status = 'loading'; it.err = ''; }); busy = true; draw();
@@ -69,13 +79,13 @@
     function drawBar() {
       bar.innerHTML = '';
       const nRisk = items.filter(i => i.status === 'risk').length, nErr = items.filter(i => i.status === 'error').length;
-      bar.append(h('button', { class: 'btn', id: 'trRefresh', disabled: busy, onclick: load }, busy ? 'Loading…' : 'Refresh'),
+      bar.append(...[h('button', { class: 'btn', id: 'trRefresh', disabled: busy, onclick: load }, busy ? 'Loading…' : 'Refresh'),
         busy ? h('span', { class: 'hint' }, 'Reading today\'s outlooks and warnings…') : h('span', { class: 'tag ' + (nRisk ? 'ok' : ''), id: 'trCount' }, nRisk + ' of ' + items.length + ' products show a risk today'),
         nErr ? h('span', { class: 'tag err' }, nErr + ' source' + (nErr > 1 ? 's' : '') + ' failed') : null,
         loadedAt ? h('span', { class: 'hint' }, 'Loaded ' + new Date(loadedAt).toLocaleTimeString()) : null,
         h('span', { class: 'sp', style: 'flex:1' }),
         h('button', { class: 'btn sm', id: 'trAll', disabled: busy, onclick: () => { items.forEach(i => { i.on = i.status === 'risk'; }); draw(); } }, 'Select all risks'),
-        h('button', { class: 'btn sm', id: 'trNone', onclick: () => { items.forEach(i => { i.on = false; }); draw(); } }, 'Clear'));
+        h('button', { class: 'btn sm', id: 'trNone', onclick: () => { items.forEach(i => { i.on = false; }); draw(); } }, 'Clear')].filter(Boolean));
     }
     function drawList() {
       list.innerHTML = ''; let group = '';
@@ -98,7 +108,7 @@
     const chosen = () => items.filter(i => i.on && i.status === 'risk' && i.data);
     const layout = () => opt.layout === 'auto' ? (chosen().length > 1 ? 'panels' : 'combined') : opt.layout;
     function drawForm() {
-      form.innerHTML = '';
+      form.innerHTML = ''; queueMicrotask(drawDock);   // dock mirrors the Create button's state
       const sel = chosen(), f = (l, ctl, hint) => h('div', { class: 'prop', style: 'max-width:640px;grid-template-columns:130px 1fr' }, h('label', {}, l), h('div', {}, ctl, hint ? h('div', { class: 'hint' }, hint) : null));
       const lay = h('select', { id: 'trLayout', 'aria-label': 'Layout', onchange: e => { opt.layout = e.target.value; drawForm(); } },
         [['auto', 'Automatic (panels for 2+ risks)'], ['panels', 'One map per risk (panels, up to 9)'], ['combined', 'All risks on one map']].map(([v, l]) => h('option', { value: v, selected: v === opt.layout }, l)));
@@ -121,13 +131,13 @@
 
     async function create() {
       const sel = chosen(); if (!sel.length) return;
-      const btn = document.getElementById('trCreate'); if (btn) { btn.disabled = true; btn.textContent = 'Building…'; }
+      const btn = document.getElementById('trCreate'); if (btn) { btn.disabled = true; btn.textContent = 'Building…'; } const db = document.getElementById('trDockCreate'); if (db) { db.disabled = true; db.textContent = 'Building…'; }
       try {
         let burns = [];
         if (opt.burns && sel.some(i => i.id === 'ero-d1')) burns = await Promise.all([2025, 2024].map(async y => { const id = 'burn-' + y, cfg = { on: true, opacity: 0.85, within: 'ero', minAcres: 100 }; return { id, cfg, data: await NS.Providers.find(p => p.id === id).fetch(cfg) }; }));
         await NS.App.createProject(opt.look === 'headline' ? await buildHeadline(sel, burns) : await build(sel, layout(), burns));
       }
-      catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); if (btn) { btn.disabled = false; btn.textContent = 'Create graphic'; } }
+      catch (e) { toast('Could not create the graphic: ' + e.message, 'err', 9000); if (btn) { btn.disabled = false; btn.textContent = 'Create graphic'; } drawDock(); }
     }
     /* Risk headline look: one map, every risk outlined (flash flooding also gets the WPC Day 1 rainfall forecast, smoothed, underneath),
        banner in the color of the highest risk, callout = that risk's level and official definition (legend wording). */

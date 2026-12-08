@@ -20,11 +20,29 @@
       const redoB = $('button', { class: 'btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', id: 'redoBtn', disabled: true }, '↷');
       const btn = (label, title, fn, id) => $('button', { class: 'btn sm', title, 'aria-label': title, id, onclick: fn }, label);
       const leftPanel = $('div', { id: 'leftPanel' }), rightPanel = $('div', { id: 'rightPanel' }), ws = $('div', { id: 'workspace' });
-      const hud = $('div', { id: 'wsHud' }, 'Space+drag or middle-drag to pan · Ctrl+wheel to zoom');
+      const hud = $('div', { id: 'wsHud' }, 'Space+drag or middle-drag to pan · Ctrl+wheel to zoom · ', $('button', { class: 'linkbtn', id: 'hudKeys', onclick: () => shortcutsDialog() }, 'All shortcuts (?)'));
+      /* First-run helper on an empty canvas: the four most common ways to start, hidden as soon as anything is on the canvas. */
+      const sc = (label, sub, fn, id) => $('button', { class: 'startbtn', id, onclick: fn }, $('b', {}, label), $('span', {}, sub));
+      const startCard = $('div', { id: 'startCard', role: 'region', 'aria-label': 'Start your graphic' },
+        $('h3', {}, 'Start your graphic'),
+        $('div', { class: 'startgrid' },
+          sc('Add text', 'Headline, label or caption', () => ed.addText(), 'startText'),
+          sc('Add a map', 'Region, basemap, weather layers', () => addMapDialog(), 'startMap'),
+          sc('Add an image', 'Photo, logo or screenshot', () => uploadImage(), 'startImage'),
+          sc('Use a template', 'Start from a finished design', () => { leftTab = 'templates'; renderLeft(); }, 'startTpl')),
+        $('p', { class: 'hint' }, 'Tip: drop an image file anywhere on the canvas. Press ? for keyboard shortcuts.'));
+      function shortcutsDialog() {
+        const rows = [['Undo / Redo', 'Ctrl+Z / Ctrl+Shift+Z'], ['Save', 'Ctrl+S'], ['Copy / Paste', 'Ctrl+C / Ctrl+V'], ['Duplicate', 'Ctrl+D'], ['Delete', 'Delete or Backspace'], ['Select all', 'Ctrl+A'], ['Deselect', 'Esc'],
+          ['Group / Ungroup', 'Ctrl+G / Ctrl+Shift+G'], ['Bring forward / to front', 'Ctrl+] / Ctrl+Shift+]'], ['Send backward / to back', 'Ctrl+[ / Ctrl+Shift+['],
+          ['Nudge 1 px / 10 px', 'Arrow keys / Shift+Arrow'], ['Zoom in / out', '+ / − or Ctrl+wheel'], ['Fit to screen / 100%', 'Ctrl+0 / Ctrl+1'], ['Pan', 'Space+drag, middle-drag or wheel'], ['Rename a layer', 'Double-click it in Layers'], ['This list', '?']];
+        NS.ui.dialog('Keyboard shortcuts', $('table', { class: 't', id: 'keysTable' }, $('tbody', {}, rows.map(([a, k]) => $('tr', {}, $('td', {}, a), $('td', {}, $('kbd', {}, k)))))));
+      }
+      const onHelpKey = e => { if (e.key !== '?' || V.destroyed || ed.inField(e) || document.querySelector('dialog[open]') || document.getElementById('mapStudio')) return; const a = ed.canvas.getActiveObject(); if (a && a.isEditing) return; e.preventDefault(); shortcutsDialog(); };
+      window.addEventListener('keydown', onHelpKey);
       const hotbar = $('div', { id: 'hotbar', role: 'toolbar', 'aria-label': 'Editing tools' });
       const cloudEl = $('span', { class: 'status', id: 'cloudSync', hidden: true, role: 'status' });
       const top = $('div', { id: 'topbar' },
-        $('button', { class: 'btn', title: 'Back to dashboard', 'aria-label': 'Back to dashboard', id: 'backBtn', onclick: () => V.leave() }, '←'), nameInp,
+        $('button', { class: 'btn', title: 'Back to dashboard', 'aria-label': 'Back to dashboard', id: 'backBtn', onclick: () => V.leave() }, '← Dashboard'), nameInp,
         undoB, redoB, $('span', { class: 'sep' }),
         btn('−', 'Zoom out', () => ed.setZoom(ed.zoom / 1.2), 'zoomOut'), zoomLbl, btn('+', 'Zoom in', () => ed.setZoom(ed.zoom * 1.2), 'zoomIn'), btn('Fit', 'Fit canvas to screen (Ctrl+0)', () => ed.fit(), 'zoomFit'), btn('100%', 'Actual size (Ctrl+1)', () => ed.actual(), 'zoomActual'),
         $('span', { class: 'sep' }),
@@ -40,7 +58,7 @@
         $('button', { class: 'btn primary', id: 'exportBtn', onclick: () => exportDialog(false) }, 'Export'));
       const fmtBar = $('div', { id: 'fmtBar', role: 'tablist', 'aria-label': 'Broadcast and social formats' });
       const body = $('div', { id: 'editorBody' }, leftPanel, $('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column' }, fmtBar, hotbar, ws), rightPanel);
-      ws.append(hud); main.append(top, body);
+      ws.append(hud, startCard); main.append(top, body);
 
       /* ---------- editor ---------- */
       const hooks = {
@@ -99,7 +117,7 @@
       if (ed.p.cloud) { cloudEl.hidden = false; if (ed.p.cloud.conflict) { cloudEl.className = 'status err'; cloudEl.textContent = 'Cloud: conflict — click to resolve'; cloudEl.style.cursor = 'pointer'; cloudEl.onclick = () => NS.CloudProjects.resolveConflict(ed.p); } else if (ed.p.cloud.dirty) { cloudEl.className = 'status dirty'; cloudEl.textContent = 'Cloud: unsynced changes (will sync)'; NS.CloudProjects.push(ed.p, false); } else { cloudEl.className = 'status ok'; cloudEl.textContent = 'Cloud: v' + ed.p.cloud.version + (ed.p.cloud.approval === 'approved' ? ' · approved' : ''); } }
       nameInp.addEventListener('change', () => { ed.p.name = nameInp.value; V.dirty(); });
       window.addEventListener('beforeunload', V.beforeUnload = e => { if (!V.destroyed && (status === 'dirty' || status === 'error')) { e.preventDefault(); e.returnValue = ''; } });
-      const origDestroy = V.destroy; V.destroy = () => { window.removeEventListener('beforeunload', V.beforeUnload); origDestroy(); };
+      const origDestroy = V.destroy; V.destroy = () => { window.removeEventListener('beforeunload', V.beforeUnload); window.removeEventListener('keydown', onHelpKey); origDestroy(); };
 
       /* ---------- hotbar ---------- */
       const hb = (label, title, fn, id) => $('button', { class: 'btn sm', title, 'aria-label': title, id, onclick: fn }, label);
@@ -109,7 +127,7 @@
         hb('★', 'Add star', () => ed.addShape('star'), 'addStar'), hb('╱', 'Add line', () => ed.addShape('line'), 'addLine'), hb('→', 'Add arrow', () => ed.addShape('arrow'), 'addArrow'), hb('Image', 'Upload image', () => uploadImage(), 'addImage'), hb('Map', 'Add interactive map', () => addMapDialog(), 'addMap'), hb('Chart', 'Add chart, legend or scale', () => chartDialog(), 'addChart'),
         sep(), hb('⇤', 'Align left', () => ed.align('left'), 'alL'), hb('⇹', 'Align horizontal center', () => ed.align('center'), 'alC'), hb('⇥', 'Align right', () => ed.align('right'), 'alR'), hb('⤒', 'Align top', () => ed.align('top'), 'alT'), hb('⇕', 'Align vertical middle', () => ed.align('middle'), 'alM'), hb('⤓', 'Align bottom', () => ed.align('bottom'), 'alB'),
         hb('⇔ Dist', 'Distribute horizontally', () => ed.distribute('h'), 'distH'), hb('⇕ Dist', 'Distribute vertically', () => ed.distribute('v'), 'distV'),
-        sep(), hb('Forward', 'Bring forward (Ctrl+])', () => ed.order('forward'), 'ordF'), hb('Backward', 'Send backward (Ctrl+[)', () => ed.order('backward'), 'ordB'), hb('Front', 'Bring to front', () => ed.order('front'), 'ordFront'), hb('Back', 'Send to back', () => ed.order('back'), 'ordBack'),
+        sep(), hb('Forward', 'Bring forward one layer (Ctrl+])', () => ed.order('forward'), 'ordF'), hb('Backward', 'Send backward (Ctrl+[)', () => ed.order('backward'), 'ordB'), hb('Front', 'Bring to front', () => ed.order('front'), 'ordFront'), hb('Back', 'Send to back', () => ed.order('back'), 'ordBack'),
         sep(), hb('Group', 'Group (Ctrl+G)', () => ed.group(), 'grp'), hb('Ungroup', 'Ungroup (Ctrl+Shift+G)', () => ed.ungroup(), 'ungrp'), hb('Duplicate', 'Duplicate (Ctrl+D)', () => ed.duplicate(), 'dup'), hb('Delete', 'Delete (Del)', () => ed.deleteSelected(), 'del'));
 
       /* ---------- images / assets ---------- */
@@ -123,6 +141,14 @@
       }
       V.addAssetFile = addAssetFile;
       function pickFiles(multi) { return new Promise(res => { const i = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', multiple: !!multi }); i.onchange = () => res([...i.files]); i.oncancel = () => res([]); i.click(); }); }
+      /* Drop image files from the desktop straight onto the canvas. */
+      ws.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); ws.classList.add('dropping'); } });
+      ws.addEventListener('dragleave', e => { if (e.target === ws || !ws.contains(e.relatedTarget)) ws.classList.remove('dropping'); });
+      ws.addEventListener('drop', async e => {
+        const fs = e.dataTransfer ? [...e.dataTransfer.files] : []; ws.classList.remove('dropping'); if (!fs.length) return; e.preventDefault();
+        for (const f of fs) { try { const a = await addAssetFile(f); await ed.addImageAsset(a.id, a.name); } catch (err) { toast(err.message, 'err'); } }
+        renderLeft();
+      });
       async function uploadImage() { try { const fs = await pickFiles(true); for (const f of fs) { const a = await addAssetFile(f); await ed.addImageAsset(a.id, a.name); } renderLeft(); } catch (e) { toast(e.message, 'err'); } }
 
       /* ---------- left panel ---------- */
@@ -160,7 +186,8 @@
       function renderLayers() {
         if (leftTab !== 'layers') return; const pb = leftPanel.querySelector('.pbody'); if (!pb) return; pb.innerHTML = '';
         const objs = ed.canvas.getObjects(), sel = new Set(ed.selected()); let dragFrom = null;
-        if (!objs.length) pb.append($('div', { class: 'hint' }, 'No objects yet. Use the toolbar above the canvas to add text, shapes, images, charts or a map.'));
+        if (!objs.length) pb.append($('div', { class: 'hint' }, 'Nothing here yet. Add text, a map, an image or a chart with the buttons above the canvas, or open the Templates tab to start from a finished design.'));
+        startCard.hidden = objs.length > 0;
         for (let i = objs.length - 1; i >= 0; i--) {
           const o = objs[i], row = $('div', { class: 'layer' + (sel.has(o) ? ' sel' : ''), draggable: 'true', tabindex: 0, role: 'button', 'aria-label': 'Layer ' + (o.name || o.type) });
           row.append($('span', { class: 'nm', title: 'Double-click to rename' }, (o.type === 'textbox' ? 'T · ' + (o.text || '').slice(0, 24) : o.name || o.type)),

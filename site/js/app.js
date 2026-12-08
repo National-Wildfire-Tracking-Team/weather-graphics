@@ -70,16 +70,25 @@
   /* ---------- views ---------- */
   const views = {};
   views.dashboard = async () => {
-    const root = h('div', {}, h('h1', {}, 'Dashboard'), h('p', { class: 'sub' }, 'Start a graphic, pick up a recent project, or open a favorite template.'));
+    const root = h('div', {}, h('h1', {}, 'Dashboard'), h('p', { class: 'sub' }, 'Pick what you want to make. Most graphics are three clicks: choose the data, check the map, export.'));
     const projects = (await NS.Store.all('projects').catch(() => [])).sort((a, b) => b.updated - a.updated);
     const usage = await settings('usage', { counts: {} }); const f = await settings('favorites', { ids: [] });
-    root.append(h('h2', {}, 'Create new'), h('div', { class: 'row' }, [['Blank 1920×1080', () => App.newBlank(1920, 1080)], ['Map graphic', () => location.hash = '#/new/map'], ["Today's risks", () => location.hash = '#/data/today'], ['NWS alert graphic', () => location.hash = '#/data/alerts'], ['HRRR / GFS forecast map', () => location.hash = '#/data/models'], ['Week-ahead hazards', () => location.hash = '#/data/hazards'], ['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')]].map(([l, fn]) => h('button', { class: 'btn', onclick: fn }, l))));
-    const where = [['#/new', 'New graphic', 'Blank canvas at any size, or a map graphic.'], ['#/data', 'Weather data', 'Today\'s risks, NWS alerts, week-ahead hazards and HRRR / GFS model forecasts, each as a ready graphic.'], ['#/templates', 'Templates', 'Weather, breaking news, broadcast and social templates in one library.'], ['#/animate', 'Animations', 'Combine graphics and model loops into an MP4 video or GIF.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'],
+    const go = href => () => { location.hash = href; };
+    const tasks = [['Today\'s risk map', 'Every SPC / WPC / NHC risk and NWS warning in effect today. Tick the risks, get a finished map.', go('#/data/today'), 'primary'],
+      ['NWS alert graphic', 'Pick an active warning, watch or advisory and turn it into an on-air graphic.', go('#/data/alerts')],
+      ['Forecast map (HRRR / GFS)', 'Model temperature, wind gusts, radar, rain or snow as a ready map.', go('#/data/models')],
+      ['Week-ahead hazards', '5–7 day outlook overview from SPC, WPC and CPC.', go('#/data/hazards')],
+      ['Map from scratch', 'Choose a region and basemap, then add layers and draw.', go('#/new/map')],
+      ['From a template', 'Breaking news, lower thirds, social posts and more.', go('#/templates/all')],
+      ['Blank 1920×1080', 'An empty broadcast-size canvas.', () => App.newBlank(1920, 1080)]];
+    root.append(h('h2', {}, 'What do you want to make?'), h('div', { class: 'taskgrid', id: 'dashTasks' }, tasks.map(([t, d, fn, cls]) => h('button', { class: 'task' + (cls ? ' ' + cls : ''), onclick: fn }, h('b', {}, t), h('span', {}, d)))),
+      h('div', { class: 'morelinks' }, h('span', { class: 'hint' }, 'Quick start:'), [['Breaking news', () => App.newFromTemplate('bn-breaking')], ['Lower third', () => App.newFromTemplate('bc-lower3')], ['Other sizes…', go('#/new/blank')]].map(([l, fn]) => h('button', { class: 'btn sm', onclick: fn }, l))));
+    root.append(h('h2', {}, 'Pick up where you left off'));
+    root.append(projects.length ? h('div', { class: 'grid' }, projects.slice(0, 6).map(projectCard)) : h('div', { class: 'empty' }, 'No saved projects yet. Everything you make is saved automatically in this browser and shows up here.'));
+    const where = [['#/animate', 'Animations', 'Combine graphics and model loops into an MP4 video or GIF.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'], ['#/assets', 'Assets', 'Logos, photos and images to reuse.'],
       ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Map', 'Live broadcast map, Producer Deck and OBS outputs; graphics take-live per session.']];
-    root.append(h('h2', {}, 'Where things are'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
-      h('p', { class: 'hint' }, 'Tip: type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). HRRR and GFS data can be added to any graphic in the editor: Add → Weather data.'));
-    root.append(h('h2', {}, 'Recent projects'));
-    root.append(projects.length ? h('div', { class: 'grid' }, projects.slice(0, 6).map(projectCard)) : h('div', { class: 'empty' }, 'No saved projects yet. Create one above or start from a template.'));
+    root.append(h('h2', {}, 'More tools'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
+      h('p', { class: 'hint' }, 'Can\'t find something? Type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). Weather data (HRRR / GFS) can also be added to any graphic in the editor: Add → Weather data.'));
     const fav = [...NS.Templates.list.filter(t => f.ids.includes(t.id))]; const ut = (await NS.Store.all('templates').catch(() => [])).filter(t => f.ids.includes(t.id)); const favs2 = fav.concat(ut);
     root.append(h('h2', {}, 'Favorite templates'), favs2.length ? h('div', { class: 'grid' }, favs2.slice(0, 6).map(t => tplCard(t, f))) : h('div', { class: 'empty' }, 'Star a template in the Template Library to pin it here.'));
     const counts = Object.entries(usage.counts || {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -157,7 +166,7 @@
 
   async function blankView() {
     const root = h('div', {}, h('h1', {}, 'Blank canvas'), h('p', { class: 'sub' }, 'Start a blank graphic at a preset size, or choose custom dimensions. For a map, use the Map graphic tab.'));
-    const grid = h('div', { class: 'grid' }, NS.PRESETS.map(p => h('button', { class: 'tile', style: 'padding:12px;gap:6px;cursor:pointer', onclick: () => App.newBlank(p.w, p.h, 'Untitled ' + p.w + '×' + p.h) }, h('b', {}, p.name), h('span', { class: 'hint' }, p.note), h('div', { style: 'height:70px;display:flex;align-items:center' }, h('div', { style: 'border:1px solid var(--border-strong);background:var(--surface-raised);width:' + (p.w >= p.h ? 100 : 100 * p.w / p.h * 0.7) + 'px;aspect-ratio:' + p.w + '/' + p.h }))))); root.append(grid);
+    const grid = h('div', { class: 'grid' }, NS.PRESETS.map(p => h('button', { class: 'tile', style: 'padding:12px;gap:6px;cursor:pointer', onclick: () => App.newBlank(p.w, p.h, 'Untitled ' + p.w + '×' + p.h) }, h('b', {}, p.name), h('span', { class: 'hint' }, p.note), h('div', { style: 'height:70px;display:flex;align-items:center' }, h('div', { style: 'border:1px solid var(--border-strong);background:var(--surface-raised);width:' + Math.round(Math.min(100, 70 * p.w / p.h)) + 'px;aspect-ratio:' + p.w + '/' + p.h }))))); root.append(grid);
     const w = h('input', { type: 'number', value: 1920, min: 64, max: 8192, 'aria-label': 'Custom width' }), hh = h('input', { type: 'number', value: 1080, min: 64, max: 8192, 'aria-label': 'Custom height' }), tr = h('input', { type: 'checkbox' }), bg = h('input', { type: 'color', value: '#1A2230', 'aria-label': 'Background' });
     root.append(h('h2', {}, 'Custom size'), h('div', { class: 'row' }, w, '×', hh, 'px', h('label', {}, bg, ' background'), h('label', {}, tr, ' transparent'), h('button', { class: 'btn primary', id: 'createCustom', onclick: () => { const W = +w.value, H = +hh.value; if (!(W >= 64 && W <= 8192 && H >= 64 && H <= 8192)) { toast('Width and height must be between 64 and 8192.', 'err'); return; } App.newBlank(W, H, 'Untitled ' + W + '×' + H, { transparent: tr.checked, color: bg.value }); } }, 'Create')));
     return root;
@@ -170,7 +179,8 @@
       const pr = NS.PRESETS.find(x => x.id === sz.value), s = NS.defaultMapState(reg.value); s.style = st.value; s.projection = st.value === 'broadcast' || reg.value === 'Lower 48' ? 'albers' : 'mercator';
       const p = NS.blankProject(pr.w, pr.h, 'Map — ' + reg.value, 'weather'); p.canvas.bg.color = '#1A2230'; s.size = [pr.w, pr.h];
       const m = new fabric.MapFrame({ left: 0, top: 0, width: pr.w, height: pr.h, mapState: s, name: 'Map', id: NS.uid('o') }); p.objects.push(m.toObject(NS.PROPS)); bump('map'); await App.createProject(p, { openMap: true }); } }, 'Create map graphic')));
-    root.append(h('h2', {}, 'Data layers and sources'), h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Layer', 'Source', 'Update', 'Status in this build'].map(x => h('th', {}, x)))), h('tbody', {}, NS.Providers.map(p => h('tr', {}, h('td', {}, p.name), h('td', {}, p.attribution || '—'), h('td', {}, p.updateFreq), h('td', {}, p.mode === 'none' ? h('span', { class: 'tag' }, 'Not configured') : h('span', { class: 'tag ok' }, 'Available (fetched on demand)')))))));
+    root.append(h('p', { class: 'hint' }, 'Next: Map Studio opens. Pick weather layers on the left (Popular has the common ones), frame the map, then Apply to graphic.'));
+    root.append(h('details', { id: 'mapSources' }, h('summary', {}, 'All data layers and sources (' + NS.Providers.length + ')'), h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Layer', 'Source', 'Update', 'Status in this build'].map(x => h('th', {}, x)))), h('tbody', {}, NS.Providers.map(p => h('tr', {}, h('td', {}, p.name), h('td', {}, p.attribution || '—'), h('td', {}, p.updateFreq), h('td', {}, p.mode === 'none' ? h('span', { class: 'tag' }, 'Not configured') : h('span', { class: 'tag ok' }, 'Available (fetched on demand)'))))))));
     return root;
   }
   async function projectsView() {
@@ -243,11 +253,13 @@
   async function render() {
     const my = ++seq, hash = location.hash.replace(/^#\//, '') || 'dashboard'; let [route, arg, sub] = hash.split('/');
     if (ALIAS[route]) [route, arg] = ALIAS[route];   // old routes open the combined page on the right sub-tab
+    // Leaving while Map Studio is open (browser Back, a link…): close it the same way Cancel does (asks before discarding changes).
+    if (document.getElementById('mapStudio') && NS.MapStudio.current) { await NS.MapStudio.current.close(false); if (document.getElementById('mapStudio')) { if (App.editor) history.replaceState(null, '', '#/edit/' + App.editor.project.id); return; } }
     if (App.editor) { const ed = App.editor; const ok = await ed.closeGuard(); if (!ok) { location.hash = '#/edit/' + ed.project.id; return; } ed.destroy(); App.editor = null; }
     if (my !== seq) return;
     nav.querySelectorAll('a').forEach(a => a.classList.toggle('active', a.dataset.r === (route === 'edit' ? 'projects' : route)));
     clearFind();
-    const tab = tabOf(route); appEl.classList.toggle('nosidebar', tab !== 'studio-home');
+    const tab = tabOf(route); appEl.classList.toggle('nosidebar', tab !== 'studio-home' || route === 'edit');   // the editor gets the full width; its ← button returns to the dashboard
     tabs.querySelectorAll('[role=tab]').forEach(a => { const on = a.dataset.tab === tab; a.classList.toggle('active', on); a.setAttribute('aria-selected', on); });
     main.className = 'view'; main.innerHTML = '';
     try {
