@@ -59,6 +59,10 @@ Docker, Node 22 and the pre-installed Playwright Chromium are required.
    ```
 
    ```bash
+   node obscanvas.e2e.mjs
+   ```
+
+   ```bash
    node livemap.e2e.mjs
    ```
 
@@ -105,6 +109,7 @@ The browser side of Phase 3 (Computer A control center → Computer B OBS output
 - **`endsession.test.mjs`** (26 checks): `bc_end_session`: who can end (admin, the session's creator, assigned producer, controller or producer member, without holding control; not viewers, editors, broadcasters, unassigned producers or anonymous), version conflicts, effects (ended, live graphic cleared, map and graphics outputs revoked so OBS goes blank, 'end' live event, audit entry), ending twice refused, nothing taken live afterwards, ended draft with nobody in control, admin override.
 - **`obsmanage.test.mjs`** (46 checks): reusing OBS scenes across shows: `build` with scenes to update in place (validated against the layout and OBS's scene list), `remove` (producers only; never the program / preview scene or the last scene), `relink` (fresh map / graphics links only for the NWTT live sources OBS has), ending a session keeps the OBS dock link (bridge sees "ended", no commands) while revoking outputs, `bc_obs_move_bridge` (old session must have ended, producer of the old session with control of the new one, renewed to 24 h, audited on both, revoked links never move).
 - **`obsmanage.e2e.mjs`** (31 checks): scene designer → server → OBS bridge → simulated OBS (`fakeobs.mjs`): send, update in place (no " (2)" copies, old NWTT sources released, the broadcaster's own source and webcam kept), mixed add + update, remove (on-air scene not offered, the dock names the broadcaster's own sources that would go), end the session (dock waits), move the link to the next session (same dock reconnects), reconnect live map / graphics to it.
+- **`obscanvas.e2e.mjs`** (63 checks): the scene designer's Canva-style editing (click / Shift-click / rubber-band select over a locked background, 8-way resize, smart guides with exact centre snap, group move and align, undo / redo, arrow nudges, Delete, copy / paste across scenes, duplicate, right-click menu, inline text and lower-third editing, floating toolbar, source-list drag reorder, locks saved by the server) and tickers: crawl and flip in the frame, saved and validated by the server (no headlines / bad speed refused), sent to the simulated OBS as NWTT element pages, the crawl page scrolling and the flip page changing headline.
 - **`livemap-sites.e2e.mjs`** (7 checks): radar sites drawn on the preview when single-station radar is chosen, clicking a site selects it (highlight and dropdown follow), clicking a storm report opens its details.
 - **`livemap-batch.e2e.mjs`** (17 checks): Level 3 storm-relative velocity, echo tops, VIL and hydrometeor classification (decoded, drawn, titled, class legend), 2nd tilt (N1B), Level 3 mosaic echo tops, HRRR future radar (frames drawn, labelled as a model forecast with valid time and run, HRRR attribution), SPC Day 1 categorical and Day 2 tornado outlooks, SPC mesoscale discussions, mesocyclones (NMD), a new tornado warning raising a toast whose **Go to it** selects and frames it (test-only alert injected into the feed, removed afterwards).
 - **`livemap-batch2.e2e.mjs`** (10-11 checks): GOES Air Mass / Fire Temperature / GOES-West GeoColor tiles from NASA GIBS, NWS river gauges (legend + click popup), VIIRS fire hotspots, NOAA smoke forecast tiles with valid time, NHC 64 kt wind probabilities (or none active), storm-cell popup (skipped when no cell is tracked).

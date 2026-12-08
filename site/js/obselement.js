@@ -14,7 +14,10 @@
     text: { text: 'BREAKING NEWS', font: 'Oswald', size: 72, color: '#FFFFFF', bold: true, italic: false, upper: true, align: 'left', valign: 'middle', bg: '', bgAlpha: 0.85, pad: 16, shadow: true },
     lower: { title: 'Reporter name', sub: 'Location · NWTT', accent: '#F2453D' },
     clock: { tz: '', h24: false, secs: false, zone: true, font: 'Roboto Mono', size: 44, color: '#FFFFFF', bold: true, italic: false, upper: true, align: 'center', valign: 'middle', bg: '#0C1119', bgAlpha: 0.85, pad: 10, shadow: false },
-    image: { url: 'https://', fit: 'contain' }
+    image: { url: 'https://', fit: 'contain' },
+    // Newsroom ticker: 'crawl' scrolls the headlines right to left without a break; 'flip' shows one at a time.
+    ticker: { items: ['Add your headlines here', 'One headline per line'], mode: 'crawl', speed: 140, hold: 6, tag: 'LATEST', tagColor: '#F2453D',
+      font: 'Oswald', size: 40, color: '#FFFFFF', bold: true, upper: true, bg: '#0C1119', bgAlpha: 0.92 }
   };
   function clockText(s, now) {
     const o = { hour: 'numeric', minute: '2-digit', hour12: !s.h24 };
@@ -33,14 +36,53 @@
       (s.shadow ? 'text-shadow:0 ' + 2 * scale + 'px ' + 6 * scale + 'px rgba(0,0,0,.75);' : ''), txt);
     box.append(t); return { box, t };
   }
+  /* Ticker: a tag slab ("LATEST") then a lane. Crawl = copies of the headline line side by side, slid left by one copy's
+     width and repeated (seamless); speed is frame px per second. Flip = one headline at a time, each held `hold` seconds,
+     the next sliding up into place. opts.still draws the first frame only (thumbnails). */
+  function ticker(container, s, scale, opts) {
+    const H = s.h * scale, items = (Array.isArray(s.items) ? s.items : []).map(x => String(x).trim()).filter(Boolean);
+    const font = 'font-family:"' + (s.font || 'Oswald') + '",sans-serif;font-size:' + (s.size || 40) * scale + 'px;line-height:1.1;font-weight:' + (s.bold ? 700 : 500) + ';' + (s.upper ? 'text-transform:uppercase;letter-spacing:.02em;' : '');
+    const wrap = el('div', 'position:absolute;inset:0;display:flex;overflow:hidden;' + (s.bg ? 'background:' + hexA(s.bg, s.bgAlpha) + ';' : ''));
+    if (s.tag) wrap.append(el('div', 'flex:none;display:flex;align-items:center;padding:0 ' + H * 0.3 + 'px;background:' + (s.tagColor || '#F2453D') + ';color:#fff;white-space:nowrap;' + font, s.tag));
+    const lane = el('div', 'position:relative;flex:1;min-width:0;overflow:hidden;color:' + (s.color || '#FFFFFF') + ';' + font);
+    wrap.append(lane); container.append(wrap);
+    let timer = null, ro = null, anim = null, later = [];
+    const stop = () => { clearInterval(timer); later.forEach(clearTimeout); if (ro) ro.disconnect(); if (anim) anim.cancel(); };
+    if (!items.length) return stop;
+    if (s.mode === 'flip') {
+      const line = t => el('div', 'position:absolute;inset:0;display:flex;align-items:center;padding:0 ' + H * 0.3 + 'px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .45s ease,opacity .45s ease', t);
+      let i = 0, cur = line(items[0]); lane.append(cur);
+      if (!opts.still && items.length > 1) timer = setInterval(() => {
+        i = (i + 1) % items.length; const nx = line(items[i]), old = cur; cur = nx;
+        nx.style.transform = 'translateY(100%)'; nx.style.opacity = '0'; lane.append(nx);
+        requestAnimationFrame(() => requestAnimationFrame(() => { nx.style.transform = 'none'; nx.style.opacity = '1'; old.style.transform = 'translateY(-100%)'; old.style.opacity = '0'; }));
+        later.push(setTimeout(() => old.remove(), 600));
+      }, Math.min(30, Math.max(2, s.hold || 6)) * 1000);
+      return stop;
+    }
+    const track = el('div', 'position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;white-space:nowrap;will-change:transform');
+    const copy = () => { const c = el('div', 'display:flex;align-items:center;flex:none'); items.forEach(t => c.append(el('span', 'padding:0 ' + H * 0.35 + 'px', t), el('span', 'color:' + (s.tagColor || '#F2453D'), '•'))); return c; };
+    const first = copy(); track.append(first, copy()); lane.append(track);
+    if (opts.still) return stop;
+    const go = () => {
+      const w = first.getBoundingClientRect().width, L = lane.getBoundingClientRect().width; if (!w) return;
+      while (track.children.length < 12 && (track.children.length - 1) * w < L) track.append(copy());   // always enough copies to fill the lane
+      if (anim) anim.cancel();
+      anim = track.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(' + -w + 'px)' }], { duration: w / (Math.max(20, s.speed || 140) * scale) * 1000, iterations: Infinity });
+    };
+    ro = new ResizeObserver(go); ro.observe(first);   // starts once laid out, restarts if the fonts change its width
+    return stop;
+  }
   /* Draw spec into container (position:relative or absolute, sized w*scale × h*scale). Returns a stop() function. */
-  function render(container, spec, scale) {
+  function render(container, spec, scale, opts) {
     const s = Object.assign({}, DEFAULTS[spec.kind] || {}, spec); let timer = null;
+    opts = opts || {};
     container.replaceChildren();
+    if (s.kind === 'ticker') return ticker(container, s, scale, opts);
     if (s.kind === 'text') container.append(textBox(s, scale, s.text || '').box);
     else if (s.kind === 'clock') {
       const { box, t } = textBox(s, scale, clockText(s), true); container.append(box);
-      timer = setInterval(() => { t.textContent = clockText(s); }, 1000);
+      if (!opts.still) timer = setInterval(() => { t.textContent = clockText(s); }, 1000);
     } else if (s.kind === 'lower') {
       // NWTT lower third: dark slab with a red accent bar; name over a smaller kicker line. Sizes follow the box height.
       const H = s.h * scale, wrap = el('div', 'position:absolute;inset:0;display:flex;overflow:hidden;background:' + hexA('#0C1119', 0.9) + ';');
@@ -56,7 +98,8 @@
   }
   // Only the fields an element needs (the server already validated them; this keeps URLs short).
   const KEYS = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], lower: ['title', 'sub', 'accent'],
-    clock: ['tz', 'h24', 'secs', 'zone', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], image: ['url', 'fit'] };
+    clock: ['tz', 'h24', 'secs', 'zone', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], image: ['url', 'fit'],
+    ticker: ['items', 'mode', 'speed', 'hold', 'tag', 'tagColor', 'font', 'size', 'color', 'bold', 'upper', 'bg', 'bgAlpha'] };
   function spec(so) { const o = { v: 1, kind: so.kind, w: so.w, h: so.h }; (KEYS[so.kind] || []).forEach(k => { if (so[k] !== undefined) o[k] = so[k]; }); return o; }
   const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));

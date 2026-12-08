@@ -284,9 +284,9 @@
           settings = { color: abgr(so.color), width: W, height: H };
         } else if (window.NWTTElement && NWTTElement.KINDS.includes(so.kind)) {
           // text box / lower third / clock / image: an NWTT element page sized to the box (renders the same as the designer)
-          const u = NWTTElement.url(location.origin, so), what = so.kind === 'text' ? 'Text' : so.kind === 'lower' ? 'Lower third' : so.kind === 'clock' ? 'Clock' : 'Image';
+          const u = NWTTElement.url(location.origin, so), what = so.kind === 'text' ? 'Text' : so.kind === 'lower' ? 'Lower third' : so.kind === 'clock' ? 'Clock' : so.kind === 'ticker' ? 'Ticker' : 'Image';
           key = 'el|' + u + '|' + W + 'x' + H; kind = 'browser_source';
-          name = 'NWTT ' + what + ': ' + (so.label || (so.kind === 'text' ? so.text : so.kind === 'lower' ? so.title : so.kind === 'clock' ? (so.tz || 'local time') : so.url.replace(/^https:\/\//, ''))).replace(/\s+/g, ' ').slice(0, 40);
+          name = 'NWTT ' + what + ': ' + (so.label || (so.kind === 'text' ? so.text : so.kind === 'lower' ? so.title : so.kind === 'clock' ? (so.tz || 'local time') : so.kind === 'ticker' ? (so.tag || (so.items || [])[0] || 'ticker') : so.url.replace(/^https:\/\//, ''))).replace(/\s+/g, ' ').slice(0, 40);
           settings = { url: u, width: W, height: H, shutdown: false, restart_when_active: false };
         } else throw new Error('unknown source type (refresh this OBS bridge: right-click the dock → Refresh)');
         let id;

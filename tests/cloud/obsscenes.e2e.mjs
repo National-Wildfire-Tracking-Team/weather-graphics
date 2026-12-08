@@ -101,7 +101,7 @@ await P.page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await P.page
 await P.page.mouse.move(bb.x + bb.width / 2 - 300 * k, bb.y + bb.height / 2 - 200 * k, { steps: 8 }); await P.page.mouse.up();
 let s1 = await so();
 check('dragging moves the source (in 1920×1080 units, snapped to 10 px)', Math.abs(s1.x - 1092) <= 10 && Math.abs(s1.y - 538) <= 10 && s1.x % 10 === 0 && s1.y % 10 === 0, s1);
-bb = await P.page.locator('#osdFrame .osd-box[data-src="1"] .osd-handle').boundingBox();
+bb = await P.page.locator('#osdFrame .osd-box[data-src="1"] .osd-handle[data-h="se"]').boundingBox();
 await P.page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await P.page.mouse.down();
 await P.page.mouse.move(bb.x + bb.width / 2 + 160 * k, bb.y + bb.height / 2 + 20 * k, { steps: 6 }); await P.page.mouse.up();
 s1 = await so();

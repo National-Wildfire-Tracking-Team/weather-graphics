@@ -4,7 +4,9 @@
    camera slot and adds them only after confirmation (obsbridge.js). Layouts are validated on the server
    (bc_obs_clean_layout) on save and on send; sending needs session control (bc_obs_command 'build', producers only).
    Also at #/scenes (no session): design and save layouts, then pick the broadcast session to send to.
-   Text boxes, lower thirds, clocks and images are NWTT element pages (obselement.js, /broadcast/element.html) that
+   Editing works like a design tool (Canva-style): multi-select, smart guides, 8-way resize, inline text, undo/redo,
+   copy/paste, right-click menu, a floating toolbar, layer drag-and-drop and locking.
+   Text boxes, lower thirds, clocks, tickers and images are NWTT element pages (obselement.js, /broadcast/element.html) that
    OBS loads as Browser Sources; the frame here draws them with the same renderer. */
 (function () {
   const { h } = NS.ui, C = () => NS.Cloud, E = () => NS.ObsElement;
@@ -20,13 +22,14 @@
     text: { label: 'Text box', color: '#E8EDF3', el: true, add: () => Object.assign({ kind: 'text', label: '', x: 80, y: 80, w: 900, h: 140 }, E().DEFAULTS.text) },
     lower: { label: 'Lower third', color: '#F2453D', el: true, add: () => Object.assign({ kind: 'lower', label: '', x: 80, y: 820, w: 1000, h: 150 }, E().DEFAULTS.lower) },
     clock: { label: 'Clock', color: '#58A6FF', el: true, add: () => Object.assign({ kind: 'clock', label: '', x: 1440, y: 40, w: 440, h: 80 }, E().DEFAULTS.clock) },
-    image: { label: 'Image / logo', color: '#3FB950', el: true, add: () => Object.assign({ kind: 'image', label: 'Logo', x: 1640, y: 40, w: 240, h: 135 }, E().DEFAULTS.image) }
+    image: { label: 'Image / logo', color: '#3FB950', el: true, add: () => Object.assign({ kind: 'image', label: 'Logo', x: 1640, y: 40, w: 240, h: 135 }, E().DEFAULTS.image) },
+    ticker: { label: 'Ticker / crawl', color: '#E3B341', el: true, add: () => Object.assign({ kind: 'ticker', label: '', x: 0, y: 990, w: 1920, h: 90 }, clone(E().DEFAULTS.ticker)) }
   };
   const VIDEO = ['camera', 'media', 'map', 'graphics'];   // keep 16:9 when resizing
   const TZ = [['', "OBS computer's time"], ['America/Los_Angeles', 'Pacific'], ['America/Denver', 'Mountain'], ['America/Phoenix', 'Arizona'], ['America/Chicago', 'Central'], ['America/New_York', 'Eastern'], ['America/Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Hawaii'], ['UTC', 'UTC']];
   const SPOTS = [['Full screen', 0, 0, 1920, 1080], ['Left half', 0, 0, 960, 1080], ['Right half', 960, 0, 960, 1080], ['Left ⅔', 0, 0, 1280, 1080], ['Right ⅓', 1280, 0, 640, 1080],
     ['Picture-in-picture ↘', 1392, 738, 480, 270], ['Picture-in-picture ↙', 48, 738, 480, 270], ['Picture-in-picture ↗', 1392, 72, 480, 270], ['Side-by-side left', 40, 270, 900, 506], ['Side-by-side right', 980, 270, 900, 506]];
-  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : KINDS[so.kind].label);
+  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : so.kind === 'ticker' ? 'Ticker' + (so.tag ? ': ' + so.tag : '') : KINDS[so.kind].label);
   const full = (k, extra) => Object.assign(KINDS[k].add(), extra || {});
   const cam = (n, label, extra) => full('camera', Object.assign({ cam: n, label }, extra || {}));
   /* ---------- built-in templates ----------
@@ -134,8 +137,10 @@
     }
 
     // ---------- state ----------
-    let layouts = [], cur = null, scene = 0, sel = null, dirty = false, sending = null, disposed = false, stops = [];
-    const lsKey = 'nwtt.obsscenes.layout';
+    let layouts = [], cur = null, scene = 0, sel = null, dirty = false, sending = null, disposed = false, stops = [], thumbStops = [];
+    let picked = new Set();   // every selected source; sel = the one the properties panel shows
+    let clip = null;
+    const lsKey = 'nwtt.obsscenes.layout', clipKey = 'nwtt.obsscenes.clip';
     async function loadLayouts() {
       const r = await C().client.from('obs_layouts').select('id,name,data,updated_at,updated_by').is('deleted_at', null).order('name');
       if (r.error) throw r.error; layouts = [...tpl(), ...r.data];
@@ -143,18 +148,50 @@
     function open(l) {
       cur = { id: l.builtin ? null : l.id, builtin: !!l.builtin, name: l.name, from: l.builtin ? l.name : null, data: clone(l.data) };
       if (!cur.data.scenes.length) cur.data.scenes.push({ name: 'Scene 1', sources: [] });
-      scene = 0; sel = null; dirty = false; try { localStorage.setItem(lsKey, l.id); } catch (e) {}
-      drawAll();
+      scene = 0; setSel(null); dirty = false; try { localStorage.setItem(lsKey, l.id); } catch (e) {}
+      resetHistory(); drawAll();
     }
     const S = () => cur.data.scenes[scene], SO = () => (sel != null ? S().sources[sel] : null);
-    const touch = () => { dirty = true; drawHead(); };
+    function setSel(i, add) {
+      if (i == null) { sel = null; picked = new Set(); return; }
+      if (!add) { sel = i; picked = new Set([i]); return; }
+      if (picked.has(i)) { picked.delete(i); sel = picked.size ? [...picked].pop() : null; } else { picked.add(i); sel = i; }
+    }
+    const chosen = () => [...picked].filter(i => i < S().sources.length).sort((a, b) => a - b);
+    const bbox = ss => { const L = Math.min(...ss.map(s => s.x)), T = Math.min(...ss.map(s => s.y)); return { x: L, y: T, w: Math.max(...ss.map(s => s.x + s.w)) - L, h: Math.max(...ss.map(s => s.y + s.h)) - T }; };
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+    // ---------- undo / redo: a snapshot of the layout before every change ----------
+    let undo = [], redo = [], snap0 = null, lastTag = null, lastT = 0;
+    const snapNow = () => JSON.stringify({ d: cur.data, scene });
+    function resetHistory() { undo = []; redo = []; snap0 = snapNow(); lastTag = null; }
+    function touch(tag) {   // tag: repeated changes of the same kind within a second (arrow-key nudges) undo as one
+      dirty = true;
+      const now = snapNow();
+      if (now !== snap0) {
+        const t = Date.now();
+        if (!(tag && tag === lastTag && t - lastT < 1000)) { undo.push(snap0); if (undo.length > 100) undo.shift(); }
+        redo = []; snap0 = now; lastTag = tag || null; lastT = t;
+      }
+      drawHead(); drawUndo();
+    }
+    function restore(from, to) {
+      if (!from.length) return;
+      to.push(snapNow()); const s = JSON.parse(from.pop());
+      const keep = s.scene === scene ? [...picked] : [];   // undo keeps the selection, like a design tool
+      cur.data = s.d; scene = Math.min(s.scene, cur.data.scenes.length - 1); snap0 = snapNow(); lastTag = null;
+      picked = new Set(keep.filter(j => j < S().sources.length)); sel = picked.has(sel) ? sel : (picked.size ? Math.max(...picked) : null); dirty = true; drawAll();
+    }
+    const doUndo = () => restore(undo, redo), doRedo = () => restore(redo, undo);
 
     // ---------- layout ----------
     const head = h('div', { class: 'lms-head' }), left = h('div', { class: 'lms-panel left', id: 'osdScenes' }), right = h('div', { class: 'lms-panel right', id: 'osdProps' });
-    const frame = h('div', { class: 'osd-frame', id: 'osdFrame' }), stage = h('div', { class: 'osd-stage' }, frame), tools = h('div', { class: 'osd-tools', id: 'osdTools' });
+    const frame = h('div', { class: 'osd-frame', id: 'osdFrame' }), floatBar = h('div', { class: 'osd-float', id: 'osdFloat' }), stage = h('div', { class: 'osd-stage' }, frame, floatBar), tools = h('div', { class: 'osd-tools', id: 'osdTools' });
+    const undoBar = h('span', { class: 'osd-undo' });
     root.append(head, h('div', { class: 'lms-body' }, left, h('div', { class: 'lms-center osd-center' }, tools, stage), right));
     const scale = () => frame.clientWidth / FW || 0.4;
-    new ResizeObserver(() => drawFrame()).observe(stage);
+    let lastW = 0, editing = false;   // redraw only when the frame really changes size, and never under an inline text edit
+    new ResizeObserver(() => { const w = frame.clientWidth; if (w === lastW || editing) return; lastW = w; drawFrame(); }).observe(stage);
 
     function drawAll() { drawHead(); drawScenes(); drawTools(); drawFrame(); drawProps(); }
     function drawHead() {
@@ -182,97 +219,393 @@
         obs ? h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(obs) }, 'OBS links…') : null);
     }
     function drawScenes() {
-      const sc = cur.data.scenes;
+      const sc = cur.data.scenes; thumbStops.forEach(f => f()); thumbStops = [];
       put(left, h('h3', {}, 'Scenes'),
-        h('div', { class: 'osd-scenes' }, sc.map((x, i) => h('div', { class: 'osd-scene' + (i === scene ? ' on' : ''), 'data-scene': i, onclick: () => { scene = i; sel = null; drawAll(); } },
-          h('span', { class: 'n' }, x.name), h('span', { class: 'hint' }, x.sources.length + ' sources')))),
+        h('div', { class: 'osd-scenes' }, sc.map((x, i) => { const m = mini(x, 96, true); thumbStops.push(m.stop);
+          return h('div', { class: 'osd-scene' + (i === scene ? ' on' : ''), 'data-scene': i, onclick: () => { if (i === scene) return; scene = i; setSel(null); drawAll(); } },
+            m.f, h('div', { class: 'osd-scene-t' }, h('span', { class: 'n' }, x.name), h('span', { class: 'hint' }, x.sources.length + ' sources'))); })),
         canEdit ? h('div', { class: 'lms-row' },
-          h('button', { class: 'btn sm', id: 'osdAddScene', disabled: sc.length >= 20, onclick: () => { sc.push({ name: uniqueScene('New scene'), sources: [] }); scene = sc.length - 1; sel = null; touch(); drawAll(); } }, '+ Scene'),
-          h('button', { class: 'btn sm', id: 'osdDupScene', disabled: sc.length >= 20, onclick: () => { const c = clone(S()); c.name = uniqueScene(c.name); sc.splice(scene + 1, 0, c); scene++; touch(); drawAll(); } }, 'Duplicate'),
+          h('button', { class: 'btn sm', id: 'osdAddScene', disabled: sc.length >= 20, onclick: () => { sc.push({ name: uniqueScene('New scene'), sources: [] }); scene = sc.length - 1; setSel(null); touch(); drawAll(); } }, '+ Scene'),
+          h('button', { class: 'btn sm', id: 'osdDupScene', disabled: sc.length >= 20, onclick: () => { const c = clone(S()); c.name = uniqueScene(c.name); sc.splice(scene + 1, 0, c); scene++; setSel(null); touch(); drawAll(); } }, 'Duplicate'),
           h('button', { class: 'btn sm', title: 'Move up', disabled: scene === 0, onclick: () => { [sc[scene - 1], sc[scene]] = [sc[scene], sc[scene - 1]]; scene--; touch(); drawScenes(); } }, '↑'),
           h('button', { class: 'btn sm', title: 'Move down', disabled: scene === sc.length - 1, onclick: () => { [sc[scene + 1], sc[scene]] = [sc[scene], sc[scene + 1]]; scene++; touch(); drawScenes(); } }, '↓'),
-          h('button', { class: 'btn sm danger', id: 'osdDelScene', disabled: sc.length <= 1, onclick: () => { sc.splice(scene, 1); scene = Math.max(0, scene - 1); sel = null; touch(); drawAll(); } }, 'Delete')) : null,
-        canEdit ? h('div', {}, h('label', { class: 'hint', for: 'osdSceneName' }, 'Scene name'), h('input', { type: 'text', id: 'osdSceneName', value: S().name, style: 'width:100%', oninput: e => { S().name = e.target.value; touch(); left.querySelector('.osd-scene.on .n').textContent = e.target.value; } })) : null,
+          h('button', { class: 'btn sm danger', id: 'osdDelScene', disabled: sc.length <= 1, onclick: () => { sc.splice(scene, 1); scene = Math.max(0, scene - 1); setSel(null); touch(); drawAll(); } }, 'Delete')) : null,
+        canEdit ? h('div', {}, h('label', { class: 'hint', for: 'osdSceneName' }, 'Scene name'), h('input', { type: 'text', id: 'osdSceneName', value: S().name, style: 'width:100%', oninput: e => { S().name = e.target.value; dirty = true; drawHead(); left.querySelector('.osd-scene.on .n').textContent = e.target.value; }, onchange: () => touch() })) : null,
         h('p', { class: 'hint' }, 'Sources are listed bottom → top, like OBS: the last one is drawn on top. Camera slots are matched to real cameras on the OBS computer when the scenes are added.'));
     }
     const uniqueScene = n => { const taken = new Set(cur.data.scenes.map(x => x.name)); if (!taken.has(n)) return n; for (let i = 2; ; i++) if (!taken.has(n + ' ' + i)) return n + ' ' + i; };
     function drawTools() {
-      put(tools, ...(canEdit ? Object.entries(KINDS).map(([k, d]) => h('button', { class: 'btn sm', 'data-add': k, disabled: S().sources.length >= 24, onclick: () => add(k) }, h('span', { class: 'osd-sw', style: 'background:' + d.color }), '+ ' + d.label)) : [h('span', { class: 'hint' }, 'View only: producers edit and send scenes.')]));
+      if (!canEdit) { put(tools, h('span', { class: 'hint' }, 'View only: producers edit and send scenes.')); return; }
+      put(tools, ...Object.entries(KINDS).map(([k, d]) => h('button', { class: 'btn sm', 'data-add': k, disabled: S().sources.length >= 24, onclick: () => add(k) }, h('span', { class: 'osd-sw', style: 'background:' + d.color }), '+ ' + d.label)),
+        h('span', { class: 'sp' }), undoBar);
+      drawUndo();
+    }
+    function drawUndo() {
+      if (!canEdit) return;
+      put(undoBar, h('button', { class: 'btn sm', id: 'osdUndo', title: 'Undo (Ctrl+Z)', disabled: !undo.length, onclick: doUndo }, '↶ Undo'),
+        h('button', { class: 'btn sm', id: 'osdRedo', title: 'Redo (Ctrl+Shift+Z)', disabled: !redo.length, onclick: doRedo }, '↷ Redo'),
+        h('button', { class: 'btn sm', id: 'osdKeys', title: 'How to edit on the frame', onclick: shortcuts }, '⌨ Shortcuts'));
+      tools.querySelectorAll('[data-add]').forEach(b => { b.disabled = S().sources.length >= 24; });
     }
     function add(k) {
       const so = KINDS[k].add();
       if (k === 'camera') { const used = new Set(cur.data.scenes.flatMap(x => x.sources.filter(s => s.kind === 'camera').map(s => s.cam))); so.cam = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !used.has(n)) || 1; if (S().sources.length) Object.assign(so, { x: 1392, y: 738, w: 480, h: 270 }); }
-      S().sources.push(so); sel = S().sources.length - 1; touch(); drawAll();
+      S().sources.push(so); setSel(S().sources.length - 1); touch(); drawAll();
+    }
+    function shortcuts() {
+      const rows = [['Click', 'select · Shift/Ctrl-click: add to the selection'], ['Drag on empty frame', 'select everything inside the box'], ['Drag', 'move (snaps to the frame, centre lines and other sources; hold Alt to place freely)'],
+        ['Drag a handle', 'resize (cameras, map and feeds keep 16:9; Shift keeps the shape of others)'], ['Double-click', 'edit the text right on the frame'], ['Right-click', 'copy, paste, layer order, lock, hide, delete'],
+        ['Arrow keys', 'nudge 1 px (Shift: 10 px)'], ['Ctrl+Z / Ctrl+Shift+Z', 'undo / redo'], ['Ctrl+C / X / V', 'copy, cut, paste (also into another scene or layout)'], ['Ctrl+D', 'duplicate'],
+        ['Ctrl+A', 'select all'], ['Delete', 'remove (locked sources stay)'], ['Ctrl+] / Ctrl+[', 'bring forward / send backward (with Shift: to the front / back)'], ['Esc', 'clear the selection']];
+      NS.ui.dialog('Editing on the frame', h('table', { class: 'osd-keys' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('kbd', {}, a)), h('td', {}, b)))), [{ label: 'Close', value: null }]);
     }
 
-    // ---------- the 16:9 frame: drag to move, corner handle to resize ----------
+    // ---------- the 16:9 frame (Canva-style): select, multi-select, move, 8-way resize, smart guides, inline text ----------
+    const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], CORNERS = ['nw', 'ne', 'se', 'sw'];
+    const guides = h('div', { class: 'osd-guides' }), sizeTip = h('div', { class: 'osd-tip' });
+    const metaText = so => KINDS[so.kind].label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h;
     function drawFrame() {
       if (!cur) return; const k = scale(); stops.forEach(f => f()); stops = [];
       put(frame, ...S().sources.map((so, i) => {
-        const d = KINDS[so.kind], pass = so.kind === 'graphics' && i !== sel;   // live graphics are transparent in OBS: clicks go through (select it in the list)
-        const inner = d.el ? h('div', { class: 'osd-el' }) : null;   // text / lower third / clock / image: drawn exactly as OBS will show it
+        const d = KINDS[so.kind], on = picked.has(i), pass = so.kind === 'graphics' && !on;   // live graphics are transparent in OBS: clicks go through (select it in the list)
+        const inner = d.el ? h('div', { class: 'osd-el' }) : null;   // text / lower third / clock / ticker / image: drawn exactly as OBS will show it
         if (inner) stops.push(E().render(inner, so, k));
-        const box = h('div', { class: 'osd-box' + (d.el ? ' el' : '') + (i === sel ? ' sel' : '') + (so.hidden ? ' hidden' : '') + (pass ? ' pass' : ''), 'data-src': i, title: name(so),
+        const box = h('div', { class: 'osd-box' + (d.el ? ' el' : '') + (on ? ' sel' : '') + (so.hidden ? ' hidden' : '') + (pass ? ' pass' : '') + (so.locked ? ' locked' : ''), 'data-src': i, title: name(so),
           style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;z-index:' + (i + 1) + ';--c:' + (so.kind === 'color' ? so.color : d.color) },
-          inner, h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, d.label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h)),
-          canEdit ? h('span', { class: 'osd-handle', 'data-handle': i }) : null);
-        if (canEdit) box.addEventListener('pointerdown', e => drag(e, i, e.target.classList.contains('osd-handle')));
-        else box.addEventListener('pointerdown', () => { sel = i; drawFrame(); drawProps(); });
+          inner, h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, metaText(so))), so.locked ? h('span', { class: 'osd-lock', title: 'Locked' }, '🔒') : null,
+          canEdit && !so.locked ? (VIDEO.includes(so.kind) ? CORNERS : HANDLES).map(p => h('span', { class: 'osd-handle h-' + p, 'data-h': p, 'data-handle': i })) : null);
+        box.addEventListener('pointerdown', e => press(e, i));
+        if (canEdit) {
+          box.addEventListener('dblclick', e => { e.stopPropagation(); editInline(i); });
+          box.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if (!picked.has(i)) { setSel(i); syncSel(); drawProps(); } menu(e.clientX, e.clientY); });
+        }
         return box;
-      }), h('div', { class: 'osd-guide v' }), h('div', { class: 'osd-guide hz' }));
-      if (!S().sources.length) frame.append(h('div', { class: 'osd-empty' }, canEdit ? 'Add a camera, the live map, live graphics, a feed, text or a lower third above.' : 'No sources in this scene.'));
+      }), guides, sizeTip);
+      frame.classList.toggle('many', picked.size > 1);
+      if (!S().sources.length) frame.append(h('div', { class: 'osd-empty' }, canEdit ? 'Add a camera, the live map, live graphics, a feed, text, a ticker or a lower third above.' : 'No sources in this scene.'));
+      drawFloat();
     }
-    function snap(v, size, edges) { const s = Math.round(v / SNAP) * SNAP; for (const e of edges) { if (Math.abs(v - e) < 16) return e; if (Math.abs(v + size - e) < 16) return e - size; } return s; }
-    function drag(e, i, resize) {
-      e.preventDefault(); e.stopPropagation(); sel = i; const so = S().sources[i], k = scale(), x0 = e.clientX, y0 = e.clientY, o = { x: so.x, y: so.y, w: so.w, h: so.h };
-      const el = e.currentTarget; el.setPointerCapture(e.pointerId); drawProps(); frame.querySelectorAll('.osd-box').forEach(b => b.classList.toggle('sel', b === el));
+    function syncSel() {
+      frame.classList.toggle('many', picked.size > 1);
+      frame.querySelectorAll('.osd-box').forEach(b => { const j = +b.dataset.src, on = picked.has(j), so = S().sources[j]; b.classList.toggle('sel', on); b.classList.toggle('pass', !!so && so.kind === 'graphics' && !on); });
+      drawFloat();
+    }
+    function press(e, i) {
+      if (e.button === 2) return;   // right-click: context menu
+      closeMenu();
+      if (!canEdit) { setSel(i); syncSel(); drawProps(); return; }
+      e.preventDefault(); e.stopPropagation();
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { setSel(i, true); syncSel(); drawProps(); return; }
+      const group = picked.has(i) && picked.size > 1;
+      if (!picked.has(i)) setSel(i); else sel = i;
+      syncSel(); drawProps();
+      const hnd = e.target.dataset && e.target.dataset.h;
+      if (S().sources[i].locked && !group) { marquee(e, false, true); return; }   // a locked background: dragging on it selects what's on top
+      drag(e, i, hnd || null, group);
+    }
+    function snapAxis(v, size, lines, tol) {   // the source's start / centre / end against the guide lines
+      let best = null;
+      for (const [off, at] of [[0, v], [size / 2, v + size / 2], [size, v + size]]) for (const t of lines) { const d = Math.abs(at - t); if (d < tol && (!best || d < best.d)) best = { d, v: t - off, line: t }; }
+      return best;
+    }
+    const near = (v, lines, tol) => { let b = null; for (const t of lines) { const d = Math.abs(v - t); if (d < tol && (b == null || d < Math.abs(v - b))) b = t; } return b; };
+    function showGuides(lines, k) { put(guides, lines.map(([d, v]) => h('div', { class: 'osd-gl ' + d, style: (d === 'v' ? 'left:' : 'top:') + v * k + 'px' }))); }
+    function tip(text, x, y, k) { sizeTip.textContent = text; sizeTip.style.display = 'block'; sizeTip.style.left = x * k + 'px'; sizeTip.style.top = Math.max(0, y * k - 24) + 'px'; }
+    function drag(e, i, hnd, group) {
+      const k = scale(), x0 = e.clientX, y0 = e.clientY, el = e.currentTarget, so = S().sources[i];
+      const idx = hnd ? [i] : chosen().filter(j => !S().sources[j].locked);
+      if (!idx.length) return;
+      el.setPointerCapture(e.pointerId);
+      const orig = idx.map(j => ({ j, x: S().sources[j].x, y: S().sources[j].y, w: S().sources[j].w, h: S().sources[j].h })), bb = bbox(orig);
+      const tx = [0, FW / 2, FW], ty = [0, FH / 2, FH];
+      S().sources.forEach((s, j) => { if (!idx.includes(j)) { tx.push(s.x, s.x + s.w / 2, s.x + s.w); ty.push(s.y, s.y + s.h / 2, s.y + s.h); } });
+      const tol = 7 / k, els = idx.map(j => frame.querySelector('.osd-box[data-src="' + j + '"]'));
       let moved = false;
       const mv = ev => {
-        const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k; if (Math.abs(dx) + Math.abs(dy) > 2) moved = true; if (!moved) return;
-        if (resize) {
-          let w = Math.max(40, Math.round((o.w + dx) / SNAP) * SNAP), hh = Math.max(24, Math.round((o.h + dy) / SNAP) * SNAP);
-          if (ev.shiftKey || VIDEO.includes(so.kind)) hh = Math.round(w * 9 / 16);   // keep 16:9 (hold Shift for others)
-          if (Math.abs(o.x + w - FW) < 16) { w = FW - o.x; if (VIDEO.includes(so.kind)) hh = Math.round(w * 9 / 16); }
-          so.w = Math.min(w, 3840); so.h = Math.min(hh, 2160);
+        const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 3 / k) return;
+        if (!moved) { moved = true; frame.classList.add('dragging'); }
+        const lines = [], free = ev.altKey;
+        if (!hnd) {
+          let nx = bb.x + dx, ny = bb.y + dy;
+          if (free) { nx = Math.round(nx); ny = Math.round(ny); }
+          else {
+            const sx = snapAxis(nx, bb.w, tx, tol), sy = snapAxis(ny, bb.h, ty, tol);
+            nx = sx ? Math.round(sx.v) : Math.round(nx / SNAP) * SNAP; ny = sy ? Math.round(sy.v) : Math.round(ny / SNAP) * SNAP;
+            if (sx) lines.push(['v', sx.line]); if (sy) lines.push(['h', sy.line]);
+          }
+          nx = clamp(nx, -bb.w + 40, FW - 40); ny = clamp(ny, -bb.h + 24, FH - 24);
+          orig.forEach(o => { const s = S().sources[o.j]; s.x = o.x + nx - bb.x; s.y = o.y + ny - bb.y; });
+          tip('X ' + nx + '  Y ' + ny, nx, ny, k);
         } else {
-          so.x = snap(o.x + dx, so.w, [0, FW]); so.y = snap(o.y + dy, so.h, [0, FH]);
-          if (Math.abs(so.x + so.w / 2 - FW / 2) < 12) so.x = Math.round(FW / 2 - so.w / 2);
-          if (Math.abs(so.y + so.h / 2 - FH / 2) < 12) so.y = Math.round(FH / 2 - so.h / 2);
-          so.x = Math.max(-so.w + 40, Math.min(FW - 40, so.x)); so.y = Math.max(-so.h + 24, Math.min(FH - 24, so.y));
+          const o = orig[0]; let L = o.x, T = o.y, R = o.x + o.w, B = o.y + o.h;
+          if (hnd.includes('w')) L += dx; if (hnd.includes('e')) R += dx; if (hnd.includes('n')) T += dy; if (hnd.includes('s')) B += dy;
+          const edge = (v, ls, axis) => { if (free) return Math.round(v); const t = near(v, ls, tol); if (t != null) { lines.push([axis, t]); return t; } return Math.round(v / SNAP) * SNAP; };
+          if (hnd.includes('w')) L = edge(L, tx, 'v'); if (hnd.includes('e')) R = edge(R, tx, 'v');
+          if (hnd.includes('n')) T = edge(T, ty, 'h'); if (hnd.includes('s')) B = edge(B, ty, 'h');
+          if (R - L < 40) { if (hnd.includes('w')) L = R - 40; else R = L + 40; }
+          if (B - T < 24) { if (hnd.includes('n')) T = B - 24; else B = T + 24; }
+          const keep = VIDEO.includes(so.kind) ? 16 / 9 : (ev.shiftKey && hnd.length === 2 ? o.w / o.h : null);
+          if (keep) { const hh = Math.round((R - L) / keep); if (hnd.includes('n')) T = B - hh; else B = T + hh; for (let q = lines.length - 1; q >= 0; q--) if (lines[q][0] === 'h') lines.splice(q, 1); }
+          so.x = Math.round(L); so.y = Math.round(T); so.w = clamp(Math.round(R - L), 8, 3840); so.h = clamp(Math.round(B - T), 8, 2160);
+          tip(so.w + ' × ' + so.h, so.x, so.y, k);
         }
-        el.style.left = so.x * k + 'px'; el.style.top = so.y * k + 'px'; el.style.width = so.w * k + 'px'; el.style.height = so.h * k + 'px';
-        el.querySelector('.osd-lbl span').textContent = KINDS[so.kind].label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h;
-        frame.classList.toggle('gx', Math.abs(so.x + so.w / 2 - FW / 2) < 1); frame.classList.toggle('gy', Math.abs(so.y + so.h / 2 - FH / 2) < 1);
+        idx.forEach((j, q) => { const s = S().sources[j], b = els[q]; if (!b) return; b.style.left = s.x * k + 'px'; b.style.top = s.y * k + 'px'; b.style.width = s.w * k + 'px'; b.style.height = s.h * k + 'px'; const m = b.querySelector('.osd-lbl span'); if (m) m.textContent = metaText(s); });
+        showGuides(lines, k);
       };
-      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); frame.classList.remove('gx', 'gy'); if (moved) touch(); if (moved && resize && KINDS[so.kind].el) drawFrame(); drawProps(); };
-      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+      const up = () => {
+        el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+        frame.classList.remove('dragging'); put(guides); sizeTip.style.display = 'none';
+        if (moved) { touch(); if (hnd && KINDS[so.kind].el) drawFrame(); else drawFloat(); }
+        else if (group) { setSel(i); syncSel(); }   // a plain click on one of several selected: just that one
+        drawProps();
+      };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     }
-    frame.addEventListener('pointerdown', e => { if (e.target === frame) { sel = null; drawFrame(); drawProps(); } });
+    // Rubber-band selection: sources inside the band (a full-frame background that only surrounds it is left out).
+    function marquee(e, add, fromLocked) {
+      const r = frame.getBoundingClientRect(), k = scale(), x0 = (e.clientX - r.left) / k, y0 = (e.clientY - r.top) / k;
+      const base = add ? new Set(picked) : new Set(), first = { sel, picked: new Set(picked) }, band = h('div', { class: 'osd-band' });
+      let moved = false; const tgt = e.currentTarget || frame;
+      if (!add && !fromLocked) { setSel(null); syncSel(); drawProps(); }
+      tgt.setPointerCapture(e.pointerId);
+      const mv = ev => {
+        const x1 = (ev.clientX - r.left) / k, y1 = (ev.clientY - r.top) / k;
+        if (!moved && Math.hypot(x1 - x0, y1 - y0) < 5 / k) return;
+        if (!moved) { moved = true; frame.append(band); }
+        const L = Math.min(x0, x1), T = Math.min(y0, y1), R = Math.max(x0, x1), B = Math.max(y0, y1);
+        band.style.cssText = 'left:' + L * k + 'px;top:' + T * k + 'px;width:' + (R - L) * k + 'px;height:' + (B - T) * k + 'px';
+        picked = new Set(base);
+        S().sources.forEach((s, j) => { const hit = s.x < R && s.x + s.w > L && s.y < B && s.y + s.h > T, around = s.x <= L && s.y <= T && s.x + s.w >= R && s.y + s.h >= B; if (hit && !around) picked.add(j); });
+        sel = picked.size ? Math.max(...picked) : null; syncSel();
+      };
+      const up = () => {
+        tgt.removeEventListener('pointermove', mv); tgt.removeEventListener('pointerup', up); tgt.removeEventListener('pointercancel', up); band.remove();
+        if (!moved && fromLocked) { sel = first.sel; picked = first.picked; syncSel(); }
+        drawProps();
+      };
+      tgt.addEventListener('pointermove', mv); tgt.addEventListener('pointerup', up); tgt.addEventListener('pointercancel', up);
+    }
+    frame.addEventListener('pointerdown', e => {
+      if (e.target !== frame || e.button !== 0) return; closeMenu();
+      if (!canEdit) { setSel(null); syncSel(); drawProps(); return; }
+      e.preventDefault(); marquee(e, e.shiftKey || e.ctrlKey || e.metaKey, false);
+    });
+    frame.addEventListener('contextmenu', e => { if (e.target !== frame || !canEdit) return; e.preventDefault(); setSel(null); syncSel(); drawProps(); menu(e.clientX, e.clientY); });
+
+    // Double-click: type straight into a text box or lower third on the frame; other kinds jump to their main setting.
+    function editInline(i) {
+      const so = S().sources[i]; if (!so) return;
+      setSel(i); syncSel(); drawProps();
+      const focus = q => { const x = right.querySelector(q); if (x) { x.focus(); if (x.select) x.select(); } };
+      if (so.locked) { toast('Locked: unlock it first (right-click → Unlock).', 'err'); return; }
+      if (so.kind === 'ticker') return focus('#osdTicker');
+      if (so.kind === 'clock') return focus('[data-prop="tz"]');
+      if (['image', 'media', 'browser'].includes(so.kind)) return focus('#osdUrl');
+      if (so.kind === 'camera') return focus('#osdCam');
+      if (so.kind === 'color') return focus('#osdColor');
+      if (so.kind !== 'text' && so.kind !== 'lower') return focus('#osdLabel');
+      const box = frame.querySelector('.osd-box[data-src="' + i + '"]'), k = scale(); if (!box) return;
+      box.classList.add('editing'); editing = true;
+      const mk = (val, css, max, multi) => { const t = h(multi ? 'textarea' : 'input', { class: 'osd-inline', maxlength: max, style: css, spellcheck: 'true' }); t.value = val || ''; t.multi = multi; return t; };
+      let fields;
+      if (so.kind === 'text') {
+        const s = Object.assign({}, E().DEFAULTS.text, so);
+        fields = [['text', mk(so.text, 'left:0;top:0;width:100%;height:100%;padding:' + (s.pad || 0) * k + 'px;font:' + (s.italic ? 'italic ' : '') + (s.bold ? 700 : 500) + ' ' + s.size * k + 'px/1.12 "' + s.font + '",sans-serif;color:' + s.color + ';text-align:' + s.align + (s.upper ? ';text-transform:uppercase' : ''), 500, true)]];
+      } else {
+        const H = so.h * k;
+        fields = [['title', mk(so.title, 'left:0;right:0;top:0;height:58%;padding:0 ' + H * 0.22 + 'px;font:700 ' + H * 0.36 + 'px Oswald,sans-serif;text-transform:uppercase', 80)],
+          ['sub', mk(so.sub, 'left:0;right:0;bottom:0;height:42%;padding:0 ' + H * 0.22 + 'px;font:600 ' + H * 0.2 + 'px "Barlow Condensed",sans-serif;text-transform:uppercase;color:' + (so.accent || '#F2453D'), 120)]];
+      }
+      let done = false;
+      const finish = () => setTimeout(() => {
+        if (done || fields.some(([, t]) => t === document.activeElement)) return; done = true; editing = false;
+        if (so.kind === 'text' && !so.text.trim()) so.text = 'Text';
+        if (so.kind === 'lower' && !so.title.trim()) so.title = 'Name';
+        touch(); drawFrame(); drawProps();
+      }, 0);
+      fields.forEach(([key, t]) => {
+        t.addEventListener('input', () => { so[key] = t.value; dirty = true; });
+        t.addEventListener('pointerdown', ev => ev.stopPropagation()); t.addEventListener('dblclick', ev => ev.stopPropagation());
+        t.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape' || (ev.key === 'Enter' && (!t.multi || ev.ctrlKey || ev.metaKey))) { ev.preventDefault(); t.blur(); } });
+        t.addEventListener('blur', finish); box.append(t);
+      });
+      fields[0][1].focus(); fields[0][1].select();
+    }
+
+    // ---------- editing commands (keyboard, right-click menu, floating toolbar, properties) ----------
+    function removeSel() {
+      const ids = chosen().filter(j => !S().sources[j].locked);
+      if (!ids.length) { if (picked.size) toast('Locked: unlock it first (right-click → Unlock).', 'err'); return; }
+      ids.reverse().forEach(j => S().sources.splice(j, 1)); setSel(null); touch(); drawAll();
+    }
+    function copy() {
+      const items = chosen().map(j => clone(S().sources[j])); if (!items.length) return; clip = items;
+      try { localStorage.setItem(clipKey, JSON.stringify(items)); } catch (e) {}
+      toast(items.length === 1 ? 'Copied.' : 'Copied ' + items.length + ' sources.', 'ok', 1500);
+    }
+    const clipItems = () => { let c = clip; if (!c) { try { c = JSON.parse(localStorage.getItem(clipKey) || 'null'); } catch (e) {} } return Array.isArray(c) ? c.filter(s => s && KINDS[s.kind]) : []; };
+    function placeCopies(items, shift) {
+      const room = 24 - S().sources.length; if (room <= 0) { toast('A scene holds at most 24 sources.', 'err'); return false; }
+      if (items.length > room) toast('Only ' + room + ' more fit in this scene (24 at most).', 'err');
+      const n0 = S().sources.length, add = items.slice(0, room).map(s => { const c = clone(s); delete c.locked; if (shift) { c.x += shift; c.y += shift; } return c; });
+      S().sources.push(...add); picked = new Set(add.map((_, q) => n0 + q)); sel = S().sources.length - 1; touch(); drawAll(); return add;
+    }
+    function paste() {
+      const items = clipItems(); if (!items.length) return;
+      const same = items.every(s => S().sources.some(t => t.kind === s.kind && t.x === s.x && t.y === s.y && t.w === s.w && t.h === s.h));
+      const add = placeCopies(items, same ? 20 : 0); if (add && same) clip = add.map(clone);   // pasting again steps further
+    }
+    function duplicate() { const items = chosen().map(j => S().sources[j]); if (items.length) placeCopies(items, 40); }
+    function order(how) {
+      const a = S().sources, ids = chosen(); if (!ids.length) return; const items = ids.map(j => a[j]);
+      if (how === 'front' || how === 'back') { const rest = a.filter((_, j) => !picked.has(j)); a.splice(0, a.length, ...(how === 'front' ? [...rest, ...items] : [...items, ...rest])); }
+      else {
+        const d = how === 'up' ? 1 : -1, now = new Set(ids);
+        (d > 0 ? [...ids].reverse() : ids).forEach(j => { const t = j + d; if (t < 0 || t >= a.length || now.has(t)) return; [a[j], a[t]] = [a[t], a[j]]; now.delete(j); now.add(t); });
+      }
+      picked = new Set(items.map(s => a.indexOf(s))); sel = a.indexOf(items[items.length - 1]); touch(); drawFrame(); drawProps();
+    }
+    function align(how) {
+      const ss = chosen().map(j => S().sources[j]).filter(s => !s.locked); if (!ss.length) return;
+      const b = ss.length > 1 ? bbox(ss) : { x: 0, y: 0, w: FW, h: FH };   // one source: on the frame; several: to each other
+      ss.forEach(s => {
+        if (how === 'left') s.x = b.x; else if (how === 'center') s.x = Math.round(b.x + (b.w - s.w) / 2); else if (how === 'right') s.x = b.x + b.w - s.w;
+        else if (how === 'top') s.y = b.y; else if (how === 'middle') s.y = Math.round(b.y + (b.h - s.h) / 2); else if (how === 'bottom') s.y = b.y + b.h - s.h;
+      });
+      touch(); drawFrame(); drawProps();
+    }
+    function distribute(axis) {   // equal gaps between 3+ sources, the outer two stay put
+      const P = axis === 'x' ? ['x', 'w'] : ['y', 'h'], ss = chosen().map(j => S().sources[j]).filter(s => !s.locked).sort((a, b) => a[P[0]] - b[P[0]]); if (ss.length < 3) return;
+      const start = ss[0][P[0]], end = Math.max(...ss.map(s => s[P[0]] + s[P[1]])), gap = (end - start - ss.reduce((t, s) => t + s[P[1]], 0)) / (ss.length - 1);
+      let at = start; ss.forEach(s => { s[P[0]] = Math.round(at); at += s[P[1]] + gap; });
+      touch(); drawFrame(); drawProps();
+    }
+    function lock(on) { chosen().forEach(j => { if (on) S().sources[j].locked = true; else delete S().sources[j].locked; }); touch(); drawFrame(); drawProps(); }
+    function hide(on) { chosen().forEach(j => { S().sources[j].hidden = on; }); touch(); drawFrame(); drawProps(); }
+
+    let menuEl = null;
+    function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+    function menu(x, y) {
+      closeMenu(); const ids = chosen(), ss = ids.map(j => S().sources[j]), one = ss.length === 1 ? ss[0] : null, anyLocked = ss.some(s => s.locked), allHidden = ss.length && ss.every(s => s.hidden);
+      const item = (label, key, fn, dis) => h('button', { class: 'osd-mi', role: 'menuitem', disabled: !!dis, 'data-menu': label, onclick: () => { closeMenu(); fn(); } }, h('span', {}, label), key ? h('kbd', {}, key) : null);
+      menuEl = h('div', { class: 'osd-menu', id: 'osdMenu', role: 'menu' }, ids.length ? [
+        one && (one.kind === 'text' || one.kind === 'lower') ? item('Edit text', 'Double-click', () => editInline(ids[0]), one.locked) : null,
+        item('Copy', 'Ctrl+C', copy), item('Paste', 'Ctrl+V', paste, !clipItems().length), item('Duplicate', 'Ctrl+D', duplicate, S().sources.length >= 24),
+        h('hr'), item('Bring to front', 'Ctrl+Shift+]', () => order('front')), item('Bring forward', 'Ctrl+]', () => order('up')), item('Send backward', 'Ctrl+[', () => order('down')), item('Send to back', 'Ctrl+Shift+[', () => order('back')),
+        h('hr'), ss.length > 1 ? item('Align left', '', () => align('left'), anyLocked && ss.every(s => s.locked)) : item('Centre on the frame', '', () => { align('center'); align('middle'); }, anyLocked),
+        item(anyLocked ? 'Unlock' : 'Lock', '', () => lock(!anyLocked)), item(allHidden ? 'Shown in OBS at first' : 'Hidden in OBS at first', '', () => hide(!allHidden)),
+        h('hr'), item('Delete', 'Del', removeSel, ss.every(s => s.locked))
+      ] : [item('Paste', 'Ctrl+V', paste, !clipItems().length), item('Select all', 'Ctrl+A', selectAll, !S().sources.length)]);
+      document.body.append(menuEl);
+      const r = menuEl.getBoundingClientRect(); menuEl.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 8)) + 'px'; menuEl.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    }
+    function selectAll() { picked = new Set(S().sources.map((_, j) => j)); sel = picked.size ? S().sources.length - 1 : null; syncSel(); drawProps(); }
+
+    // Floating toolbar over the selection (text settings for text sources; layer, lock, duplicate, delete for everything).
+    function drawFloat() {
+      const ids = canEdit && cur ? chosen() : [];
+      if (!ids.length || frame.classList.contains('dragging')) { floatBar.style.display = 'none'; return; }
+      const k = scale(), ss = ids.map(j => S().sources[j]), b = bbox(ss), so = ss.length === 1 ? ss[0] : null, locked = ss.some(s => s.locked);
+      const set = (key, v) => { so[key] = v; touch(); drawFrame(); drawProps(); };
+      const ib = (label, title, fn, on, attrs) => h('button', Object.assign({ class: 'osd-fb' + (on ? ' on' : ''), title, onclick: fn }, attrs || {}), label);
+      const texty = so && ['text', 'clock', 'ticker'].includes(so.kind) && !so.locked;
+      put(floatBar,
+        texty ? [
+          h('select', { title: 'Font', 'data-float': 'font', onchange: e => set('font', e.target.value) }, E().FONTS.map(([v, l]) => h('option', { value: v, selected: so.font === v }, l))),
+          ib('−', 'Smaller', () => set('size', clamp((so.size || 48) - 4, 8, 400))),
+          h('input', { type: 'number', title: 'Text size', 'data-float': 'size', min: 8, max: 400, value: so.size, style: 'width:56px', onchange: e => set('size', clamp(Math.round(+e.target.value || 48), 8, 400)) }),
+          ib('+', 'Bigger', () => set('size', clamp((so.size || 48) + 4, 8, 400))),
+          h('input', { type: 'color', title: 'Text colour', 'data-float': 'color', value: so.color || '#FFFFFF', onchange: e => set('color', e.target.value.toUpperCase()) }),
+          ib('B', 'Bold', () => set('bold', !so.bold), so.bold, { style: 'font-weight:700' }),
+          so.kind !== 'ticker' ? ib('I', 'Italic', () => set('italic', !so.italic), so.italic, { style: 'font-style:italic' }) : null,
+          ib('AA', 'CAPITALS', () => set('upper', !so.upper), so.upper),
+          so.kind === 'text' ? ib({ left: '⯇≡', center: '≡', right: '≡⯈' }[so.align || 'left'], 'Alignment: ' + (so.align || 'left') + ' (click to change)', () => set('align', { left: 'center', center: 'right', right: 'left' }[so.align || 'left'])) : null,
+          h('span', { class: 'osd-fsep' })] : null,
+        so && so.kind === 'lower' && !so.locked ? [h('input', { type: 'color', title: 'Accent colour', 'data-float': 'accent', value: so.accent || '#F2453D', onchange: e => set('accent', e.target.value.toUpperCase()) }), h('span', { class: 'osd-fsep' })] : null,
+        so && so.kind === 'color' && !so.locked ? [h('input', { type: 'color', title: 'Colour', 'data-float': 'bgcolor', value: so.color, onchange: e => set('color', e.target.value.toUpperCase()) }), h('span', { class: 'osd-fsep' })] : null,
+        ss.length > 1 ? [ib('⇤', 'Align left edges', () => align('left')), ib('↔', 'Align centres', () => align('center')), ib('⇥', 'Align right edges', () => align('right')),
+          ib('⤒', 'Align tops', () => align('top')), ib('↕', 'Align middles', () => align('middle')), ib('⤓', 'Align bottoms', () => align('bottom')), h('span', { class: 'osd-fsep' })] : null,
+        ib('⬆', 'Bring forward (Ctrl+])', () => order('up')), ib('⬇', 'Send backward (Ctrl+[)', () => order('down')),
+        ib(locked ? '🔒' : '🔓', locked ? 'Unlock' : 'Lock (stops it moving)', () => lock(!locked), locked, { 'data-float': 'lock' }),
+        ib('⧉', 'Duplicate (Ctrl+D)', duplicate, false, { 'data-float': 'dup' }),
+        ib('🗑', 'Delete (Del)', removeSel, false, { 'data-float': 'del', disabled: ss.every(s => s.locked) }),
+        ib('⋯', 'More', e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4); }));
+      floatBar.style.display = 'flex';
+      const fw = floatBar.offsetWidth, fh = floatBar.offsetHeight, ox = frame.offsetLeft, oy = frame.offsetTop;
+      let top = oy + b.y * k - fh - 8; if (top < 0) top = Math.min(oy + (b.y + b.h) * k + 8, stage.clientHeight - fh);
+      floatBar.style.top = Math.max(0, top) + 'px'; floatBar.style.left = clamp(ox + (b.x + b.w / 2) * k - fw / 2, 0, Math.max(0, stage.clientWidth - fw)) + 'px';
+    }
+
+    const typing = t => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    function onKey(e) {
+      if (!root.isConnected) { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); return; }
+      if (!canEdit || !cur || document.querySelector('dialog[open]')) return;
+      const mod = e.ctrlKey || e.metaKey, key = (e.key || '').toLowerCase();
+      if (e.key === 'Escape' && menuEl) { closeMenu(); return; }
+      if (typing(e.target)) return;
+      if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
+      if (mod && key === 'y') { e.preventDefault(); doRedo(); return; }
+      if (mod && key === 'a') { e.preventDefault(); selectAll(); return; }
+      if (mod && key === 'v') { e.preventDefault(); paste(); return; }
+      if (!picked.size) return;
+      if (e.key === 'Escape') { setSel(null); syncSel(); drawProps(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); return; }
+      if (mod && key === 'c') { e.preventDefault(); copy(); return; }
+      if (mod && key === 'x') { e.preventDefault(); copy(); removeSel(); return; }
+      if (mod && key === 'd') { e.preventDefault(); duplicate(); return; }
+      if (mod && (e.code === 'BracketRight' || e.code === 'BracketLeft')) { e.preventDefault(); order(e.code === 'BracketRight' ? (e.shiftKey ? 'front' : 'up') : (e.shiftKey ? 'back' : 'down')); return; }
+      if (e.key === 'Enter' && sel != null) { e.preventDefault(); editInline(sel); return; }
+      const ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (ar) {
+        e.preventDefault(); const st = e.shiftKey ? 10 : 1;
+        chosen().forEach(j => { const s = S().sources[j]; if (!s.locked) { s.x = clamp(s.x + ar[0] * st, -s.w + 40, FW - 40); s.y = clamp(s.y + ar[1] * st, -s.h + 24, FH - 24); } });
+        touch('nudge'); drawFrame(); drawProps();
+      }
+    }
+    function onDocDown(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
+    document.addEventListener('keydown', onKey); document.addEventListener('pointerdown', onDocDown, true);
 
     // ---------- properties ----------
+    const ALIGNS = [['left', '⇤ Left'], ['center', '↔ Centre'], ['right', 'Right ⇥'], ['top', '⤒ Top'], ['middle', '↕ Middle'], ['bottom', 'Bottom ⤓']];
+    const alignRow = many => h('div', {}, h('label', { class: 'hint' }, many ? 'Align to each other' : 'Align on the frame'), h('div', { class: 'osd-align' }, ALIGNS.map(([a, l]) => h('button', { class: 'btn sm', 'data-align': a, onclick: () => align(a) }, l))));
     function drawProps() {
       const so = SO(), ro = !canEdit;
-      if (!so) { put(right, h('h3', {}, 'Source'), h('p', { class: 'hint' }, 'Click a source in the frame to edit it, drag to move it, drag its corner to resize. Live graphics let clicks through (they are transparent in OBS): pick them in the list below.'), layerList()); return; }
-      const num = (k, lbl) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'number', step: 10, value: so[k], disabled: ro, 'data-prop': k, onchange: e => { so[k] = Math.round(+e.target.value || 0); touch(); drawFrame(); } }));
+      if (picked.size > 1 && canEdit) {
+        const ids = chosen(), anyLocked = ids.some(j => S().sources[j].locked);
+        put(right, h('h3', {}, ids.length + ' sources selected'),
+          h('p', { class: 'hint' }, 'Drag any of them to move them together. Shift-click a source to add or remove it; Esc clears the selection.'),
+          alignRow(true),
+          h('div', { class: 'lms-row' }, h('button', { class: 'btn sm', 'data-distribute': 'x', disabled: ids.length < 3, onclick: () => distribute('x') }, 'Space evenly ↔'), h('button', { class: 'btn sm', 'data-distribute': 'y', disabled: ids.length < 3, onclick: () => distribute('y') }, 'Space evenly ↕')),
+          h('div', { class: 'lms-row' }, h('button', { class: 'btn sm', onclick: duplicate, disabled: S().sources.length + ids.length > 24 }, 'Duplicate'), h('button', { class: 'btn sm', onclick: () => lock(!anyLocked) }, anyLocked ? 'Unlock' : 'Lock'),
+            h('button', { class: 'btn sm danger', id: 'osdDelSrc', onclick: removeSel }, 'Remove')),
+          layerList());
+        return;
+      }
+      if (!so) { put(right, h('h3', {}, 'Source'), h('p', { class: 'hint' }, canEdit ? 'Click a source to edit it, or drag on an empty part of the frame to select several. Double-click text to type on the frame; right-click for more. Live graphics let clicks through (they are transparent in OBS): pick them in the list below.' : 'Click a source to see its settings.'), layerList()); return; }
+      const num = (k, lbl) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'number', step: 10, value: so[k], disabled: ro || so.locked, 'data-prop': k, onchange: e => { so[k] = Math.round(+e.target.value || 0); touch(); drawFrame(); } }));
       const set = (k, v) => { so[k] = v; touch(); drawFrame(); };
       const chk = (k, lbl) => h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', checked: !!so[k], disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.checked) }), ' ' + lbl);
-      const pick = (k, lbl, opts) => h('label', { class: 'osd-num' }, lbl, h('select', { disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.value) }, opts.map(([v, l]) => h('option', { value: v, selected: (so[k] || '') === v }, l))));
+      const pick = (k, lbl, opts) => h('label', { class: 'osd-num' }, lbl, h('select', { disabled: ro, 'data-prop': k, onchange: e => { set(k, e.target.value); if (k === 'mode') drawProps(); } }, opts.map(([v, l]) => h('option', { value: v, selected: (so[k] || '') === v }, l))));
       const colorIn = (k, lbl) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'color', value: so[k] || '#FFFFFF', disabled: ro, 'data-prop': k, onchange: e => set(k, e.target.value.toUpperCase()) }));
       const numK = (k, lbl, step, min, max) => h('label', { class: 'osd-num' }, lbl, h('input', { type: 'number', step, min, max, value: so[k], disabled: ro, 'data-prop': k, onchange: e => { so[k] = Math.max(min, Math.min(max, Math.round(+e.target.value || 0))); touch(); drawFrame(); } }));
+      const bgBox = () => [h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdBgOn', checked: !!so.bg, disabled: ro, onchange: e => { so.bg = e.target.checked ? '#0C1119' : ''; touch(); drawFrame(); drawProps(); } }), ' Background box'),
+        so.bg ? h('div', { class: 'osd-nums' }, colorIn('bg', 'Box colour'),
+          h('label', { class: 'osd-num' }, 'Opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: so.bgAlpha, disabled: ro, 'data-prop': 'bgAlpha', oninput: e => { so.bgAlpha = +e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() })),
+          so.kind !== 'ticker' ? numK('pad', 'Padding', 2, 0, 200) : null) : null];
       const style = () => h('div', { class: 'osd-style' },
         h('div', { class: 'osd-nums' }, pick('font', 'Font', E().FONTS), numK('size', 'Size', 2, 8, 400), colorIn('color', 'Colour'),
           pick('align', 'Align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]), pick('valign', 'Vertical', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']])),
-        h('div', { class: 'osd-checks' }, chk('bold', 'Bold'), chk('italic', 'Italic'), chk('upper', 'CAPITALS'), chk('shadow', 'Shadow')),
-        h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdBgOn', checked: !!so.bg, disabled: ro, onchange: e => { so.bg = e.target.checked ? '#0C1119' : ''; touch(); drawFrame(); drawProps(); } }), ' Background box'),
-        so.bg ? h('div', { class: 'osd-nums' }, colorIn('bg', 'Box colour'),
-          h('label', { class: 'osd-num' }, 'Opacity', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: so.bgAlpha, disabled: ro, 'data-prop': 'bgAlpha', oninput: e => { so.bgAlpha = +e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() })),
-          numK('pad', 'Padding', 2, 0, 200)) : null);
+        h('div', { class: 'osd-checks' }, chk('bold', 'Bold'), chk('italic', 'Italic'), chk('upper', 'CAPITALS'), chk('shadow', 'Shadow')), bgBox());
+      const tickerStyle = () => h('div', { class: 'osd-style' },
+        h('div', { class: 'osd-nums' }, pick('font', 'Font', E().FONTS), numK('size', 'Size', 2, 8, 400), colorIn('color', 'Colour')),
+        h('div', { class: 'osd-checks' }, chk('bold', 'Bold'), chk('upper', 'CAPITALS')), bgBox());
       const elHint = h('p', { class: 'hint' }, 'OBS shows this through an NWTT page (Browser Source), so it looks the same on every computer. To change it later, edit it here and send the scene again.');
       put(right, h('h3', {}, KINDS[so.kind].label),
         h('label', { class: 'hint', for: 'osdLabel' }, KINDS[so.kind].el ? 'Name in OBS (optional)' : 'Name in OBS'), h('input', { type: 'text', id: 'osdLabel', value: so.label, maxlength: 60, disabled: ro, style: 'width:100%', oninput: e => { so.label = e.target.value; dirty = true; }, onchange: () => { touch(); drawFrame(); } }),
         so.kind === 'camera' ? h('div', {}, h('label', { class: 'hint', for: 'osdCam' }, 'Camera slot'), h('select', { id: 'osdCam', disabled: ro, onchange: e => set('cam', +e.target.value) }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => h('option', { value: n, selected: so.cam === n }, 'Camera ' + n))),
           h('p', { class: 'hint' }, 'The same slot in several scenes is the same camera. The broadcaster picks the real camera for each slot on the OBS computer.')) : null,
-        so.kind === 'text' ? h('div', {}, h('label', { class: 'hint', for: 'osdText' }, 'Text'),
+        so.kind === 'text' ? h('div', {}, h('label', { class: 'hint', for: 'osdText' }, 'Text (or double-click the box on the frame)'),
           h('textarea', { id: 'osdText', rows: 3, maxlength: 500, disabled: ro, style: 'width:100%;resize:vertical', oninput: e => { so.text = e.target.value; dirty = true; drawFrame(); }, onchange: () => { touch(); drawProps(); } }, so.text), style(), elHint) : null,
         so.kind === 'lower' ? h('div', {}, h('label', { class: 'hint', for: 'osdLowerTitle' }, 'Name / headline'),
           h('input', { type: 'text', id: 'osdLowerTitle', value: so.title, maxlength: 80, disabled: ro, style: 'width:100%', oninput: e => { so.title = e.target.value; dirty = true; drawFrame(); }, onchange: () => touch() }),
@@ -281,6 +614,14 @@
           h('div', { class: 'osd-nums' }, colorIn('accent', 'Accent colour')), elHint) : null,
         so.kind === 'clock' ? h('div', {}, h('div', { class: 'osd-nums' }, pick('tz', 'Time zone', TZ)),
           h('div', { class: 'osd-checks' }, chk('h24', '24-hour'), chk('secs', 'Seconds'), chk('zone', 'Zone (e.g. MST)')), style(), elHint) : null,
+        so.kind === 'ticker' ? h('div', {},
+          h('div', { class: 'osd-nums' }, pick('mode', 'Motion', [['crawl', 'Crawl (scrolls left)'], ['flip', 'Flip (one at a time)']]),
+            so.mode === 'flip' ? numK('hold', 'Seconds each', 1, 2, 30) : numK('speed', 'Speed (px/s)', 10, 20, 600)),
+          h('label', { class: 'hint', for: 'osdTicker' }, 'Headlines: one per line, up to 30'),
+          h('textarea', { id: 'osdTicker', rows: 6, disabled: ro, style: 'width:100%;resize:vertical', oninput: e => { so.items = e.target.value.split('\n').slice(0, 30).map(x => x.slice(0, 200)); dirty = true; drawHead(); },
+            onchange: () => { so.items = so.items.map(x => x.trim()).filter(Boolean); if (!so.items.length) so.items = ['Headline']; touch(); drawFrame(); drawProps(); } }, (so.items || []).join('\n')),
+          h('div', { class: 'osd-nums' }, h('label', { class: 'osd-num' }, 'Tag (left slab)', h('input', { type: 'text', id: 'osdTickerTag', maxlength: 24, value: so.tag || '', disabled: ro, placeholder: 'none', onchange: e => set('tag', e.target.value.trim()) })), colorIn('tagColor', 'Tag colour')),
+          tickerStyle(), h('p', { class: 'hint' }, 'A crawl loops without a break; a flip shows each headline for the time set, then slides to the next. To change the headlines on air, edit them here and send (update) the scene again.')) : null,
         so.kind === 'image' ? h('div', { class: 'osd-nums' }, pick('fit', 'Fit', [['contain', 'Fit inside'], ['cover', 'Fill (crop)']])) : null,
         so.kind === 'media' || so.kind === 'browser' || so.kind === 'image' ? h('div', {}, h('label', { class: 'hint', for: 'osdUrl' }, so.kind === 'media' ? 'Feed address (srt://, rtmp://, rtsp:// or https://)' : so.kind === 'image' ? 'Image address (https://: PNG, JPG, SVG, GIF or WebP; transparent PNG works)' : 'Page address (https://)'),
           h('input', { type: 'text', id: 'osdUrl', value: so.url, disabled: ro, style: 'width:100%', onchange: e => set('url', e.target.value.trim()) }),
@@ -290,33 +631,61 @@
         so.kind === 'graphics' ? h('p', { class: 'hint' }, 'The live graphics OBS output of this session (the graphics console / Producer Deck decide what shows). Transparent where nothing is on air.') : null,
         h('div', { class: 'osd-nums' }, num('x', 'X'), num('y', 'Y'), num('w', 'Width'), num('h', 'Height')),
         h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdHidden', checked: so.hidden, disabled: ro, onchange: e => set('hidden', e.target.checked) }), ' Hidden in OBS at first (show it from the Deck)'),
-        ro ? null : h('div', {}, h('label', { class: 'hint' }, 'Place'), h('div', { class: 'osd-spots' }, SPOTS.map(([l, x, y, w, hh]) => h('button', { class: 'btn sm', 'data-spot': l, onclick: () => { Object.assign(so, { x, y, w, h: hh }); touch(); drawFrame(); drawProps(); } }, l)))),
+        h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdLocked', checked: !!so.locked, disabled: ro, onchange: e => lock(e.target.checked) }), ' Locked (can\'t be moved or deleted by accident)'),
+        ro || so.locked ? null : alignRow(false),
+        ro || so.locked ? null : h('div', {}, h('label', { class: 'hint' }, 'Place'), h('div', { class: 'osd-spots' }, SPOTS.map(([l, x, y, w, hh]) => h('button', { class: 'btn sm', 'data-spot': l, onclick: () => { Object.assign(so, { x, y, w, h: hh }); touch(); drawFrame(); drawProps(); } }, l)))),
         ro ? null : h('div', { class: 'lms-row' },
-          h('button', { class: 'btn sm', title: 'Bring forward', disabled: sel === S().sources.length - 1, onclick: () => move(1) }, 'Forward'),
-          h('button', { class: 'btn sm', title: 'Send backward', disabled: sel === 0, onclick: () => move(-1) }, 'Backward'),
-          h('button', { class: 'btn sm', onclick: () => { const c = clone(so); c.x += 40; c.y += 40; S().sources.push(c); sel = S().sources.length - 1; touch(); drawAll(); }, disabled: S().sources.length >= 24 }, 'Duplicate'),
-          h('button', { class: 'btn sm danger', id: 'osdDelSrc', onclick: () => { S().sources.splice(sel, 1); sel = null; touch(); drawAll(); } }, 'Remove')),
+          h('button', { class: 'btn sm', title: 'Bring forward (Ctrl+])', disabled: sel === S().sources.length - 1, onclick: () => order('up') }, 'Forward'),
+          h('button', { class: 'btn sm', title: 'Send backward (Ctrl+[)', disabled: sel === 0, onclick: () => order('down') }, 'Backward'),
+          h('button', { class: 'btn sm', title: 'Duplicate (Ctrl+D)', onclick: duplicate, disabled: S().sources.length >= 24 }, 'Duplicate'),
+          h('button', { class: 'btn sm danger', id: 'osdDelSrc', disabled: !!so.locked, onclick: removeSel }, 'Remove')),
         layerList());
     }
-    function move(d) { const a = S().sources, j = sel + d; [a[sel], a[j]] = [a[j], a[sel]]; sel = j; touch(); drawFrame(); drawProps(); }
+    // Sources, top first: click to select (Shift/Ctrl adds), drag a row to change the layer order, eye = hidden at first, lock.
     function layerList() {
-      return h('div', {}, h('h3', {}, 'Sources in this scene (top first)'), h('div', { class: 'osd-layers' }, S().sources.map((so, i) => ({ so, i })).reverse().map(({ so, i }) =>
-        h('div', { class: 'osd-layer' + (i === sel ? ' on' : ''), 'data-layer': i, onclick: () => { sel = i; drawFrame(); drawProps(); } }, h('span', { class: 'osd-sw', style: 'background:' + (so.kind === 'color' ? so.color : KINDS[so.kind].color) }), name(so), so.hidden ? h('span', { class: 'hint' }, ' (hidden)') : null))));
+      let dragged = false;   // a row that was just dragged must not also count as a click
+      const grab = (e, i) => {   // drag a row up or down (pointer events: mouse, pen and touch)
+        if (!canEdit || e.button !== 0 || e.target.closest('.osd-ic')) return;
+        const row = e.currentTarget, y0 = e.clientY; let over = null, moving = false;
+        row.setPointerCapture(e.pointerId);
+        const mv = ev => {
+          if (!moving && Math.abs(ev.clientY - y0) < 5) return;
+          moving = true; row.classList.add('lift');
+          const t = document.elementFromPoint(ev.clientX, ev.clientY), r = t && t.closest('#osdProps .osd-layer');
+          if (over && over !== r) over.classList.remove('drop'); over = r && r !== row ? r : null; if (over) over.classList.add('drop');
+        };
+        const up = () => {
+          row.removeEventListener('pointermove', mv); row.removeEventListener('pointerup', up); row.removeEventListener('pointercancel', up);
+          row.classList.remove('lift'); if (over) over.classList.remove('drop');
+          if (!moving) return; dragged = true;
+          if (over) { const to = +over.dataset.layer, a = S().sources, it = a.splice(i, 1)[0]; a.splice(to, 0, it); setSel(to); touch(); drawFrame(); drawProps(); }
+        };
+        row.addEventListener('pointermove', mv); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
+      };
+      return h('div', {}, h('h3', {}, 'Sources in this scene (top first)'), canEdit ? h('p', { class: 'hint', style: 'margin:-4px 0 6px' }, 'Drag a row to change what is in front.') : null,
+        h('div', { class: 'osd-layers' }, S().sources.map((so, i) => ({ so, i })).reverse().map(({ so, i }) =>
+        h('div', { class: 'osd-layer' + (picked.has(i) ? ' on' : ''), 'data-layer': i,
+          onclick: e => { if (dragged) { dragged = false; return; } setSel(i, e.shiftKey || e.ctrlKey || e.metaKey); drawFrame(); drawProps(); },
+          onpointerdown: e => grab(e, i) },
+          h('span', { class: 'osd-sw', style: 'background:' + (so.kind === 'color' ? so.color : KINDS[so.kind].color) }), h('span', { class: 'osd-ln' }, name(so)),
+          canEdit ? h('button', { class: 'osd-ic' + (so.hidden ? ' off' : ''), 'data-eye': i, title: so.hidden ? 'Hidden in OBS at first: click to show it' : 'Shown in OBS: click to start it hidden', onclick: e => { e.stopPropagation(); so.hidden = !so.hidden; touch(); drawFrame(); drawProps(); } }, so.hidden ? '◌' : '👁')
+            : (so.hidden ? h('span', { class: 'hint' }, ' (hidden)') : null),
+          canEdit ? h('button', { class: 'osd-ic' + (so.locked ? ' on' : ' off'), 'data-lock': i, title: so.locked ? 'Unlock' : 'Lock', onclick: e => { e.stopPropagation(); if (so.locked) delete so.locked; else so.locked = true; touch(); drawFrame(); drawProps(); } }, so.locked ? '🔒' : '🔓') : null))));
     }
 
     // ---------- template gallery ----------
-    function mini(sc, w) {
+    function mini(sc, w, still) {
       const k = w / FW, f = h('div', { class: 'osd-mini', style: 'width:' + w + 'px;height:' + Math.round(w * 9 / 16) + 'px' }), st = [];
       sc.sources.forEach(so => {
         const d = KINDS[so.kind], b = h('div', { class: 'osd-mini-box' + (d.el ? ' el' : ''), style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;--c:' + (so.kind === 'color' ? so.color : d.color) + (so.kind === 'graphics' ? ';display:none' : '') });
-        if (d.el) st.push(E().render(b, so, k)); f.append(b);
+        if (d.el) st.push(E().render(b, so, k, { still })); f.append(b);
       });
       return { f, stop: () => st.forEach(x => x()) };
     }
     async function gallery() {
       const stops = [];
       const cards = tpl().map(t => {
-        const shots = t.data.scenes.slice(0, 4).map(sc => { const m = mini(sc, 150); stops.push(m.stop); return h('div', { class: 'osd-shot' }, m.f, h('div', { class: 'hint' }, sc.name)); });
+        const shots = t.data.scenes.slice(0, 4).map(sc => { const m = mini(sc, 150, true); stops.push(m.stop); return h('div', { class: 'osd-shot' }, m.f, h('div', { class: 'hint' }, sc.name)); });
         return h('div', { class: 'osd-tpl', 'data-template': t.id },
           h('div', { class: 'osd-tpl-head' }, h('b', {}, t.name), h('span', { class: 'hint' }, t.data.scenes.length + ' scenes'), h('span', { class: 'sp' }),
             h('button', { class: 'btn sm primary', 'data-use': t.id, onclick: e => { use = t.id; e.target.closest('dialog').dispatchEvent(new Event('cancel', { cancelable: true })); } }, 'Use this template')),
@@ -418,12 +787,12 @@
     await setSession(s0, !sid);
     open(layouts.find(l => l.id === last) || tpl()[0]);
     const poll = setInterval(async () => {
-      if (!root.isConnected) { disposed = true; clearInterval(poll); if (obs) obs.stop(); stops.forEach(f => f()); views.delete(me); return; }
+      if (!root.isConnected) { disposed = true; clearInterval(poll); if (obs) obs.stop(); stops.forEach(f => f()); thumbStops.forEach(f => f()); closeMenu(); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); views.delete(me); return; }
       if (!sync) return; const sy = sync;
       const r = await C().client.from('broadcast_sessions').select('controller_id,status').eq('id', sy.id).maybeSingle();
       if (r.data && sy === sync && r.data.controller_id !== sy.session.controller_id) { sy.session.controller_id = r.data.controller_id; drawHead(); }
     }, 5000);
-    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, obs: () => obs, sid: () => sid, open: l => open(l) };
+    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, picked: () => chosen(), undoCount: () => undo.length, obs: () => obs, sid: () => sid, open: l => open(l) };
     views.add(me);
     return root;
   };
