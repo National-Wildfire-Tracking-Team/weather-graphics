@@ -224,6 +224,15 @@
       return { data: FC(out), dataTime: newest || Date.now() };
     } });
 
+  /* ---------- AlertWest cameras (alertwest.live, js/alertwest.js): wildfire networks plus DOT / FAA cameras ---------- */
+  feed('awcams', { label: 'AlertWest cameras', attribution: 'Cameras: AlertWest', refreshMs: 10 * MIN, staleMs: 2 * 3600000,
+    async load() {
+      if (!NS.AlertWest) throw new Error('AlertWest module not loaded');
+      const all = await NS.AlertWest.list(true);
+      return { data: FC(all.map(c => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+        properties: { awcam: c.id, name: c.name, st: c.st, co: c.co, pr: c.pr, credit: c.credit, fire: c.fire ? 1 : 0, off: c.offline ? 1 : 0, az: c.az == null ? -1 : c.az } }))) };
+    } });
+
   /* ---------- smoke: NOAA NDGD near-surface smoke forecast (HRRR-Smoke based ImageServer, hourly, transparent PNG tiles) ---------- */
   const SMOKE = 'https://mapservices.weather.noaa.gov/raster/rest/services/air_quality/ndgd_smoke_sfc_1hr_avg_time/ImageServer';
   feed('smoke', { label: 'Smoke forecast', attribution: 'NOAA NWS NDGD smoke forecast', refreshMs: 15 * MIN, staleMs: 3 * 3600000,

@@ -97,7 +97,7 @@
         else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product, s.radar.tilt)]); } }
       if (L('spc')) w.push(['spc', D().spcFeed(s.spc.day, s.spc.type)]);
       if (L('windProb')) w.push(['wprob', D().windProbFeed(s.windProb.kt)]);
-      [['hotspots', 'hotspots'], ['smoke', 'smoke'], ['rivers', 'rivers']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
+      [['hotspots', 'hotspots'], ['smoke', 'smoke'], ['rivers', 'rivers'], ['awcams', 'awcams']].forEach(([k, f]) => { if (L(k)) w.push([f, D().feeds[f]]); });
       if (L('spcMd')) w.push(['spcMd', D().feeds.spcMd]);
       if (S().ALERT_LAYERS.some(l => L(l.key)) || s.selected.warning) w.push(['alerts', D().feeds.alerts]);
       if ((L('radarSites') || L('stormTracks') || L('mesos')) && !w.some(x => x[0] === 'stations')) w.push(['stations', D().feeds.stations]);
@@ -132,7 +132,7 @@
       const m = this.map; if (!m || !m.getStyle()) return;
       const before = this._before(), add = (l, top) => { if (!m.getLayer(l.id)) m.addLayer(l, top ? undefined : before); };
       const src = (id, def) => { if (!m.getSource(id)) m.addSource(id, def || { type: 'geojson', data: EMPTY }); };
-      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-ring', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-hot', 'lm-riv', 'lm-wprob', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft'].forEach(id => src(id));
+      ['lm-counties', 'lm-perim', 'lm-alerts', 'lm-trop', 'lm-sites', 'lm-ring', 'lm-trk', 'lm-meso', 'lm-spc', 'lm-md', 'lm-hot', 'lm-riv', 'lm-wprob', 'lm-lsr', 'lm-ltg', 'lm-obs', 'lm-fires', 'lm-focus', 'lm-ann', 'lm-draft', 'lm-awc'].forEach(id => src(id));
       if (!m.getSource('lm-radar')) m.addSource('lm-radar', { type: 'image', url: BLANK, coordinates: [[-130, 55], [-60, 55], [-60, 20], [-130, 20]] });
       this._satKey = null;
       add({ id: 'lm-radar', type: 'raster', source: 'lm-radar', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85, 'raster-resampling': 'nearest', 'raster-color-mix': [255, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color-mix-transition': { duration: 0 }, 'raster-color-range-transition': { duration: 0 }, 'raster-opacity-transition': { duration: 0 } } });
@@ -175,6 +175,10 @@
       add({ id: 'lm-trk-past', type: 'line', source: 'lm-trk', filter: ['==', ['get', 'kind'], 'past'], layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-width': 1.4, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } });
       add({ id: 'lm-hot', type: 'circle', source: 'lm-hot', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, ['interpolate', ['linear'], ['get', 'frp'], 0, 1.6, 100, 3.5], 9, ['interpolate', ['linear'], ['get', 'frp'], 0, 3.5, 100, 8]],
         'circle-color': ['case', ['<', ['coalesce', ['get', 'age'], 99], 6], '#FF2A00', ['<', ['coalesce', ['get', 'age'], 99], 12], '#FF8C00', '#FFD24D'], 'circle-stroke-color': 'rgba(5,8,12,0.7)', 'circle-stroke-width': 0.6, 'circle-opacity': 0.95 } }, true);
+      // AlertWest cameras: wildfire networks orange, DOT / FAA cameras blue, offline grey; names from zoom 9
+      add({ id: 'lm-awc', type: 'circle', source: 'lm-awc', layout: { visibility: 'none', 'circle-sort-key': ['get', 'fire'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, ['case', ['==', ['get', 'fire'], 1], 2.6, 1.6], 9, ['case', ['==', ['get', 'fire'], 1], 6.5, 4.5]],
+        'circle-color': ['case', ['==', ['get', 'off'], 1], '#5A6577', ['==', ['get', 'fire'], 1], '#FF7B39', '#58A6FF'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1, 'circle-opacity': ['case', ['==', ['get', 'off'], 1], 0.6, 0.95] } }, true);
+      add({ id: 'lm-awc-lbl', type: 'symbol', source: 'lm-awc', minzoom: 9, filter: ['==', ['get', 'fire'], 1], layout: { visibility: 'none', 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#FFC9A8', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 1.6 } }, true);
       add({ id: 'lm-riv', type: 'circle', source: 'lm-riv', layout: { visibility: 'none', 'circle-sort-key': ['get', 'rank'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4.5, 9, 8], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#05080C', 'circle-stroke-width': 1.4 } }, true);
       add({ id: 'lm-meso', type: 'circle', source: 'lm-meso', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5, 9, 11], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['case', ['==', ['get', 'level'], 'low'], '#FFD400', '#FFFFFF'], 'circle-stroke-width': ['case', ['==', ['get', 'level'], 'low'], 3.2, 2] } }, true);
       add({ id: 'lm-meso-lbl', type: 'symbol', source: 'lm-meso', layout: { visibility: 'none', 'text-field': 'MESO', 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.6], 'text-allow-overlap': true }, paint: { 'text-color': '#FFD400', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
@@ -224,6 +228,7 @@
       this._vis(['lm-trk-case', 'lm-trk-line', 'lm-trk-past', 'lm-trk-pt'], L('stormTracks')); if (L('stormTracks')) this._tracks(scopeChanged); if (L('obs') && F.obs.data) this._set('lm-obs', F.obs.fetchedAt, F.obs.data);
       this._vis(['lm-hot'], L('hotspots')); if (L('hotspots') && F.hotspots.data) this._set('lm-hot', F.hotspots.fetchedAt, F.hotspots.data);
       this._vis(['lm-riv'], L('rivers')); if (L('rivers') && F.rivers.data) this._set('lm-riv', F.rivers.fetchedAt, F.rivers.data);
+      this._vis(['lm-awc', 'lm-awc-lbl'], L('awcams')); if (L('awcams') && F.awcams.data) this._set('lm-awc', F.awcams.fetchedAt, F.awcams.data);
       const wpF = L('windProb') && D().windProbFeed(s.windProb.kt); this._vis(['lm-wprob-fill'], L('windProb'));
       if (wpF && wpF.data) { this._set('lm-wprob', wpF.id + wpF.fetchedAt, wpF.data); m.setPaintProperty('lm-wprob-fill', 'fill-opacity', 0.5 * s.layers.windProb.opacity); }
       this._smoke();
@@ -418,7 +423,7 @@
 
     /* ---------- picking ---------- */
     _pick(e) {
-      const m = this.map, ls = ['lm-sites', 'lm-meso', 'lm-trk-pt', 'lm-riv', 'lm-lsr', 'lm-hot', 'lm-md-line', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+      const m = this.map, ls = ['lm-awc', 'lm-sites', 'lm-meso', 'lm-trk-pt', 'lm-riv', 'lm-lsr', 'lm-hot', 'lm-md-line', 'lm-fires', 'lm-alerts-fill', 'lm-ann-line', 'lm-ann-pt', 'lm-ann-text', 'lm-ann-fill'].filter(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
       const f = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ls })[0];
       this.opts.onPick(f ? { layer: f.layer.id, props: f.properties, geometry: f.geometry } : null, e.lngLat);
     }
@@ -471,6 +476,20 @@
       const html = '<div class="lm-pop"><b style="color:' + esc(p.color || '#fff') + '">' + esc(p.text || 'Report') + '</b>' + mag + '<div>' + esc([p.city, p.county && p.county + ' Co.', p.st].filter(Boolean).join(', ')) + '</div><div class="lm-pop-t">' + esc(t) + (p.source ? ' · ' + esc(p.source) : '') + (p.wfo ? ' · NWS ' + esc(p.wfo) : '') + '</div>' + (p.remark ? '<div class="lm-pop-r">' + esc(p.remark) + '</div>' : '') + '<div class="lm-pop-t">NWS Local Storm Report (preliminary)</div></div>';
       this._popup = new mapboxgl.Popup({ closeButton: true, maxWidth: '320px', className: 'lm-popup' }).setLngLat(ll).setHTML(html).addTo(this.map);
     }
+    /* An AlertWest camera's latest image in a popup on this map (operator screens only). actions = [{ label, id, run }]. */
+    showCam(p, ll, actions) {
+      if (this._popup) this._popup.remove();
+      const AW = NS.AlertWest, box = document.createElement('div'); box.className = 'lm-pop lm-pop-aw';
+      box.innerHTML = '<b style="color:' + (+p.off ? '#9AA7B8' : '#FF7B39') + '">' + esc(p.name || 'Camera ' + p.awcam) + '</b>' + (+p.off ? ' · OFFLINE' : '') +
+        '<div>' + esc([p.co && p.co + ' Co.', p.st].filter(Boolean).join(', ')) + '</div><img alt="" referrerpolicy="no-referrer"><div class="lm-pop-t aw-t">Loading the latest image…</div>' +
+        '<div class="lm-pop-t">' + esc(p.credit || '') + '</div><div class="lms-row"></div>';
+      const row = box.querySelector('.lms-row');
+      (actions || []).forEach(a => { const b = document.createElement('button'); b.className = 'btn sm' + (a.primary ? ' primary' : ''); if (a.id) b.id = a.id; b.textContent = a.label; b.onclick = () => a.run(); row.append(b); });
+      this._popup = new mapboxgl.Popup({ closeButton: true, maxWidth: '330px', className: 'lm-popup' }).setLngLat(ll).setDOMContent(box).addTo(this.map);
+      if (AW) AW.latest(p.awcam).then(f => { box.querySelector('img').src = f.url; box.querySelector('.aw-t').textContent = 'Image from ' + new Date(f.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) + (f.offline ? ' · camera offline' : ''); },
+        e => { box.querySelector('.aw-t').textContent = e.message; });
+    }
+    closePopup() { if (this._popup) { this._popup.remove(); this._popup = null; } }
     destroy() { this.destroyed = true; if (this._popup) this._popup.remove(); if (this._ro) this._ro.disconnect(); clearInterval(this.tick); clearInterval(this.slow); this.unsubs.forEach(u => u()); this.unsubs.clear(); try { this.map && this.map.remove(); } catch (e) {} this.map = null; this.wrap.remove(); }
   }
 
@@ -588,8 +607,47 @@
       if (s.layers.mesos.on) src.add('Mesocyclones: NWS NEXRAD (MDA)');
       r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'hrrr') { src.add(f.attribution); return; } if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
       this.put('attribution', this.pos('attribution'), this.on('attribution') ? esc([...src].filter(Boolean).join(' · ')) : null, 'lm-attr');
+      this.cam();
       // standby card
       this.standby.hidden = !s.fallback; if (s.fallback) this.standby.innerHTML = '<b>' + esc((b.orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(s.fallback.reason || 'STANDING BY') + '</span>';
+    }
+    /* On-air camera inset: the camera's latest image (checked every 15 s, crossfaded), its time, and the camera
+       network's credit (always shown). An old image is labelled with its time, never shown as current. */
+    cam() {
+      const s = this.r.state, c = s && s.cam, AW = NS.AlertWest;
+      if (!c || !AW) { if (this.camEl) { this.camEl.remove(); this.camEl = null; clearTimeout(this.camT); this.camId = null; } return; }
+      if (!this.camEl) {
+        this.camEl = document.createElement('div'); this.camEl.dataset.ov = 'cam';
+        this.camEl.innerHTML = '<div class="lm-cam-img"><img alt="" referrerpolicy="no-referrer"><img class="off" alt="" referrerpolicy="no-referrer"><div class="lm-cam-msg" hidden></div></div><div class="lm-cam-bar"><b></b><span></span></div><div class="lm-cam-credit"></div>';
+        this.el.append(this.camEl);
+      }
+      this.camEl.className = 'lm-cam ' + c.pos + ' ' + c.size;
+      this.camEl.querySelector('.lm-cam-bar b').textContent = c.label;
+      this.camEl.querySelector('.lm-cam-credit').textContent = 'Camera: ' + c.credit;
+      if (this.camId !== c.id) { this.camId = c.id; this.camUrl = null; this.camTime = null; clearTimeout(this.camT); this._camTick(); }
+      this._camChip();
+    }
+    _camChip() {
+      if (!this.camEl) return; const sp = this.camEl.querySelector('.lm-cam-bar span'), t = this.camTime;
+      const old = t && this.r.now() - t > 10 * 60000;
+      sp.className = old ? 'old' : ''; sp.textContent = t ? (old ? 'LAST IMAGE ' : '') + fmtT(t) : '';
+    }
+    async _camTick() {
+      const id = this.camId; if (!id || this.r.destroyed) return;
+      const el = this.camEl, msg = el.querySelector('.lm-cam-msg');
+      try {
+        const f = await NS.AlertWest.latest(id); if (this.camId !== id) return;
+        if (f.url !== this.camUrl) {
+          const imgs = el.querySelectorAll('img'), front = imgs[0].classList.contains('off') ? imgs[1] : imgs[0], back = front === imgs[0] ? imgs[1] : imgs[0];
+          await new Promise((res, rej) => { back.onload = res; back.onerror = () => rej(new Error('image did not load')); back.src = f.url; });
+          if (this.camId !== id) return;
+          back.classList.remove('off'); front.classList.add('off'); this.camUrl = f.url;
+        }
+        this.camTime = f.time; this.camErr = 0;
+        msg.hidden = !f.offline; msg.textContent = f.offline ? 'Camera offline' : '';
+      } catch (e) { this.camErr = (this.camErr || 0) + 1; if (!this.camUrl) { msg.hidden = false; msg.textContent = 'Camera unavailable'; } }
+      this._camChip();
+      if (this.camId === id) this.camT = setTimeout(() => this._camTick(), this.camErr ? Math.min(60000, 15000 * this.camErr) : 15000);
     }
     showStandby(text) { this.standby.hidden = !text; if (text) this.standby.innerHTML = '<b>' + esc(((NS.config.brand || {}).orgName || 'NWTT').toUpperCase()) + ' LIVE MAP</b><span>' + esc(text) + '</span>'; }
   }

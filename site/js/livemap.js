@@ -131,6 +131,18 @@
       if (f.layer === 'lm-fires') selectFire(f.props, f.geometry.coordinates, false);
       if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pv.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]);
       if (f.layer === 'lm-sites') selectSite(f.props);
+      if (f.layer === 'lm-awc') showCam(f.props, f.geometry.coordinates);
+    }
+    /* Clicked AlertWest camera → its latest image; put it on the preview as the on-air camera inset. */
+    function showCam(p, ll) {
+      const AW = NS.AlertWest, acts = [];
+      if (!ro) acts.push({ label: 'Show as inset (preview)', id: 'lmsCamShow', primary: true, run: () => { pv.closePopup(); setCam(p); } });
+      acts.push({ label: 'Copy OBS link', run: async () => { try { await navigator.clipboard.writeText(AW.pageUrl(p.awcam)); toast('Camera page link copied: add it to OBS as a Browser Source (1920×1080).', 'ok'); } catch (e) { toast(AW.pageUrl(p.awcam), '', 12000); } } });
+      pv.showCam(p, ll, acts);
+    }
+    function setCam(c) {
+      edit(s => { const old = s.cam || {}; s.cam = { id: String(c.awcam || c.id), label: c.name || c.label, credit: c.credit || NS.AlertWest.credit(c.pr), pos: old.pos || 'br', size: old.size || 'md' }; return s; });
+      toast('Camera inset: ' + (c.name || c.label) + ' (preview). Take Live to put it on air.', 'ok');
     }
     /* Clicked radar site → single-site radar from that station (a TDWR has no CC / ZDR: falls back to reflectivity). */
     function selectSite(p) {
@@ -190,6 +202,12 @@
           h('select', { id: 'lmsWarnScope', style: 'flex:1;min-width:0', 'aria-label': 'Which new warnings to announce', onchange: e => LM().WarnWatch.save({ scope: e.target.value }) }, [['severe', 'Tornado, severe, flash flood + emergencies'], ['tornado', 'Tornado + emergencies only']].map(([v, l]) => opt(v, l, LM().WarnWatch.settings().scope)))),
         h('h3', {}, 'Satellite'), h('select', { disabled: dis, style: 'width:100%', onchange: e => edit(s2 => { s2.satellite.product = e.target.value; s2.layers.satellite.on = true; return s2; }) }, S().SATELLITE_PRODUCTS.map(p => opt(p[0], p[1], s.satellite.product))),
         ...groups.map(g => h('div', {}, h('h3', {}, g === 'Radar' ? 'Radar extras' : g), ...S().LAYERS.filter(l => l.group === g).map(lyr))),
+        NS.AlertWest ? h('div', { id: 'lmsCam' }, h('h3', {}, 'Camera inset'),
+          s.cam ? h('div', {}, h('div', { class: 'lms-row' }, h('b', { style: 'flex:1' }, s.cam.label), h('button', { class: 'btn sm danger', id: 'lmsCamOff', disabled: dis, onclick: () => edit(s2 => { s2.cam = null; return s2; }) }, 'Remove')),
+            h('div', { class: 'lms-row' }, h('select', { id: 'lmsCamPos', 'aria-label': 'Camera inset position', disabled: dis, onchange: e => edit(s2 => { s2.cam.pos = e.target.value; return s2; }) }, S().CAM_POSITIONS.map(([v, l]) => opt(v, l, s.cam.pos))),
+              h('select', { id: 'lmsCamSize', 'aria-label': 'Camera inset size', disabled: dis, onchange: e => edit(s2 => { s2.cam.size = e.target.value; return s2; }) }, S().CAM_SIZES.map(([v, l]) => opt(v, l, s.cam.size)))),
+            h('p', { class: 'hint' }, 'Credit on air: ' + s.cam.credit)) : h('p', { class: 'hint' }, 'Turn on Wildfire → AlertWest cameras and click a camera, or pick one here.'),
+          h('button', { class: 'btn sm', id: 'lmsCamPick', disabled: dis, onclick: async () => { const c = sync.preview && sync.preview.camera; const x = await NS.AlertWest.pick({ near: c && c.center, km: 80, okLabel: 'Show as inset (preview)' }); if (x) setCam(x); } }, s.cam ? 'Change camera…' : 'Pick a camera…')) : null,
         h('h3', {}, 'On-air overlays'),
         ...S().OVERLAYS.map(o => h('div', { class: 'lms-row' }, h('label', {}, h('input', { type: 'checkbox', checked: s.overlays[o.key].on, disabled: dis, 'data-overlay': o.key, onchange: e => edit(s2 => { s2.overlays[o.key].on = e.target.checked; return s2; }) }), ' ', o.label),
           h('select', { 'aria-label': o.label + ' position', disabled: dis, onchange: e => edit(s2 => { s2.overlays[o.key].pos = e.target.value; return s2; }) }, S().POSITIONS.map(p => opt(p, { tl: 'Top left', tc: 'Top centre', tr: 'Top right', bl: 'Bottom left', bc: 'Bottom centre', br: 'Bottom right' }[p], s.overlays[o.key].pos))))),

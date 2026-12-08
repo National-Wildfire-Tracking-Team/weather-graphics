@@ -229,7 +229,7 @@
       h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), gfxBox, obsBox, lists);
     liveR = new LM.Renderer(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
     pvR = new LM.Renderer(pvBox, { interactive: true, mode: 'preview', now: () => sync.now(), onCamera: cam => commitPv(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; return s; }),
-      onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
+      onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-awc') pickCam(f.props, f.geometry.coordinates); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
     placeSide(); updatePreviews(); drawLists();
   }
   function placeSide() {   // hidden previews keep running off-screen so radar frame lists stay available to the buttons
@@ -250,6 +250,13 @@
     if (+p.down && !confirm(p.id + ' is reported down by the NWS and may have no recent scans. Select it anyway?')) return;
     commitPv(s => { s.layers.radar.on = true; s.radar.source = 'site'; s.radar.site = p.id; s.radar.autoSite = false; s.radar.frameTime = null; if (p.type === 'tdwr' && !['reflectivity', 'velocity'].includes(s.radar.product)) s.radar.product = 'reflectivity'; return s; });
     toast('Radar: ' + p.id + ' ' + p.name + ' (preview — Take Live to air it)', 'ok');
+  }
+  /* AlertWest camera on the preview map → its latest image; "Show as inset" puts it on the preview (Take Live airs it). */
+  function pickCam(p, c) {
+    pvR.showCam(p, c, [{ label: 'Show as inset (preview)', id: 'dkCamShow', primary: true, run: () => { pvR.closePopup();
+      commitPv(s => { const old = s.cam || {}; s.cam = { id: String(p.awcam), label: p.name, credit: p.credit, pos: old.pos || 'br', size: old.size || 'md' }; return s; });
+      toast('Camera inset: ' + p.name + ' (preview). Take Live to put it on air.', 'ok'); } },
+      { label: 'Remove inset', run: () => { pvR.closePopup(); commitPv(s => { s.cam = null; return s; }); } }]);
   }
   function pickFire(p, c) { commitPv(s => { s.selected.incident = { id: p.id, label: p.name, center: c, acres: p.acres, contained: p.contained, source: 'NIFC WFIGS' }; s.selected.warning = null; s.camera = { center: c, zoom: 9.5, bearing: 0, pitch: 0 }; s.region = p.name; s.transition = { type: 'fly', durationMs: 2500 }; return s; }); }
   function drawLists() {

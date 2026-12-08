@@ -103,6 +103,12 @@
       if (w.bounds) { s.camera = LMS().fitCamera(w.bounds, { padding: 160, top: 220 }); s.camera.zoom = Math.min(s.camera.zoom, 10); s.transition = { type: 'fly', durationMs: 2500 }; } s.region = w.label; return s; },
     disabled: (s, p, ctx) => ctx && ctx.warningCount && !ctx.warningCount(p.event) ? 'No active ' + (p.event === 'any' ? 'warnings' : p.event + ' warnings') : null });
   def({ id: 'select.clear', label: 'Clear selection', group: 'nav', icon: 'clear', apply: s => { s.selected = { warning: null, incident: null, follow: false }; return s; } });
+  /* AlertWest camera inset (the camera network's credit is always shown with it). */
+  def({ id: 'cam.show', label: 'Camera inset', group: 'nav', icon: 'camera', params: [{ name: 'id', type: 'string', pattern: /^\d{1,7}$/ }, { name: 'name', type: 'string', optional: true }],
+    apply: async (s, p) => { const c = NS.AlertWest ? await NS.AlertWest.find(p.id).catch(() => null) : null; const old = s.cam || {};
+      s.cam = { id: p.id, label: (c && c.name) || p.name || 'Camera ' + p.id, credit: c ? c.credit : 'ALERTWest', pos: old.pos || 'br', size: old.size || 'md' }; return s; },
+    active: (s, p) => !!(s.cam && s.cam.id === p.id) });
+  def({ id: 'cam.clear', label: 'Remove camera inset', group: 'nav', icon: 'clear', apply: s => { if (!s.cam) return null; s.cam = null; return s; }, disabled: s => s.cam ? null : 'No camera inset on the map', badge: s => s.cam ? s.cam.label : '' });
   def({ id: 'region.go', label: 'Regional preset', group: 'region', icon: 'region', params: [{ name: 'region', type: 'enum', options: () => LMS().REGIONS.map(r => r.id) }],
     apply: (s, p) => { const r = LMS().REGIONS.find(x => x.id === p.region); s.camera = LMS().fitCamera(r.bounds); s.region = r.name; s.transition = { type: 'fly', durationMs: 2500 }; return s; }, active: (s, p) => s.region === (LMS().REGIONS.find(x => x.id === p.region) || {}).name });
   def({ id: 'preset.apply', label: 'Saved preset', group: 'region', icon: 'star', params: [{ name: 'preset', type: 'string', pattern: /^[0-9a-f-]{36}$/ }, { name: 'name', type: 'string', optional: true }],
@@ -228,7 +234,7 @@
     zdr: 'M5 18V6M5 18h14M9 14l3-5 3 3 3-6', bolt: 'M13 2L4 14h7l-1 8 9-12h-7z', report: 'M5 3h10l4 4v14H5zM9 12h6M9 16h6M9 8h3', obs: 'M12 3v10M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 5h3M15 8h3', hurricane: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3c-5 0-8 4-8 7M12 21c5 0 8-4 8-7',
     county: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z', road: 'M8 3L4 21M16 3l4 18M12 5v3M12 11v3M12 17v3', city: 'M3 21V9l6-3v15M9 21V3l9 4v14M13 8v1M13 12v1M13 16v1', snow: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9'
   };
-  A.LAYER_ICONS = { hotspots: 'fire', smoke: 'layers', rivers: 'opacity', windProb: 'hurricane', mesos: 'meso', spc: 'outlook', spcMd: 'outlook', radar: 'radar', radarSites: 'tower', stormTracks: 'latest', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
+  A.LAYER_ICONS = { awcams: 'camera', hotspots: 'fire', smoke: 'layers', rivers: 'opacity', windProb: 'hurricane', mesos: 'meso', spc: 'outlook', spcMd: 'outlook', radar: 'radar', radarSites: 'tower', stormTracks: 'latest', warnTor: 'warning', warnSvr: 'warning', warnFfw: 'warning', watches: 'warning', fireWx: 'fire', tropicalAlerts: 'hurricane', winterAlerts: 'snow', alertsAll: 'warning', fires: 'fire', perimeters: 'fire', satellite: 'sat', lightning: 'bolt', lsr: 'report', obs: 'obs', tropical: 'hurricane', counties: 'county', states: 'map', roads: 'road', cities: 'city', water: 'opacity' };
   /* Default label / icon / colour for a button spec. */
   A.describe = function (spec) {
     const d = REG.get(spec.action) || { label: '?', group: 'nav', icon: 'clear' }, p = spec.params || {}, S = LMS();
@@ -253,6 +259,7 @@
     if (spec.action === 'windProb.set') label = p.kt + ' kt prob';
     if (spec.action === 'spc.set') label = 'SPC D' + p.day + (p.day <= 2 && p.type && p.type !== 'cat' ? ' ' + { torn: 'TOR', wind: 'WIND', hail: 'HAIL' }[p.type] : '');
     if (spec.action === 'select.newestWarning') label = { tornado: 'Newest TOR', severe: 'Newest SVR', 'flash-flood': 'Newest FFW', any: 'Newest warning' }[p.event];
+    if (spec.action === 'cam.show') label = p.name ? 'Cam: ' + p.name : 'Camera ' + p.id;
     if (spec.action === 'select.nextWarning') label = { tornado: 'Next TOR', severe: 'Next SVR', 'flash-flood': 'Next FFW', any: 'Next warning' }[p.event];
     if (spec.action === 'radar.loop') label = p.frames + ' frames';
     if (spec.action === 'obs.scene') label = p.scene;

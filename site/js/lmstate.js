@@ -36,6 +36,7 @@
     { key: 'fires', label: 'Wildfire incidents', short: 'Fires', group: 'Wildfire', kind: 'official' },
     { key: 'perimeters', label: 'Wildfire perimeters', short: 'Perimeters', group: 'Wildfire', kind: 'official', opacity: true },
     { key: 'hotspots', label: 'Satellite fire hotspots (VIIRS, last 24 h)', short: 'Hotspots', group: 'Wildfire', kind: 'observed' },
+    { key: 'awcams', label: 'AlertWest cameras (click one to see it; put it on air as an inset)', short: 'Cameras', group: 'Wildfire', kind: 'observed' },
     { key: 'smoke', label: 'Smoke forecast (near surface, NOAA)', short: 'Smoke', group: 'Wildfire', kind: 'forecast', opacity: true },
     { key: 'rivers', label: 'River gauges at or above action stage (NWS)', short: 'Rivers', group: 'Weather', kind: 'observed' },
     { key: 'windProb', label: 'NHC wind speed probabilities (5 days)', short: 'Wind prob', group: 'Weather', kind: 'forecast', opacity: true },
@@ -147,9 +148,16 @@
       selected: { warning: null, incident: null, follow: false },
       overlays: LM.defaultOverlays(), overlayScale: 1,
       annotations: { type: 'FeatureCollection', features: [] },
-      region: 'Continental U.S.', fallback: null
+      region: 'Continental U.S.', fallback: null, cam: null
     };
   };
+  /* On-air camera inset (an AlertWest camera's latest image with its network's credit, which can't be turned off). */
+  LM.CAM_SIZES = [['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']];
+  LM.CAM_POSITIONS = [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']];
+  const normCam = c => !c || typeof c !== 'object' || !/^\d{1,7}$/.test(String(c.id)) ? null : {
+    id: String(c.id), label: str(c.label, 80) || 'Camera ' + c.id, credit: str(c.credit, 120) || 'ALERTWest',
+    pos: pick(c.pos, LM.CAM_POSITIONS.map(x => x[0]), 'br'), size: pick(c.size, LM.CAM_SIZES.map(x => x[0]), 'md') };
+  LM.normCam = normCam;
   const normSel = (x, kind) => {
     if (!x || typeof x !== 'object' || typeof x.id !== 'string') return null;
     const b = Array.isArray(x.bounds) && x.bounds.length === 4 && x.bounds.every(Number.isFinite) ? x.bounds.map(Number) : null;
@@ -184,7 +192,8 @@
       selected: { warning: normSel(sel.warning, 'warning'), incident: normSel(sel.incident, 'incident'), follow: !!sel.follow },
       overlays: ov, overlayScale: clamp(s.overlayScale, 0.6, 1.8, 1),
       annotations: { type: 'FeatureCollection', features: feats },
-      region: str(s.region, 80) || '', fallback: s.fallback && typeof s.fallback === 'object' ? { reason: String(s.fallback.reason || 'Standing by').slice(0, 160) } : null
+      region: str(s.region, 80) || '', fallback: s.fallback && typeof s.fallback === 'object' ? { reason: String(s.fallback.reason || 'Standing by').slice(0, 160) } : null,
+      cam: normCam(s.cam)
     };
   };
 
@@ -206,7 +215,7 @@
       annotations: { type: 'FeatureCollection', features: s.annotations.features },   // Sentinel draws the kinds it knows (SENTINEL_ANN)
       chrome: { timestamps: s.overlays.frameTime.on, attribution: s.overlays.attribution.on, legend: s.overlays.legend.on, safeArea: 'none' },
       fallback: s.fallback,
-      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, spc: s.spc, windProb: s.windProb, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition }
+      gs: { style: s.style, layers: s.layers, radar: s.radar, satellite: s.satellite, spc: s.spc, windProb: s.windProb, selected: s.selected, overlays: s.overlays, overlayScale: s.overlayScale, region: s.region, transition: s.transition, cam: s.cam }
     };
   };
   LM.SENTINEL_ANN = SENTINEL_ANN;
@@ -237,7 +246,7 @@
     const A = LM.normalize(a), B = LM.normalize(b), out = [];
     const ca = A.camera, cb = B.camera;
     if (Math.abs(ca.center[0] - cb.center[0]) > 1e-3 || Math.abs(ca.center[1] - cb.center[1]) > 1e-3 || Math.abs(ca.zoom - cb.zoom) > 0.02 || Math.abs(ca.bearing - cb.bearing) > 0.5 || Math.abs(ca.pitch - cb.pitch) > 0.5) out.push('camera');
-    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', spc: 'SPC outlook', windProb: 'wind probabilities', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays' };
+    const lab = { style: 'basemap', layers: 'layers', radar: 'radar', satellite: 'satellite', spc: 'SPC outlook', windProb: 'wind probabilities', selected: 'selection', overlays: 'overlays', annotations: 'annotations', fallback: 'standby card', overlayScale: 'overlays', cam: 'camera inset' };
     Object.keys(lab).forEach(k => { if (JSON.stringify(k === 'radar' ? Object.assign({}, A.radar, { playEpoch: 0 }) : A[k]) !== JSON.stringify(k === 'radar' ? Object.assign({}, B.radar, { playEpoch: 0 }) : B[k]) && !out.includes(lab[k])) out.push(lab[k]); });
     return out;
   };

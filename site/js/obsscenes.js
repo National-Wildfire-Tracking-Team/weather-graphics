@@ -237,6 +237,7 @@
     function drawTools() {
       if (!canEdit) { put(tools, h('span', { class: 'hint' }, 'View only: producers edit and send scenes.')); return; }
       put(tools, ...Object.entries(KINDS).map(([k, d]) => h('button', { class: 'btn sm', 'data-add': k, disabled: S().sources.length >= 24, onclick: () => add(k) }, h('span', { class: 'osd-sw', style: 'background:' + d.color }), '+ ' + d.label)),
+        NS.AlertWest ? h('button', { class: 'btn sm', 'data-add': 'awcam', id: 'osdAddAw', title: 'A wildfire / weather camera from AlertWest (alertwest.live), with its credit', disabled: S().sources.length >= 24, onclick: addAw }, h('span', { class: 'osd-sw', style: 'background:#FF7B39' }), '+ AlertWest camera') : null,
         h('span', { class: 'sp' }), undoBar);
       drawUndo();
     }
@@ -252,6 +253,20 @@
       if (k === 'camera') { const used = new Set(cur.data.scenes.flatMap(x => x.sources.filter(s => s.kind === 'camera').map(s => s.cam))); so.cam = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !used.has(n)) || 1; if (S().sources.length) Object.assign(so, { x: 1392, y: 738, w: 480, h: 270 }); }
       S().sources.push(so); setSel(S().sources.length - 1); touch(); drawAll();
     }
+    /* AlertWest camera: a Web page source showing broadcast/awcam.html (latest image + credit, live video when streaming). */
+    async function addAw() {
+      const c = await NS.AlertWest.pick({ okLabel: 'Add to scene' }); if (!c) return;
+      const so = Object.assign(KINDS.browser.add(), { label: ('AlertWest: ' + c.name).slice(0, 60), url: NS.AlertWest.pageUrl(c.id), x: 0, y: 0, w: 1920, h: 1080 });
+      if (S().sources.length) Object.assign(so, { x: 1392, y: 738, w: 480, h: 270 });
+      S().sources.push(so); setSel(S().sources.length - 1); touch(); drawAll();
+    }
+    async function changeAw(so) {
+      const c = await NS.AlertWest.pick({ okLabel: 'Use this camera' }); if (!c) return;
+      const P = new URLSearchParams(so.url.split('#')[1] || ''); P.set('c', c.id);
+      so.url = so.url.split('#')[0] + '#' + P; if (!so.label || /^AlertWest: /.test(so.label)) so.label = ('AlertWest: ' + c.name).slice(0, 60);
+      touch(); drawFrame(); drawProps();
+    }
+    const awOpt = (so, key, val) => { const P = new URLSearchParams(so.url.split('#')[1] || ''); if (val == null) P.delete(key); else P.set(key, val); so.url = so.url.split('#')[0] + '#' + P; touch(); drawFrame(); drawProps(); };
     function shortcuts() {
       const rows = [['Click', 'select · Shift/Ctrl-click: add to the selection'], ['Drag on empty frame', 'select everything inside the box'], ['Drag', 'move (snaps to the frame, centre lines and other sources; hold Alt to place freely)'],
         ['Drag a handle', 'resize (cameras, map and feeds keep 16:9; Shift keeps the shape of others)'], ['Double-click', 'edit the text right on the frame'], ['Right-click', 'copy, paste, layer order, lock, hide, delete'],
@@ -263,7 +278,16 @@
     // ---------- the 16:9 frame (Canva-style): select, multi-select, move, 8-way resize, smart guides, inline text ----------
     const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], CORNERS = ['nw', 'ne', 'se', 'sw'];
     const guides = h('div', { class: 'osd-guides' }), sizeTip = h('div', { class: 'osd-tip' });
-    const metaText = so => KINDS[so.kind].label + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h;
+    const isAw = so => so.kind === 'browser' && NS.AlertWest && NS.AlertWest.isPage(so.url);
+    const metaText = so => (isAw(so) ? 'AlertWest camera ' + NS.AlertWest.pageId(so.url) : KINDS[so.kind].label) + (so.kind === 'camera' ? ' · slot ' + so.cam : '') + ' · ' + so.w + '×' + so.h;
+    const awThumbs = new Map();   // camera id → { url, at } (latest image, re-checked at most once a minute)
+    function awThumb(box, so) {
+      const id = NS.AlertWest.pageId(so.url), img = h('img', { class: 'osd-aw', alt: '', referrerpolicy: 'no-referrer', style: new URLSearchParams(so.url.split('#')[1] || '').get('fit') === 'contain' ? 'object-fit:contain' : '' });
+      box.prepend(img); const c = awThumbs.get(id);
+      if (c && Date.now() - c.at < 60000) { if (c.url) img.src = c.url; return; }
+      awThumbs.set(id, { url: c && c.url, at: Date.now() });
+      NS.AlertWest.latest(id).then(f => { awThumbs.set(id, { url: f.url, at: Date.now() }); img.src = f.url; }).catch(() => {});
+    }
     function drawFrame() {
       if (!cur) return; const k = scale(); stops.forEach(f => f()); stops = [];
       put(frame, ...S().sources.map((so, i) => {
@@ -274,6 +298,7 @@
           style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;z-index:' + (i + 1) + ';--c:' + (so.kind === 'color' ? so.color : d.color) },
           inner, h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, metaText(so))), so.locked ? h('span', { class: 'osd-lock', title: 'Locked' }, '🔒') : null,
           canEdit && !so.locked ? (VIDEO.includes(so.kind) ? CORNERS : HANDLES).map(p => h('span', { class: 'osd-handle h-' + p, 'data-h': p, 'data-handle': i })) : null);
+        if (isAw(so)) awThumb(box, so);
         box.addEventListener('pointerdown', e => press(e, i));
         if (canEdit) {
           box.addEventListener('dblclick', e => { e.stopPropagation(); editInline(i); });
@@ -401,6 +426,7 @@
       if (so.locked) { toast('Locked: unlock it first (right-click → Unlock).', 'err'); return; }
       if (so.kind === 'ticker') return focus('#osdTicker');
       if (so.kind === 'clock') return focus('[data-prop="tz"]');
+      if (isAw(so)) return changeAw(so);
       if (['image', 'media', 'browser'].includes(so.kind)) return focus('#osdUrl');
       if (so.kind === 'camera') return focus('#osdCam');
       if (so.kind === 'color') return focus('#osdColor');
@@ -601,7 +627,7 @@
         h('div', { class: 'osd-nums' }, pick('font', 'Font', E().FONTS), numK('size', 'Size', 2, 8, 400), colorIn('color', 'Colour')),
         h('div', { class: 'osd-checks' }, chk('bold', 'Bold'), chk('upper', 'CAPITALS')), bgBox());
       const elHint = h('p', { class: 'hint' }, 'OBS shows this through an NWTT page (Browser Source), so it looks the same on every computer. To change it later, edit it here and send the scene again.');
-      put(right, h('h3', {}, KINDS[so.kind].label),
+      put(right, h('h3', {}, isAw(so) ? 'AlertWest camera' : KINDS[so.kind].label),
         h('label', { class: 'hint', for: 'osdLabel' }, KINDS[so.kind].el ? 'Name in OBS (optional)' : 'Name in OBS'), h('input', { type: 'text', id: 'osdLabel', value: so.label, maxlength: 60, disabled: ro, style: 'width:100%', oninput: e => { so.label = e.target.value; dirty = true; }, onchange: () => { touch(); drawFrame(); } }),
         so.kind === 'camera' ? h('div', {}, h('label', { class: 'hint', for: 'osdCam' }, 'Camera slot'), h('select', { id: 'osdCam', disabled: ro, onchange: e => set('cam', +e.target.value) }, [1, 2, 3, 4, 5, 6, 7, 8].map(n => h('option', { value: n, selected: so.cam === n }, 'Camera ' + n))),
           h('p', { class: 'hint' }, 'The same slot in several scenes is the same camera. The broadcaster picks the real camera for each slot on the OBS computer.')) : null,
@@ -623,6 +649,13 @@
           h('div', { class: 'osd-nums' }, h('label', { class: 'osd-num' }, 'Tag (left slab)', h('input', { type: 'text', id: 'osdTickerTag', maxlength: 24, value: so.tag || '', disabled: ro, placeholder: 'none', onchange: e => set('tag', e.target.value.trim()) })), colorIn('tagColor', 'Tag colour')),
           tickerStyle(), h('p', { class: 'hint' }, 'A crawl loops without a break; a flip shows each headline for the time set, then slides to the next. To change the headlines on air, edit them here and send (update) the scene again.')) : null,
         so.kind === 'image' ? h('div', { class: 'osd-nums' }, pick('fit', 'Fit', [['contain', 'Fit inside'], ['cover', 'Fill (crop)']])) : null,
+        isAw(so) ? (() => { const P = new URLSearchParams(so.url.split('#')[1] || ''); return h('div', { id: 'osdAw' },
+          h('p', { class: 'hint' }, 'AlertWest camera ', h('b', {}, '#' + NS.AlertWest.pageId(so.url)), ': OBS shows its latest image (new every ~10 s, with the image time), and live video whenever the camera is streaming. The camera network\'s credit is always on screen.'),
+          ro ? null : h('button', { class: 'btn sm', id: 'osdAwChange', onclick: () => changeAw(so) }, 'Change camera…'),
+          h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdAwName', checked: P.get('name') !== '0', disabled: ro, onchange: e => awOpt(so, 'name', e.target.checked ? null : '0') }), ' Camera name and image time'),
+          h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdAwFit', checked: P.get('fit') === 'contain', disabled: ro, onchange: e => awOpt(so, 'fit', e.target.checked ? 'contain' : null) }), ' Show the whole frame (no cropping)'),
+          h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', id: 'osdAwLive', checked: P.get('live') !== '0', disabled: ro, onchange: e => awOpt(so, 'live', e.target.checked ? null : '0') }), ' Live video when the camera streams'),
+          h('a', { href: so.url, target: '_blank', rel: 'noopener', class: 'hint' }, 'Open the camera page')); })() :
         so.kind === 'media' || so.kind === 'browser' || so.kind === 'image' ? h('div', {}, h('label', { class: 'hint', for: 'osdUrl' }, so.kind === 'media' ? 'Feed address (srt://, rtmp://, rtsp:// or https://)' : so.kind === 'image' ? 'Image address (https://: PNG, JPG, SVG, GIF or WebP; transparent PNG works)' : 'Page address (https://)'),
           h('input', { type: 'text', id: 'osdUrl', value: so.url, disabled: ro, style: 'width:100%', onchange: e => set('url', e.target.value.trim()) }),
           so.kind === 'media' ? h('p', { class: 'hint' }, 'For a field reporter, the SRT read address from the relay. It is stored in the layout, visible to the team.') : null) : null,

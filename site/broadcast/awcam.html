@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>NWTT camera</title>
+<!-- An AlertWest camera for OBS (Browser Source, any size; the scene designer adds it as "AlertWest camera").
+     #c=<camera id>  [&name=0 hides the camera name / time chip]  [&fit=contain shows the whole frame]  [&live=0 stills only]
+     Shows the camera's latest image, refreshed every 10 s with its own time; switches to live video only while the
+     camera's WebRTC stream is actually playing. The camera network's credit is always on screen. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: 'Barlow Condensed', 'Oswald', system-ui, sans-serif; }
+  #cam { position: absolute; inset: 0; font-size: calc(100vw / 1920 * 16); }
+  #cam img, #cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .8s ease; }
+  #cam.contain img, #cam.contain video { object-fit: contain; }
+  #cam img.off, #cam video.off { opacity: 0; }
+  .chip { position: absolute; display: flex; align-items: center; gap: .5em; padding: .3em .7em; background: rgba(12, 17, 25, .82); color: #E8EDF3;
+    font-weight: 700; letter-spacing: .04em; text-transform: uppercase; line-height: 1.15; border-radius: .25em; max-width: 70%; }
+  #name { left: 1.5em; top: 1.5em; font-size: 1.9em; }
+  #name small { font-weight: 600; opacity: .85; }
+  #name .live { background: #F2453D; color: #fff; padding: 0 .35em; border-radius: .15em; }
+  #name.old { background: rgba(120, 70, 0, .88); }
+  #credit { right: 1.5em; bottom: 1.5em; font-size: 1.5em; font-weight: 600; }
+  #msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; color: #E8EDF3; text-align: center; font-size: 2.6em; text-transform: uppercase; }
+  #msg span { font-size: .6em; opacity: .8; text-transform: none; }
+  #msg.over { background: rgba(8, 12, 18, .72); }
+</style>
+</head>
+<body>
+<div id="cam"><img id="a" alt=""><img id="b" class="off" alt=""><video id="v" class="off" muted autoplay playsinline></video>
+  <div id="msg"></div><div class="chip" id="name" hidden></div><div class="chip" id="credit" hidden></div></div>
+<script src="/js/alertwest.js"></script>
+<script>
+(function () {
+  const AW = NS.AlertWest, $ = id => document.getElementById(id), cam = $('cam'), v = $('v');
+  const P = new URLSearchParams(location.hash.slice(1)), id = AW.parseId(P.get('c'));
+  const showName = P.get('name') !== '0', wantLive = P.get('live') !== '0';
+  if (P.get('fit') === 'contain') cam.classList.add('contain');
+  const st = window.__nwttAwcam = { id, name: '', credit: '', frameTime: null, url: null, live: false, error: null, frames: 0 };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  const msg = (title, sub, over) => { const m = $('msg'); m.className = over ? 'over' : ''; m.innerHTML = title ? esc(title) + (sub ? '<span>' + esc(sub) + '</span>' : '') : ''; m.hidden = !title; };
+  if (!id) { msg('Camera not set', 'This source address has no AlertWest camera. Add it again from the OBS scene designer.'); return; }
+
+  function chips() {
+    const n = $('name'), c = $('credit');
+    c.hidden = !st.credit; c.textContent = st.credit ? 'Camera: ' + st.credit : '';
+    if (!showName || (!st.frameTime && !st.live)) { n.hidden = true; return; }
+    const old = !st.live && Date.now() - st.frameTime > 10 * 60000;
+    n.hidden = false; n.classList.toggle('old', old);
+    n.innerHTML = (st.live ? '<span class="live">LIVE</span>' : '') + esc(st.name || 'Camera ' + id) +
+      (st.live ? '' : ' <small>· ' + (old ? 'LAST IMAGE ' : '') + esc(fmt(st.frameTime)) + '</small>');
+  }
+  // two <img> layers: the next frame loads hidden, then fades in over the current one
+  let front = $('a'), back = $('b');
+  function swap(url) {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error('image timed out')), 20000);
+      back.onload = () => { clearTimeout(t); back.classList.remove('off'); front.classList.add('off'); [front, back] = [back, front]; res(); };
+      back.onerror = () => { clearTimeout(t); rej(new Error('image did not load')); };
+      back.src = url;
+    });
+  }
+  let errors = 0;
+  async function tick() {
+    try {
+      const f = await AW.latest(id);
+      if (f.url !== st.url) { await swap(f.url); st.url = f.url; st.frames++; }
+      st.frameTime = f.time; if (f.name) st.name = st.name || f.name; st.error = null; errors = 0;
+      msg(f.offline && !st.live ? 'Camera offline' : '', f.offline ? 'Showing its last image from ' + fmt(f.time) : '', true);
+    } catch (e) {
+      st.error = e.message; errors++;
+      if (!st.url) msg('Camera unavailable', e.message); else if (errors > 2) msg('', '');
+    }
+    chips();
+    setTimeout(tick, errors ? Math.min(60000, 10000 * errors) : 10000);
+  }
+  // live video: only while the camera's WebRTC stream is playing; otherwise stills, checked again every minute
+  let session = null;
+  async function tryLive(url) {
+    if (session) return;
+    try {
+      session = await AW.playLive(url, v);
+      const pc = session.pc, ended = () => { if (!session) return; session.stop(); session = null; st.live = false; v.classList.add('off'); chips(); setTimeout(() => tryLive(url), 30000); };
+      pc.addEventListener('connectionstatechange', () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) ended(); });
+      v.onplaying = () => { if (v.videoWidth) { st.live = true; v.classList.remove('off'); msg('', ''); chips(); } };
+      setTimeout(() => { if (session && !st.live) ended(); }, 20000);   // never showed a picture: back to stills
+    } catch (e) { session = null; setTimeout(() => tryLive(url), e.notLive ? 60000 : 120000); }
+  }
+  AW.info(id).then(i => { st.name = i.name || st.name; st.credit = i.credit; chips(); if (wantLive && i.webrtc) tryLive(i.webrtc); })
+    .catch(() => AW.find(id).then(c => { if (c) { st.name = c.name; st.credit = c.credit; chips(); } }).catch(() => {}))
+    .finally(() => { if (!st.credit) { st.credit = 'ALERTWest'; chips(); } });
+  msg('Loading camera…', ''); tick();
+})();
+</script>
+</body>
+</html>
