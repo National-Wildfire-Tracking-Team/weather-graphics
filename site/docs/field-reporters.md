@@ -80,6 +80,7 @@ The read address contains a password. It is stored in the scene layout, which th
 - When they're done, go back to the map or host scene before the reporter stops streaming. When the feed ends, OBS shows black.
 
 ## Troubleshooting
+- **Every tile says "relay unreachable":** the relay only accepts browsers from one site address, so the deployed site sends the panel's relay requests through its own `/proxy/relay` address (any of the site's domains works). If it still happens, a VPN, firewall or ad blocker may be blocking `relay.nationalwildfiretrackingteam.org`.
 - **The tile stays "offline" while the reporter is live:** the stream name in Larix doesn't match Relay settings, or the publish login is wrong.
 - **OBS is black but the tile is LIVE:** check the read address (stream name, read login, port). Right-click the source → **Restart**.
 - **Video freezes or breaks up:** raise the latency (3000 ms) on both ends, or lower the phone's resolution or bitrate.

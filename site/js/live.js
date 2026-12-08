@@ -79,7 +79,7 @@
         };
         try {
           await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
-          const res = await fetch(cfg.whep_base + '/' + encodeURIComponent(rep.name) + '/whep', { method: 'POST',
+          const res = await fetch(whepBase(cfg.whep_base) + '/' + encodeURIComponent(rep.name) + '/whep', { method: 'POST',
             headers: { 'Content-Type': 'application/sdp', Authorization: 'Basic ' + btoa(cfg.user + ':' + cfg.pass) }, body: pc.localDescription.sdp });
           if (t.pc !== pc) return;
           if (res.status === 404 || res.status === 400) { close(); set('offline'); return retry(6000); }   // not streaming right now
@@ -101,6 +101,12 @@
       }
       t.connect = connect; t.close = () => { clearTimeout(t.timer); close(); };
       return t;
+    }
+    /* The NWTT relay only allows CORS from one site address, so on the deployed site its WHEP requests go through the
+       same-origin /proxy/relay rewrite in _redirects (works on every domain of the site). Video still flows straight from the relay. */
+    function whepBase(base) {
+      const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:';
+      return !local && base === 'https://relay.nationalwildfiretrackingteam.org' ? location.origin + '/proxy/relay' : base;
     }
     /* Administrators: relay address, preview login and the reporter list (gs_set_relay_config). An empty password keeps the current one. */
     function relayDialog() {

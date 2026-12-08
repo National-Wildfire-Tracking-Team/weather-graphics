@@ -8,6 +8,8 @@
 /proxy/calfire/*  https://incidents.fire.ca.gov/:splat  200
 # Live Map observations: the Aviation Weather Center API sends no CORS headers either.
 /proxy/awc/*  https://aviationweather.gov/:splat  200
+# Field reporters: the relay's CORS allows only one site address, so its WHEP previews go same-origin on every domain.
+/proxy/relay/*  https://relay.nationalwildfiretrackingteam.org/:splat  200
 # Phase 2: OBS Browser Source output. The token is in the URL fragment (#t=…), which never reaches the server.
 /broadcast/output/*  /broadcast/output.html  200
 # Phase 4: Live Map OBS Browser Source output (map-scoped token in the fragment).
