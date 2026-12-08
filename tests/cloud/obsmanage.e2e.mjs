@@ -134,5 +134,6 @@ check('Deck scene buttons are enabled', await until(P.page, () => { const x = do
   await P.page.evaluate(() => ({ ctl: window.__nwttDeck && window.__nwttDeck.obs && window.__nwttDeck.obs().sync.isController(), why: window.__nwttDeck && window.__nwttDeck.obs().reason() })));
 await P.page.click('#dkObs [data-obs-scene="Radar"]').catch(() => {});
 check('clicking Radar on the Deck switches OBS', await until(O.page, () => window.__nwttObsBridge.state.program_scene === 'Radar' || window.__nwttObsBridge.state.preview_scene === 'Radar', null, 10000), obs.program);
+await O.page.screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/dock-end.png' : '/dev/null', fullPage: true }).catch(() => {});
 check('no page errors', !P.errs.length && !O.errs.length, P.errs.concat(O.errs));
 await b.close(); process.exit(summary() ? 1 : 0);
