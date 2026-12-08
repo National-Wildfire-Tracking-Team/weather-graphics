@@ -177,6 +177,8 @@
         h('span', { class: 'tag ' + (why ? 'err' : 'ok'), id: 'osdObsStatus' }, why || 'OBS: ' + b.label + ' connected'),
         sync && !ctl && canEdit ? h('button', { class: 'btn sm', id: 'osdControl', onclick: takeControl }, 'Take control') : null,
         canEdit ? h('button', { class: 'btn primary', id: 'osdSend', disabled: !!sending || !!why || !ctl, title: why || (!ctl ? 'Take control of the session to send scenes to OBS.' : ''), onclick: sendDialog }, sending ? 'Waiting for OBS…' : 'Send to OBS…') : null,
+        canEdit && obs && !why ? h('button', { class: 'btn sm', id: 'osdRemove', disabled: !!sending || !ctl, title: !ctl ? 'Take control of the session first.' : 'Remove scenes from OBS (the broadcaster confirms)', onclick: removeDialog }, 'Remove from OBS…') : null,
+        canEdit && obs && !why && obs.hasLiveSources() ? h('button', { class: 'btn sm', id: 'osdRelink', disabled: !!sending || !ctl, title: !ctl ? 'Take control of the session first.' : 'Point the NWTT Live Map / Live Graphics sources already in OBS at this session (the broadcaster confirms)', onclick: relink }, 'Reconnect map & graphics') : null,
         obs ? h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(obs) }, 'OBS links…') : null);
     }
     function drawScenes() {
@@ -358,23 +360,50 @@
     // ---------- send to OBS ----------
     async function sendDialog() {
       const b = obs && obs.bridge(); if (!b) return;
-      const boxes = cur.data.scenes.map((x, i) => h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', checked: true, 'data-send': i }), ' ' + x.name + ' ', h('span', { class: 'hint' }, '(' + x.sources.length + ' sources)')));
       const taken = new Set(obs.scenes().map(x => x.name)), dup = cur.data.scenes.filter(x => taken.has(x.name)).map(x => x.name);
-      const ok = await NS.ui.dialog('Send scenes to OBS', h('div', { style: 'width:560px;max-width:88vw' },
-        h('p', {}, 'Sends these scenes to ', h('b', {}, b.label), '. The broadcaster sees them in the OBS bridge there, picks the real camera for each camera slot and confirms. Only adds: nothing in OBS is deleted or changed.'),
+      // Scenes OBS already has: update that scene in place (default) or add another copy with " (2)".
+      const modes = cur.data.scenes.map(x => taken.has(x.name) ? h('select', { 'aria-label': 'What to do with "' + x.name + '" in OBS', 'data-mode': x.name, class: 'osd-mode' },
+        h('option', { value: 'update', selected: true }, 'update the scene in OBS'), h('option', { value: 'add' }, 'add a new copy')) : h('span', { class: 'hint' }, 'new in OBS'));
+      const boxes = cur.data.scenes.map((x, i) => h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', checked: true, 'data-send': i }), ' ' + x.name + ' ', h('span', { class: 'hint' }, '(' + x.sources.length + ' sources) '), modes[i]));
+      const ok = await NS.ui.dialog('Send scenes to OBS', h('div', { style: 'width:600px;max-width:88vw' },
+        h('p', {}, 'Sends these scenes to ', h('b', {}, b.label), '. The broadcaster sees them in the OBS bridge there, picks the real camera for each camera slot and confirms.'),
         h('div', { class: 'osd-sendlist' }, boxes),
-        dup.length ? h('p', { class: 'hint' }, 'Already in OBS (will be added with " (2)"): ' + dup.join(', ')) : null,
+        dup.length ? h('p', { class: 'hint' }, 'Already in OBS: ' + dup.join(', ') + '. "Update" gives the existing scene this layout: the NWTT sources in it are replaced, sources the broadcaster added there by hand stay. "Add a new copy" adds it again with " (2)".') : h('p', { class: 'hint' }, 'Only adds: nothing in OBS is deleted or changed.'),
         cur.data.scenes.some(x => x.sources.some(s => s.kind === 'map' || s.kind === 'graphics')) ? h('p', { class: 'hint' }, 'Live map / live graphics sources get new OBS output links valid for 72 hours (renew them under OBS URL… or the graphics console).') : null),
         [{ label: 'Cancel', value: false }, { label: 'Send to OBS', value: true, primary: true }]);
       if (!ok) return;
       const pick = boxes.map((l, i) => l.querySelector('input').checked ? i : -1).filter(i => i >= 0);
       if (!pick.length) { toast('Pick at least one scene.', 'err'); return; }
       const layout = { name: cur.name, scenes: pick.map(i => cur.data.scenes[i]) };
+      const update = pick.map(i => modes[i]).filter(m => m.tagName === 'SELECT' && m.value === 'update').map(m => m.dataset.mode);
       sending = 'pending'; drawHead(); status('Sent. Waiting for the OBS computer…', '');
       try {
-        const note = await obs.build(layout, st => { if (st === 'sent') status('Waiting for the broadcaster to confirm on the OBS computer…', 'warn'); });
+        const note = await obs.build(layout, st => { if (st === 'sent') status('Waiting for the broadcaster to confirm on the OBS computer…', 'warn'); }, update);
         status(note, 'ok'); toast(note, 'ok', 6000);
       } catch (e) { status(C().msg(e), 'err'); toast(C().msg(e), 'err', 9000); }
+      finally { sending = null; if (!disposed) drawHead(); }
+    }
+    // Remove whole scenes from OBS. The scene on air can't be removed; the broadcaster confirms on the OBS computer.
+    async function removeDialog() {
+      const b = obs && obs.bridge(); if (!b) return;
+      const prog = obs.program(), prev = obs.preview(), all = obs.scenes();
+      const boxes = all.map(x => { const air = x.name === prog || x.name === prev;
+        return h('label', { class: 'osd-check' }, h('input', { type: 'checkbox', 'data-remove': x.name, disabled: air }), ' ' + x.name + ' ', h('span', { class: 'hint' }, air ? '(on air: switch away first)' : '(' + (x.items || []).length + ' sources)')); });
+      const ok = await NS.ui.dialog('Remove scenes from OBS', h('div', { style: 'width:560px;max-width:88vw' },
+        h('p', {}, 'Removes the ticked scenes from OBS on ', h('b', {}, b.label), ' after the broadcaster confirms there. This can\'t be undone from here.'),
+        h('div', { class: 'osd-sendlist' }, boxes),
+        h('p', { class: 'hint' }, 'Sources that are only used in removed scenes are deleted by OBS too. If any of them are the broadcaster\'s own (not made by NWTT), the OBS computer lists them before they confirm. Your team layouts in Graphics Studio are not affected.')),
+        [{ label: 'Cancel', value: false }, { label: 'Remove from OBS', value: true, danger: true }]);
+      if (!ok) return;
+      const names = boxes.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.dataset.remove);
+      if (!names.length) { toast('Tick at least one scene.', 'err'); return; }
+      await waitFor(() => obs.remove(names, st => { if (st === 'sent') status('Waiting for the broadcaster to confirm on the OBS computer…', 'warn'); }));
+    }
+    function relink() { return waitFor(() => obs.relink(st => { if (st === 'sent') status('Waiting for the broadcaster to confirm on the OBS computer…', 'warn'); })); }
+    async function waitFor(fn) {
+      sending = 'pending'; drawHead(); status('Sent. Waiting for the OBS computer…', '');
+      try { const note = await fn(); status(note, 'ok'); toast(note, 'ok', 6000); }
+      catch (e) { status(C().msg(e), 'err'); toast(C().msg(e), 'err', 9000); }
       finally { sending = null; if (!disposed) drawHead(); }
     }
     const statusEl = h('div', { class: 'osd-status', id: 'osdSendStatus' });
@@ -394,7 +423,7 @@
       const r = await C().client.from('broadcast_sessions').select('controller_id,status').eq('id', sy.id).maybeSingle();
       if (r.data && sy === sync && r.data.controller_id !== sy.session.controller_id) { sy.session.controller_id = r.data.controller_id; drawHead(); }
     }, 5000);
-    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, obs: () => obs, sid: () => sid };
+    const me = { root, cur: () => cur, scene: () => scene, sel: () => sel, obs: () => obs, sid: () => sid, open: l => open(l) };
     views.add(me);
     return root;
   };

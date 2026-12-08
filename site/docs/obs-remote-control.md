@@ -53,9 +53,26 @@ Layouts belong to the team, not to a session. Pick the broadcast session to send
 6. **On the OBS computer** the bridge dock shows *"… wants to add N scenes to OBS"*. For each camera slot the broadcaster picks an existing OBS source (a camera named `NWTT Camera n`, or the nth capture device, is pre-selected), **New camera source**, or **Leave out**. Then **Add to OBS** or **Decline**. The designer shows the result.
 
 What the build does in OBS:
-- **Only adds.** New scenes are created; when a name is taken, " (2)" is added. Nothing is deleted, renamed or switched, and existing sources are only reused, never changed.
+- **New scenes are added**; when a name is taken and you chose *add a new copy*, " (2)" is added. Nothing is renamed or switched.
+- **Scenes already in OBS are updated in place** (the default in **Send to OBS…** for a scene whose name OBS already has; choose *add a new copy* instead to keep the old one). The scene gets the new layout: the `NWTT …` sources in it are replaced (a text box, lower third or clock that only this scene uses is changed in place; one that is no longer in the layout is removed, and OBS deletes it). Sources the broadcaster added to that scene by hand stay, underneath. A camera picked from the broadcaster's own sources is kept, not duplicated.
 - Positions are scaled to OBS's canvas (e.g. 1280×720). Cameras and feeds fit inside their box; other sources stretch to it.
 - The live map and live graphics become one Browser Source each (`NWTT Live Map`, `NWTT Live Graphics`), shared by all scenes. Each build issues fresh 72-hour output links for them (counted in the 10 active outputs per session). The links go to the OBS computer once and are never readable from the command queue.
 - New sources are named `NWTT …` and remembered by that bridge. A later build reuses the live map / live graphics / camera sources it made (refreshing the output link) instead of making duplicates; every other source (text, colours, feeds, web pages) gets its own new source, so two with the same name never overwrite each other. A new camera source can be pointed at a device in the dock (**New camera sources**).
 - After an update of Graphics Studio, refresh the dock on the OBS computer (right-click it → Refresh) so it knows the newest source types; an old dock declines scenes it cannot build.
-- A build waits up to 15 minutes for the broadcaster. Only one build per bridge can wait at a time, and none while remote control is switched off.
+- A build (or a removal / reconnect, below) waits up to 15 minutes for the broadcaster. Only one can wait per bridge at a time, and none while remote control is switched off.
+
+## Remove scenes from OBS
+Scene designer → **Remove from OBS…** → tick the scenes → **Remove from OBS**. The broadcaster confirms in the dock.
+- The scene on air (and the Studio Mode preview scene) can't be removed: switch away first. OBS always keeps at least one scene.
+- OBS deletes sources that only the removed scenes used. If any of those are the broadcaster's own (not made by NWTT, e.g. a webcam that is only in that scene), the dock names them before they confirm, so they can decline.
+- Your team layouts in Graphics Studio are not affected.
+
+## The same OBS scenes, show after show
+OBS keeps the scenes in its scene collection, so they are built once. Only two things belong to one broadcast session: the OBS dock's link, and the output links inside the `NWTT Live Map` / `NWTT Live Graphics` sources. For the next show:
+1. Create the new session (Live Map tab).
+2. In it, open **OBS links…** (scene designer, Producer Deck → OBS control…, or Live Map Studio). Under **Use an OBS computer from an earlier session**, press **Use for this session** next to the OBS computer. The dock on that computer reconnects by itself within about 10 seconds: nothing to paste. The link is renewed to at least 24 hours.
+3. Press **Reconnect map & graphics** (scene designer or OBS links…). The broadcaster confirms in the dock; the live map and live graphics sources now show the new session, and every scene keeps its layout.
+
+Ending a session no longer revokes its OBS dock link: the dock says the session ended and waits. Graphics and map output links are still revoked when a session ends. Only links that were never revoked can be moved, and only by an administrator or a producer of the old session who controls the new one. A link revoked by hand never comes back. Deleting the old session deletes its OBS link too, so move the link first.
+
+After this update, refresh the dock once on the OBS computer (right-click it → Refresh) so it knows how to update, remove and reconnect, and keeps waiting when a session ends.

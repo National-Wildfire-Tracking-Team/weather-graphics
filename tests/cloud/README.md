@@ -51,6 +51,14 @@ Docker, Node 22 and the pre-installed Playwright Chromium are required.
    ```
 
    ```bash
+   node obsmanage.test.mjs
+   ```
+
+   ```bash
+   node obsmanage.e2e.mjs
+   ```
+
+   ```bash
    node livemap.e2e.mjs
    ```
 
@@ -95,6 +103,8 @@ The browser side of Phase 3 (Computer A control center → Computer B OBS output
 - **`livemap.test.mjs`** (73 checks), Phase 4 backend: Map Operator role and assignment; shared preview (version conflicts, roles, validation, never on air); Take Live of an exact preview version; Sentinel's direct publish still working; lock (blocks publish / Take Live, preview still editable, admin unlock); heartbeats (server time, presence, output health); acquire / release / disconnected / admin override / transfer to an operator, audited with reasons; operators refused for graphics, members and ending; rename / remove member; deck profiles RLS; ending stops map outputs.
 - **`deletesession.test.mjs`** (27 checks): `bc_delete_session`: who can delete (admin, the session's creator or assigned producer; not viewers, editors, broadcasters, other producers or anonymous), version conflicts, refused while live / interrupted or while the live map is on air until ended, cascade removal of map state and output tokens (OBS link stops working), audit log entry kept.
 - **`endsession.test.mjs`** (26 checks): `bc_end_session`: who can end (admin, the session's creator, assigned producer, controller or producer member, without holding control; not viewers, editors, broadcasters, unassigned producers or anonymous), version conflicts, effects (ended, live graphic cleared, map and graphics outputs revoked so OBS goes blank, 'end' live event, audit entry), ending twice refused, nothing taken live afterwards, ended draft with nobody in control, admin override.
+- **`obsmanage.test.mjs`** (46 checks): reusing OBS scenes across shows: `build` with scenes to update in place (validated against the layout and OBS's scene list), `remove` (producers only; never the program / preview scene or the last scene), `relink` (fresh map / graphics links only for the NWTT live sources OBS has), ending a session keeps the OBS dock link (bridge sees "ended", no commands) while revoking outputs, `bc_obs_move_bridge` (old session must have ended, producer of the old session with control of the new one, renewed to 24 h, audited on both, revoked links never move).
+- **`obsmanage.e2e.mjs`** (31 checks): scene designer → server → OBS bridge → simulated OBS (`fakeobs.mjs`): send, update in place (no " (2)" copies, old NWTT sources released, the broadcaster's own source and webcam kept), mixed add + update, remove (on-air scene not offered, the dock names the broadcaster's own sources that would go), end the session (dock waits), move the link to the next session (same dock reconnects), reconnect live map / graphics to it.
 - **`livemap-sites.e2e.mjs`** (7 checks): radar sites drawn on the preview when single-station radar is chosen, clicking a site selects it (highlight and dropdown follow), clicking a storm report opens its details.
 - **`livemap-batch.e2e.mjs`** (17 checks): Level 3 storm-relative velocity, echo tops, VIL and hydrometeor classification (decoded, drawn, titled, class legend), 2nd tilt (N1B), Level 3 mosaic echo tops, HRRR future radar (frames drawn, labelled as a model forecast with valid time and run, HRRR attribution), SPC Day 1 categorical and Day 2 tornado outlooks, SPC mesoscale discussions, mesocyclones (NMD), a new tornado warning raising a toast whose **Go to it** selects and frames it (test-only alert injected into the feed, removed afterwards).
 - **`livemap-batch2.e2e.mjs`** (10-11 checks): GOES Air Mass / Fire Temperature / GOES-West GeoColor tiles from NASA GIBS, NWS river gauges (legend + click popup), VIIRS fire hotspots, NOAA smoke forecast tiles with valid time, NHC 64 kt wind probabilities (or none active), storm-cell popup (skipped when no cell is tracked).

@@ -98,8 +98,15 @@
     }
     /* Send a scene layout to the OBS computer. The broadcaster confirms there, so this resolves only when they
        added (→ the bridge's note) or declined it, or after 15 minutes. onStatus(status) reports progress. */
-    async build(layout, onStatus) {
-      const id = await this.send('build', { layout }, { noWait: true }); const t0 = Date.now();
+    async build(layout, onStatus, update) { return this.confirmed('build', { layout, update: update || [] }, onStatus, 'Added to OBS.'); }
+    /* Remove whole scenes from OBS (never the one on air); the broadcaster confirms on the OBS computer. */
+    remove(scenes, onStatus) { return this.confirmed('remove', { scenes }, onStatus, 'Removed from OBS.'); }
+    /* Point the NWTT Live Map / Live Graphics sources already in OBS at this session (new output links). */
+    relink(onStatus) { return this.confirmed('relink', {}, onStatus, 'Reconnected.'); }
+    /* Does OBS already have NWTT live map / graphics sources that relink could reconnect? */
+    hasLiveSources() { return this.scenes().some(sc => (sc.items || []).some(i => /^NWTT Live (Map|Graphics)( \(\d+\))?$/.test(i.name))); }
+    async confirmed(action, args, onStatus, okText) {
+      const id = await this.send(action, args, { noWait: true }); const t0 = Date.now();
       onStatus && onStatus('pending');
       while (Date.now() - t0 < 15.5 * 60000) {
         await new Promise(r => setTimeout(r, 1500));
@@ -107,8 +114,8 @@
         const st = r.data && r.data.status; if (!st) continue;
         if (st === 'sent' || st === 'pending') { onStatus && onStatus(st); continue; }
         this.lastCmd.status = st; this.emit();
-        if (st === 'done') return r.data.result || 'Added to OBS.';
-        throw new Error(st === 'expired' ? 'The OBS computer did not pick up the scenes. Is its OBS bridge open?' : (r.data.result || 'OBS: failed'));
+        if (st === 'done') return r.data.result || okText;
+        throw new Error(st === 'expired' ? 'The OBS computer did not pick up the change. Is its OBS bridge open?' : (r.data.result || 'OBS: failed'));
       }
       throw new Error('No answer from the OBS computer within 15 minutes.');
     }
@@ -140,32 +147,61 @@
     const r = await C().client.rpc('bc_issue_output_token', { p_session: sessionId, p_label: label || 'OBS remote control', p_ttl_hours: hours || 12, p_scope: 'obs' });
     if (r.error) throw r.error; return Object.assign({ url: bridgeUrl(r.data.token) }, r.data);
   }
+  /* OBS links of ENDED sessions this user can see, which can be moved to this session (bc_obs_move_bridge): the OBS
+     computer keeps its dock and scenes from show to show. */
+  async function earlierBridges(sessionId) {
+    const t = await C().client.from('output_tokens').select('id,label,session_id,expires_at,last_seen_at').eq('scope', 'obs').is('revoked_at', null).neq('session_id', sessionId).order('last_seen_at', { ascending: false, nullsFirst: false }).limit(30);
+    if (t.error || !t.data.length) return [];
+    const s = await C().client.from('broadcast_sessions').select('id,title,status,ended_at').in('id', [...new Set(t.data.map(x => x.session_id))]);
+    const ses = new Map(((s && s.data) || []).map(x => [x.id, x]));
+    return t.data.map(x => Object.assign(x, { session: ses.get(x.session_id) })).filter(x => x.session && ['ended', 'archived'].includes(x.session.status)).slice(0, 8);
+  }
+  async function moveBridge(obs, id) {
+    const r = await C().client.rpc('bc_obs_move_bridge', { p_bridge: id, p_session: obs.id });
+    if (r.error) throw r.error; obs.select(id); await obs.load(); return r.data;
+  }
+  async function relinkFlow(obs) {
+    if (!obs.sync.isController()) throw new Error('Take control of this session first.');
+    NS.ui.toast('Sent. The broadcaster confirms on the OBS computer…', '', 6000);
+    const note = await obs.relink(); NS.ui.toast(note, 'ok', 7000); return note;
+  }
   async function manageDialog(obs) {
     const { h } = NS.ui, box = h('div', { style: 'max-width:680px' });
     const fmt = t => t ? new Date(t).toLocaleString() : '—';
+    let earlier = [], lastShown = null;
     const draw = (shown) => {
+      if (shown) lastShown = shown; shown = lastShown;
       const list = obs.bridges;
-      box.replaceChildren(
+      box.replaceChildren(...[
         h('p', {}, 'Lets producers switch OBS scenes and show / hide sources (cameras, reporters, the map) from the Producer Deck, from anywhere. ',
           'The broadcaster opens the link once ', h('b', {}, 'on the OBS computer'), ', as an OBS dock: OBS → ', h('b', {}, 'View → Docks → Custom Browser Docks'), ' → name "NWTT Remote", paste the link → Apply. ',
           'In the dock, enter the OBS WebSocket password (OBS → Tools → WebSocket Server Settings). The password stays on that computer.'),
         list.length ? h('table', { class: 't' }, h('tbody', {}, list.map(b => h('tr', { 'data-bridge': b.id },
           h('td', {}, h('b', {}, b.label), h('div', { class: 'hint' }, 'expires ' + fmt(b.expires_at))),
           h('td', {}, h('span', { class: 'tag ' + (obs.online(b) && b.st.obs_connected ? 'ok' : obs.online(b) ? 'warn' : 'err') }, !b.st ? 'never connected' : !obs.online(b) ? 'OBS computer offline' : !b.st.obs_connected ? 'bridge running, OBS not reachable' : b.st.paused ? 'connected · remote control OFF' : 'connected · ' + (b.st.program_scene || ''))),
-          h('td', {}, h('button', { class: 'btn sm', onclick: () => act(() => C().client.rpc('bc_output_token_admin', { p_token_id: b.id, p_action: 'extend', p_hours: 12 }), 'Renewed for 12 h.') }, 'Renew 12 h'),
+          h('td', {}, obs.online(b) && b.st && b.st.obs_connected && obs.bridge() === b && obs.hasLiveSources() ? h('button', { class: 'btn sm primary', 'data-relink': b.id, title: 'Point the NWTT Live Map / Live Graphics sources already in OBS at this session. The broadcaster confirms on the OBS computer.', onclick: async () => { try { await relinkFlow(obs); } catch (e) { NS.ui.toast(C().msg(e), 'err', 9000); } } }, 'Reconnect map & graphics') : null,
+            h('button', { class: 'btn sm', onclick: () => act(() => C().client.rpc('bc_output_token_admin', { p_token_id: b.id, p_action: 'extend', p_hours: 12 }), 'Renewed for 12 h.') }, 'Renew 12 h'),
             h('button', { class: 'btn sm danger', onclick: async () => { if (await NS.ui.confirm('Revoke OBS remote control', '"' + b.label + '" stops accepting commands within seconds and its link stops working for good.', 'Revoke', true)) act(() => C().client.rpc('bc_output_token_admin', { p_token_id: b.id, p_action: 'revoke' }), 'Revoked.'); } }, 'Revoke')))))) : h('p', { class: 'hint' }, 'No OBS remote control link yet.'),
+        earlier.length ? h('div', { id: 'obsEarlier' }, h('h4', {}, 'Use an OBS computer from an earlier session'),
+          h('p', { class: 'hint' }, 'Moves its link to this session: the dock on that OBS computer reconnects by itself within seconds (no new link to paste) and its scenes stay. Then press Reconnect map & graphics so the live map and graphics sources show this session.'),
+          h('table', { class: 't' }, h('tbody', {}, earlier.map(x => h('tr', { 'data-earlier': x.id },
+            h('td', {}, h('b', {}, x.label), h('div', { class: 'hint' }, 'from "' + x.session.title + '" (ended)' + (x.last_seen_at ? ' · last seen ' + fmt(x.last_seen_at) : ''))),
+            h('td', {}, h('button', { class: 'btn sm primary', 'data-move': x.id, onclick: () => act(() => moveBridge(obs, x.id), 'Moved to this session. The OBS dock reconnects within ~10 s.') }, 'Use for this session'))))))) : null,
         h('div', { class: 'lms-row' }, lbl, hrs, h('button', { class: 'btn primary', id: 'obsCreate', onclick: async () => { try { const t = await issue(obs.id, lbl.value.trim() || 'OBS remote control', +hrs.value); await obs.load(); draw(t.url); } catch (e) { NS.ui.toast(C().msg(e), 'err'); } } }, 'Create link')),
         shown ? h('div', {}, h('p', {}, h('b', {}, 'Bridge link (shown once; treat it like a password):')),
           h('input', { type: 'text', readonly: true, value: shown, class: 'lms-url', id: 'obsBridgeUrl', onfocus: e => e.target.select() }),
           h('button', { class: 'btn sm', onclick: async () => { try { await navigator.clipboard.writeText(shown); NS.ui.toast('Bridge link copied.', 'ok'); } catch (e) { NS.ui.toast('Select the link and copy it.', 'err'); } } }, 'Copy link')) : null,
-        h('p', { class: 'hint' }, 'Anyone with the link can report a fake OBS state and receive commands, but cannot change anything in Graphics Studio and never gets an OBS password. Revoke it if it leaks.'));
+        h('p', { class: 'hint' }, 'Anyone with the link can report a fake OBS state and receive commands, but cannot change anything in Graphics Studio and never gets an OBS password. Revoke it if it leaks.')].filter(Boolean));
     };
     const lbl = h('input', { type: 'text', id: 'obsLabel', placeholder: 'e.g. Kyle — OBS laptop', 'aria-label': 'Label', style: 'flex:1' });
     const hrs = h('select', { 'aria-label': 'Valid for' }, [4, 12, 24, 72].map(x => h('option', { value: x, selected: x === 24 }, x + ' h')));
-    const act = async (fn, ok) => { try { const r = await fn(); if (r && r.error) throw r.error; NS.ui.toast(ok, 'ok'); await obs.load(); draw(); } catch (e) { NS.ui.toast(C().msg(e), 'err'); } };
+    const act = async (fn, ok) => { try { const r = await fn(); if (r && r.error) throw r.error; NS.ui.toast(ok, 'ok'); await obs.load(); earlier = await earlierBridges(obs.id).catch(() => []); draw(); } catch (e) { NS.ui.toast(C().msg(e), 'err', 9000); } };
     draw();
+    if (C().can('admin', 'producer')) earlierBridges(obs.id).then(x => { earlier = x; if (box.isConnected) draw(); }).catch(() => {});
+    const un = obs.on(() => { if (box.isConnected && !box.contains(document.activeElement)) draw(); });
     await NS.ui.dialog('OBS remote control', box, [{ label: 'Done', primary: true }]);
+    un();
   }
 
-  NS.ObsRemote = { ObsRemote, issue, manageDialog, bridgeUrl };
+  NS.ObsRemote = { ObsRemote, issue, manageDialog, bridgeUrl, earlierBridges, moveBridge, relinkFlow };
 })();

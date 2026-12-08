@@ -129,6 +129,8 @@ async function send(names) {
   await P.page.click('#osdSend');
   await P.page.waitForSelector('dialog[open] [data-send]');
   await P.page.evaluate(ns => document.querySelectorAll('dialog[open] [data-send]').forEach(c => { c.checked = ns.includes(NS.ObsScenes.debug.cur().data.scenes[+c.dataset.send].name); }), names);
+  // scenes OBS already has: this suite checks the "add a new copy" path (update in place is in obsmanage.e2e.mjs)
+  await P.page.evaluate(() => document.querySelectorAll('dialog[open] select[data-mode]').forEach(x => { x.value = 'add'; }));
   await P.page.locator('dialog[open] .dlgfoot button', { hasText: 'Send to OBS' }).click();
 }
 const nScenes = obs.scenes.length;
@@ -157,7 +159,7 @@ check('the map credential in OBS works', r.data && r.data.ok === true, r.data ||
 check('the bridge logs the build', await until(O.page, () => /Added scenes: (Storm Desk, 06 — Host \+ Map|06 — Host \+ Map, Storm Desk) ✓/.test(document.querySelector('#obsbLog').textContent)), await O.page.textContent('#obsbLog'));
 check('the build card is gone', !(await O.page.$('#obsbBuild')));
 
-// ---------- again, with a new camera: scene names get " (2)", own inputs are refreshed, not duplicated ----------
+// ---------- again as a new copy, with a new camera: scene names get " (2)", own inputs are refreshed, not duplicated ----------
 await until(P.page, () => !document.querySelector('#osdSend').disabled, null, 10000);
 await send(['Storm Desk']);
 await until(O.page, () => !!document.querySelector('#obsbCam1'), null, 20000);

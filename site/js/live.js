@@ -25,7 +25,7 @@
     const C = NS.Cloud, h = NS.ui.h;
     const ok = await NS.ui.dialog('End session', h('div', { style: 'max-width:500px' },
       h('p', {}, 'End "', h('b', {}, x.title), '" now that the broadcast is over?'),
-      h('p', { class: 'hint' }, 'The live graphic is cleared, every OBS output for it (graphics and live map) goes blank and its URLs stop working, Producer Deck links stop publishing, and nothing more can be taken live. The session stays in the list (read-only) so you can review it, archive it or delete it later.')),
+      h('p', { class: 'hint' }, 'The live graphic is cleared, every OBS output for it (graphics and live map) goes blank and its URLs stop working, Producer Deck links stop publishing, and nothing more can be taken live. The remote-control dock on the OBS computer waits: you can move it to your next session (OBS links… → Use an OBS computer from an earlier session). The session stays in the list (read-only) so you can review it, archive it or delete it later.')),
       [{ label: 'Cancel', value: false }, { label: 'End session', value: true, danger: true }]);
     if (!ok) return false;
     const r = await C.client.rpc('bc_end_session', { p_session: x.id, p_expected_version: x.version });
