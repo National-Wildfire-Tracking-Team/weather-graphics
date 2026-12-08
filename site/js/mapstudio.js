@@ -47,8 +47,6 @@
       panel('left', pOpen.left); panel('right', false);
       const closeX = side => h('button', { class: 'pclose', 'aria-label': 'Close panel', title: 'Close panel', onclick: () => panel(side, false) }, '×');
       /* Sections collapse on their header; less-used ones start closed. */
-      const recentIds = () => { try { return JSON.parse(localStorage.getItem('nsgs.ms.recent') || '[]'); } catch (e) { return []; } };
-      const addRecent = id => { try { localStorage.setItem('nsgs.ms.recent', JSON.stringify([id].concat(recentIds().filter(x => x !== id)).slice(0, 12))); } catch (e) {} };
       const SEC_CLOSED = ['Extent (W S E N)', 'Basemap', 'Basemap layers', 'GeoJSON', 'Saved map configurations'];
       function collapsify(el) {
         el.querySelectorAll(':scope > .sec').forEach(sec => {
@@ -239,15 +237,14 @@
         dl.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' },
           h('input', { type: 'search', id: 'lyrFilter', placeholder: 'Filter layers…', 'aria-label': 'Filter data layers', value: lyrUI.text, style: 'flex:1;min-width:0', oninput: e => { lyrUI.text = e.target.value; apply(); } }),
           h('label', { class: 'hint', style: 'white-space:nowrap' }, h('input', { type: 'checkbox', id: 'lyrOnlyOn', checked: lyrUI.onlyOn, onchange: e => { lyrUI.onlyOn = e.target.checked; apply(); } }), ' On only')));
-        // Quick access: every layer on this map (click to turn off) and the last layers used (click to turn on), so nothing needs digging out of the groups.
+        // Quick access: every layer on this map (click to turn off), so nothing needs digging out of the groups.
         const flip = id => { const c = document.getElementById('lyr-' + id); if (c) c.click(); }, short = n => n.length > 30 ? n.slice(0, 29) + '…' : n;
-        const onNow = NS.Providers.filter(isOn), recent = recentIds().map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p)).slice(0, 6);
+        const onNow = NS.Providers.filter(isOn);
         if (onNow.length) dl.append(h('div', { class: 'chips', 'data-on-chips': '' }, h('span', { class: 'hint' }, 'On'), onNow.map(p => h('button', { class: 'chip on', title: 'Turn off ' + p.name, onclick: () => flip(p.id) }, short(p.name), h('span', { 'aria-hidden': 'true' }, ' ×')))));
-        if (recent.length) dl.append(h('div', { class: 'chips', 'data-recent-chips': '' }, h('span', { class: 'hint' }, 'Recent'), recent.map(p => h('button', { class: 'chip', title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), short(p.name)))));
-        // Popular: the layers most graphics start from, one click each (hidden once on, or already under Recent).
+        // Popular: the layers most graphics start from, one click each (hidden once on).
         const POPULAR = ['spc-d1-overview', 'nws-custom', 'radar-nexrad', 'ero-d1', 'model-hrrr-temp', 'nifc-fire'];
         const POP_LABEL = { 'spc-d1-overview': 'SPC Day 1 outlook', 'nws-custom': 'NWS alerts', 'radar-nexrad': 'Radar', 'ero-d1': 'Excessive rain Day 1', 'model-hrrr-temp': 'HRRR temperature', 'nifc-fire': 'Wildfire perimeters' };
-        const popular = POPULAR.map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p) && !recent.includes(p));
+        const popular = POPULAR.map(id => NS.Providers.find(p => p.id === id)).filter(p => p && p.mode !== 'none' && !isOn(p));
         if (popular.length) dl.append(h('div', { class: 'chips', 'data-popular-chips': '' }, h('span', { class: 'hint' }, 'Popular'), popular.map(p => h('button', { class: 'chip', 'data-popular': p.id, title: 'Turn on ' + p.name, onclick: () => flip(p.id) }, h('span', { 'aria-hidden': 'true' }, '+ '), POP_LABEL[p.id] || short(p.name)))));
         emptyHint.hidden = onNow.length > 0 || (state.features.features || []).length > 0;
         const remember = (det, key) => det.addEventListener('toggle', () => { if (!lyrUI.text.trim() && !lyrUI.onlyOn) lyrUI.open[key] = det.open; });
@@ -274,7 +271,7 @@
       }
       function layerRow(p) {
         const cfg = state.layers[p.id] || {}, st = NS.statusFor(state, p), tagCls = { ok: 'ok', error: 'err', stale: 'warn', loading: '', unavailable: '', idle: '', empty: 'warn', off: '' }[st.state];
-        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { if (e.target.checked) addRecent(p.id); state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
+        const cb = h('input', { type: 'checkbox', id: 'lyr-' + p.id, checked: !!cfg.on, disabled: p.mode === 'none', 'aria-label': p.name, onchange: async e => { state.layers[p.id] = Object.assign({ opacity: 0.85 }, state.layers[p.id], { on: e.target.checked }); const o = state.layerOrder.indexOf(p.id); if (e.target.checked && o < 0) { if (p.mode === 'image') state.layerOrder.unshift(p.id); else state.layerOrder.push(p.id); } if (!e.target.checked && o >= 0) state.layerOrder.splice(o, 1); changed = true;   // model images go under the vector layers
           if (e.target.checked && (p.mode.startsWith('geojson') || p.mode === 'image') && !state.layerData[p.id]) { await NS.fetchLayer(state, p.id, renderLeft); }
           scene.installOverlays(); renderLeft(); } });
         const row = h('div', { class: 'lyr' }, cb, h('div', {}, p.name, h('small', {}, p.attribution || ''), h('span', { class: 'tag ' + (tagCls || ''), style: 'margin-top:2px' }, st.text)),
