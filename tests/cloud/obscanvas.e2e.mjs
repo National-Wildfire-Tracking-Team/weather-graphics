@@ -2,7 +2,7 @@
    smart guides, group move + align, undo/redo, keyboard (nudge, delete, copy/paste, duplicate), right-click menu,
    inline text editing, floating toolbar, layer drag-and-drop, locking; tickers (crawl + flip) saved by the server, sent
    to the (simulated) OBS as NWTT element pages, and animating on that page.
-   Needs: local Supabase stack with migration 20261208200000_obs_scene_ticker, static server on :8765 (see README.md).
+   Needs: local Supabase stack with migration 20261208152556_obs_scene_ticker, static server on :8765 (see README.md).
    Run: node obscanvas.e2e.mjs */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { existsSync } from 'node:fs';

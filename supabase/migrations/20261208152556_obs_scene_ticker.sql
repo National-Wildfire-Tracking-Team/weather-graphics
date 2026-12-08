@@ -96,6 +96,4 @@ begin
 end $$;
 revoke all on function public.bc_obs_clean_layout(jsonb) from public, anon;
 grant execute on function public.bc_obs_clean_layout(jsonb) to authenticated;
-revoke all on function public.bc_obs_clean_layout(jsonb) from public, anon;
-grant execute on function public.bc_obs_clean_layout(jsonb) to authenticated;
 notify pgrst, 'reload schema';
