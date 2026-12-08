@@ -17,6 +17,21 @@
   // Sentinel Broadcast Mode (Phase 3 live map). Override with "sentinelUrl" in config.json (e.g. a deploy preview).
   L.sentinelBase = () => String(NS.config.sentinelUrl || 'https://app.nationalwildfiretrackingteam.org').replace(/\/+$/, '');
   L.sentinelControlUrl = sessionId => L.sentinelBase() + '/broadcast/control/' + encodeURIComponent(sessionId);
+  /* End a session when the show is over (bc_end_session). Administrators and the session's producers (creator, assigned
+     producer, controller or producer member) can end it without holding control. Returns true when it was ended. */
+  L.canEnd = (x, members) => { const C = NS.Cloud; if (!x || ['ended', 'archived'].includes(x.status) || !C.signedIn()) return false;
+    return C.can('admin') || (C.can('producer') && ([x.created_by, x.producer_id, x.controller_id].includes(C.user.id) || (members || []).some(m => m.user_id === C.user.id && m.session_role === 'producer'))); };
+  L.endSession = async function (x) {
+    const C = NS.Cloud, h = NS.ui.h;
+    const ok = await NS.ui.dialog('End session', h('div', { style: 'max-width:500px' },
+      h('p', {}, 'End "', h('b', {}, x.title), '" now that the broadcast is over?'),
+      h('p', { class: 'hint' }, 'The live graphic is cleared, every OBS output for it (graphics and live map) goes blank and its URLs stop working, Producer Deck links stop publishing, and nothing more can be taken live. The session stays in the list (read-only) so you can review it, archive it or delete it later.')),
+      [{ label: 'Cancel', value: false }, { label: 'End session', value: true, danger: true }]);
+    if (!ok) return false;
+    const r = await C.client.rpc('bc_end_session', { p_session: x.id, p_expected_version: x.version });
+    if (r.error) { NS.ui.toast(C.msg(r.error), 'err', 9000); return false; }
+    NS.ui.toast('Session ended. OBS outputs for it have stopped.', 'ok'); return true;
+  };
   /* The live map panel: Sentinel's map control, embedded here so this page is the one NWTT control center.
      Sentinel only lets this origin frame /broadcast/control/* (its broadcast-embed-headers edge function). The panel
      signs in with this page's session, passed by postMessage to Sentinel's exact origin only; it never refreshes the
@@ -254,7 +269,7 @@
     root.append(h('h2', {}, 'Sessions'), r.data.length ? h('table', { class: 't', id: 'sessionList' }, h('thead', {}, h('tr', {}, ['Session', 'Type', 'Status', 'Controller', 'On air', 'Updated', ''].map(x => h('th', {}, x)))),
       h('tbody', {}, r.data.map(s => h('tr', {}, h('td', {}, h('b', {}, s.title), s.incident_name ? h('div', { class: 'hint' }, s.incident_name) : null), h('td', {}, (TYPES.find(t => t[0] === s.broadcast_type) || [0, s.broadcast_type])[1]),
         h('td', {}, h('span', { class: 'tag ' + STATUS[s.status][1] }, STATUS[s.status][0])), h('td', {}, NS.CloudProjects.who(s.controller_id)), h('td', {}, s.live_revision_id ? 'graphic live' : '—'), h('td', {}, NS.ui.fmtDate(Date.parse(s.updated_at))),
-        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/scenes', 'data-open-scenes': s.id }, 'OBS scenes'), canDelete(s) ? [' ', deleteBtn(s)] : null))))) : h('div', { class: 'empty' }, C.can('admin', 'producer') ? 'No sessions yet. Create one above to start a broadcast.' : 'No sessions yet. A producer creates one for each broadcast; it shows up here.'),
+        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/scenes', 'data-open-scenes': s.id }, 'OBS scenes'), L.canEnd(s) ? [' ', h('button', { class: 'btn sm danger', 'data-end-session': s.id, title: 'End this broadcast: OBS outputs stop and nothing more can go live', onclick: async () => { if (await L.endSession(s)) NS.App.render(); } }, 'End')] : null, canDelete(s) ? [' ', deleteBtn(s)] : null))))) : h('div', { class: 'empty' }, C.can('admin', 'producer') ? 'No sessions yet. Create one above to start a broadcast.' : 'No sessions yet. A producer creates one for each broadcast; it shows up here.'),
       h('div', { class: 'btnrow', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)')));
     return root;
   };
@@ -379,8 +394,8 @@
       if (!isCtl() && !ended() && C.can('admin')) box.append(h('button', { class: 'btn danger', id: 'overrideBtn', onclick: () => act('You now control this session.', () => C.client.rpc('bc_transfer_control', { p_session: id, p_to: C.user.id, p_expected_version: S.version }), { title: 'Take control (override)', ok: 'Take control', danger: true, body: h('p', {}, 'Take control away from ' + CP().who(S.controller_id) + '? This is recorded in the audit log.') }) }, 'Take control (administrator override)'));
       const st = (to, label, danger, body) => h('button', { class: 'btn' + (danger ? ' danger' : ''), 'data-status': to, onclick: () => act('Session: ' + STATUS[to][0], () => C.client.rpc('bc_set_status', { p_session: id, p_status: to, p_expected_version: S.version }), { title: label, ok: label, danger, body: h('p', {}, body) }) }, label);
       const btns = { draft: [st('ready', 'Mark ready', false, 'Mark the session ready?')], ready: [], live: [st('interrupted', 'Mark interrupted', false, 'Mark the broadcast as interrupted? Outputs keep their current graphic.')], interrupted: [st('live', 'Resume', false, 'Mark the broadcast live again?')], ended: [st('archived', 'Archive', false, 'Archive this session?')], archived: [] }[S.status] || [];
-      if (!ended()) btns.push(st('ended', 'End session', true, 'End this broadcast? The live graphic is cleared, every OBS output URL is revoked, and nothing more can be published to it.'));
-      if (isCtl() || C.can('admin')) box.append(h('div', { class: 'btnrow' }, btns));
+      const endBtn = L.canEnd(S, state.members) ? h('button', { class: 'btn danger', 'data-status': 'ended', id: 'endSessionBtn', onclick: async () => { if (await L.endSession(S)) NS.App.render(); } }, 'End session') : null;
+      if (isCtl() || C.can('admin')) box.append(h('div', { class: 'btnrow' }, btns, endBtn)); else if (endBtn) box.append(h('div', { class: 'btnrow' }, endBtn));
       box.append(h('p', { class: 'hint' }, 'Started ' + (S.started_at ? NS.ui.fmtDate(Date.parse(S.started_at)) : '—') + (S.ended_at ? ' · ended ' + NS.ui.fmtDate(Date.parse(S.ended_at)) : '') + ' · producer ' + CP().who(S.producer_id) + ' · broadcaster ' + CP().who(S.broadcaster_id)));
       return box;
     }

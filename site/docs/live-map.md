@@ -18,7 +18,9 @@ Each session's graphics console (Preview → Take Live of Graphics Studio graphi
 2. A producer creates a session in **Live Map** (title, type, optional incident). The creator controls it.
 3. In the Studio, open **Session, people and control** and assign the other producers and map operators.
 
-**Deleting a session:** administrators, and the producer who created or runs a session, see **Delete** next to it in the Live Map session list. A session that is on air (or whose live map was taken live and not yet ended) can't be deleted: end it first. Deleting removes its live map, preview, members, graphics history and every OBS output URL and Producer Deck link for it. Graphics Studio projects, map presets, Deck layouts and OBS scene layouts are kept, and the deletion is recorded in the activity log.
+**Ending a session:** when the broadcast is over, press **End session** in the Live Map Studio header (or **End** in the session list, or **End session** in the graphics console). Administrators and any producer of the session can end it, even without holding control (e.g. after the controller has left). Ending clears the live graphic, makes every OBS output for the session (graphics and live map) go blank and stop working, stops Producer Deck links from publishing, and makes the session read-only. It stays in the list so you can review, archive or delete it.
+
+**Deleting a session:** administrators, and the producer who created or runs a session, see **Delete** next to it in the Live Map session list. A session that is on air (or whose live map was taken live and not yet ended) can't be deleted: end it first (see above). Deleting removes its live map, preview, members, graphics history and every OBS output URL and Producer Deck link for it. Graphics Studio projects, map presets, Deck layouts and OBS scene layouts are kept, and the deletion is recorded in the activity log.
 
 ## Running the map
 
