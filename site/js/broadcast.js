@@ -33,7 +33,7 @@
     { id: '09', name: '09 — Technical Standby', sources: ['Image: NWTT Technical Difficulties (full-screen)'] },
     { id: '10', name: '10 — Ending Coverage', sources: ['Image: NWTT Broadcast Ending (full-screen)'] }
   ];
-  const DOCS = { '': ['OBS Setup Guide', 'docs/obs-setup-guide.md'], onboarding: ['Broadcaster Onboarding', 'docs/broadcaster-onboarding.md'], live: ['Live Graphics (Browser Source)', 'docs/live-browser-source.md'], map: ['Live Map and Producer Deck', 'docs/live-map.md'], mapsetup: ['Live Map → OBS Setup', 'docs/live-map-obs-setup.md'] };
+  const DOCS = { '': ['OBS Setup Guide', 'docs/obs-setup-guide.md'], onboarding: ['Broadcaster Onboarding', 'docs/broadcaster-onboarding.md'], live: ['Live Graphics (Browser Source)', 'docs/live-browser-source.md'], map: ['Live Map and Producer Deck', 'docs/live-map.md'], mapsetup: ['Live Map → OBS Setup', 'docs/live-map-obs-setup.md'], reporters: ['Field Reporters', 'docs/field-reporters.md'] };
 
   /* Minimal Markdown → DOM for our own docs: headings, paragraphs, lists, tables, code, quotes, **bold**, `code`, links.
      Builds DOM nodes (no innerHTML), so document text can never inject markup. */

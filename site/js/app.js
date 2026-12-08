@@ -9,7 +9,7 @@
     ['animate', 'Animations', 'animation animate video mp4 gif sequence combine scenes loop story timeline model loop'],
     ['sep', 'Library'], ['projects', 'Projects', 'saved projects shared cloud import'], ['assets', 'Assets', 'asset library images logos photos upload'], ['exports', 'Export Center', 'export png jpeg history obs streamyard'],
     ['sep', 'Settings'], ['brand', 'Brand Settings', 'brand colors fonts logos mapbox token'], ['team', 'Team and permissions', 'team roles users approve cloud'],
-    ['sep', 'Live production'], ['scenes', 'OBS Scene Designer', 'obs scenes scene designer studio layout cameras camera map graphics text box title lower third clock logo image srt reporter stream build ticker crawl scroll scrolling news ticker slider headlines'], ['obs', 'OBS Setup Guide', 'obs live production broadcaster onboarding browser source'],
+    ['sep', 'Live production'], ['scenes', 'OBS Scene Designer', 'obs scenes scene designer studio layout cameras camera map graphics text box title lower third clock logo image srt reporter stream build ticker crawl scroll scrolling news ticker slider headlines'], ['obs', 'OBS Setup Guide', 'obs live production broadcaster onboarding browser source'], ['obs/reporters', 'Field Reporters', 'field reporter reporters correspondent phone larix srt relay stream ground remote live shot'],
     ['sep', 'Tools'], ['ext:plate-builder.html', 'Plate Builder (counties)', 'plate builder counties paint risk']
   ];
   /* Sections with sub-tabs: section -> [[sub, label, keywords]]. Old routes (#/models, #/weather, #/map, #/shared…) still work via ALIAS. */

@@ -65,6 +65,23 @@ check('a removed reporter disappears', (await A.locator('[data-reporter]').count
 // 4. graphics columns still work alongside (the panel doesn't break the console)
 check('graphics console still renders with the panel', await A.isVisible('#liveStatus') && await A.isVisible('#takeLive'));
 
+// 4b. the workflow guide and the admin-only Relay settings dialog
+check('a producer sees the "How it works" guide link but no Relay settings', await A.isVisible('#reportersGuide') && (await A.locator('#relaySettings').count()) === 0);
+await A.click('#reportersGuide'); await A.waitForSelector('.docview h1', { timeout: 15000 });
+check('the guide opens the Field Reporters workflow page', /Field reporters/i.test(await A.innerText('.docview h1')) && /Larix/.test(await A.innerText('.docview')), A.url());
+const D = await computer('admin');
+await D.goto(SITE + 'index.html#/live/' + session.id + '/graphics'); await D.waitForSelector('[data-reporter="jane-doe"]', { timeout: 15000 });
+await D.click('#relaySettings'); await D.waitForSelector('#relayReporters');
+check('Relay settings is prefilled from the current setup', (await D.inputValue('#relayBase')) === RELAY && /jane-doe \| Jane Doe/.test(await D.inputValue('#relayReporters')) && (await D.inputValue('#relayPass')) === '');
+await D.fill('#relayReporters', 'Bad Name!'); await D.click('dialog[aria-label="Field reporter relay"] .btn.primary');
+check('an invalid stream name is refused and the dialog stays open', /not a valid stream name/.test(await D.innerText('#relayMsg')) && await D.isVisible('#relayReporters'));
+await D.fill('#relayReporters', 'jane-doe | Jane Doe\nsam-field | Sam (Field)'); await D.click('dialog[aria-label="Field reporter relay"] .btn.primary');
+await D.waitForSelector('[data-reporter="sam-field"]', { timeout: 15000 }).catch(() => {});
+const rc = (await (await import('./env.mjs')).admin.from('relay_config').select('*').single()).data;
+check('saving with an empty password keeps the current one and stores the new list', rc && rc.preview_pass === PASS && rc.reporters.length === 2 && rc.reporters[1].label === 'Sam (Field)', rc && rc.reporters);
+check('the panel picks up the new reporter right away', (await D.locator('[data-reporter]').count()) === 2);
+await U.admin.c.rpc('gs_set_relay_config', { p_whep_base: RELAY, p_preview_user: 'preview', p_preview_pass: PASS, p_reporters: [{ name: 'jane-doe', label: 'Jane Doe' }] });
+
 // 5. an account waiting for approval never sees reporters (the console itself is closed to it)
 const O = await computer('outsider');
 await O.goto(SITE + 'index.html#/live/' + session.id + '/graphics'); await sleep(4000);
