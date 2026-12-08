@@ -234,10 +234,27 @@
         const x = await C.client.rpc('bc_create_session', { p_title: title.value, p_type: type.value, p_incident_name: inc.value || null, p_broadcaster: bc.value || null });
         x.error ? toast(C.msg(x.error), 'err') : (location.hash = '#/live/' + x.data.id); } }, 'Create session')));
     }
+    /* Delete: administrators, or the producer who created the session / is its producer. The server (bc_delete_session)
+       makes the real check and refuses while the session or its live map is on air. */
+    const canDelete = x => C.can('admin') || (C.can('producer') && [x.created_by, x.producer_id].includes(C.user.id));
+    const deleteBtn = x => {
+      const onAir = ['live', 'interrupted'].includes(x.status);
+      return h('button', { class: 'btn sm danger', 'data-delete-session': x.id, disabled: onAir, title: onAir ? 'This session is on air. End it first, then delete it.' : 'Delete this session',
+        onclick: async () => {
+          const ok = await NS.ui.dialog('Delete session', h('div', { style: 'max-width:500px' },
+            h('p', {}, 'Delete "', h('b', {}, x.title), '" for everyone? This cannot be undone.'),
+            h('p', { class: 'hint' }, 'Its live map, preview, members, graphics history and every OBS output URL and Producer Deck link for it stop working. Graphics Studio projects, map presets, Deck layouts and OBS scene layouts are kept. The deletion is recorded in the activity log.')),
+            [{ label: 'Cancel', value: false }, { label: 'Delete session', value: true, danger: true }]);
+          if (!ok) return;
+          const d = await C.client.rpc('bc_delete_session', { p_session: x.id, p_expected_version: x.version });
+          if (d.error) { toast(C.msg(d.error), 'err', 9000); return; }
+          toast('Session deleted.', 'ok'); NS.App.render();
+        } }, 'Delete');
+    };
     root.append(h('h2', {}, 'Sessions'), r.data.length ? h('table', { class: 't', id: 'sessionList' }, h('thead', {}, h('tr', {}, ['Session', 'Type', 'Status', 'Controller', 'On air', 'Updated', ''].map(x => h('th', {}, x)))),
       h('tbody', {}, r.data.map(s => h('tr', {}, h('td', {}, h('b', {}, s.title), s.incident_name ? h('div', { class: 'hint' }, s.incident_name) : null), h('td', {}, (TYPES.find(t => t[0] === s.broadcast_type) || [0, s.broadcast_type])[1]),
         h('td', {}, h('span', { class: 'tag ' + STATUS[s.status][1] }, STATUS[s.status][0])), h('td', {}, NS.CloudProjects.who(s.controller_id)), h('td', {}, s.live_revision_id ? 'graphic live' : '—'), h('td', {}, NS.ui.fmtDate(Date.parse(s.updated_at))),
-        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/scenes', 'data-open-scenes': s.id }, 'OBS scenes')))))) : h('div', { class: 'empty' }, C.can('admin', 'producer') ? 'No sessions yet. Create one above to start a broadcast.' : 'No sessions yet. A producer creates one for each broadcast; it shows up here.'),
+        h('td', {}, h('a', { class: 'btn sm primary', href: '#/live/' + s.id, 'data-open-map': s.id }, 'Live Map'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/graphics', 'data-open-graphics': s.id }, 'Graphics'), ' ', h('a', { class: 'btn sm', href: '#/live/' + s.id + '/scenes', 'data-open-scenes': s.id }, 'OBS scenes'), canDelete(s) ? [' ', deleteBtn(s)] : null))))) : h('div', { class: 'empty' }, C.can('admin', 'producer') ? 'No sessions yet. Create one above to start a broadcast.' : 'No sessions yet. A producer creates one for each broadcast; it shows up here.'),
       h('div', { class: 'btnrow', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: L.fallbackPack }, 'Download fallback holding cards (PNG)')));
     return root;
   };

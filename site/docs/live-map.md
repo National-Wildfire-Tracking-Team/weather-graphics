@@ -18,6 +18,8 @@ Each session's graphics console (Preview → Take Live of Graphics Studio graphi
 2. A producer creates a session in **Live Map** (title, type, optional incident). The creator controls it.
 3. In the Studio, open **Session, people and control** and assign the other producers and map operators.
 
+**Deleting a session:** administrators, and the producer who created or runs a session, see **Delete** next to it in the Live Map session list. A session that is on air (or whose live map was taken live and not yet ended) can't be deleted: end it first. Deleting removes its live map, preview, members, graphics history and every OBS output URL and Producer Deck link for it. Graphics Studio projects, map presets, Deck layouts and OBS scene layouts are kept, and the deletion is recorded in the activity log.
+
 ## Running the map
 
 1. **Prepare in the preview** (yellow frame, "PREVIEW — NOT ON AIR"). Pan and zoom the map, search a place (city, address or `lat, lon`), pick a region, switch the radar product or station, toggle layers, adjust opacity, choose the basemap and overlays, select a warning or a fire, and draw annotations. Every change is saved to the server as the session's shared preview; other producers see it, nothing goes on air.
