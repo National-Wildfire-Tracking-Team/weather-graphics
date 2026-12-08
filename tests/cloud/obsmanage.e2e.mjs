@@ -123,5 +123,16 @@ check('reconnected', await accept());
 check('live map and graphics now point at show two; scenes unchanged', inp('NWTT Live Map').settings.url.includes(S2) && inp('NWTT Live Graphics').settings.url.includes(S2) && !!scn('Radar') && !!scn('Host'));
 r = await admin.from('output_tokens').select('scope').eq('session_id', S2).is('revoked_at', null);
 check('show two has the OBS link plus fresh map + graphics outputs', ['graphics', 'map', 'obs'].every(x => r.data.some(t => t.scope === x)), r.data);
+// 7. the user's sequence in show two: reconnect, then update scenes, then switch OBS from the Producer Deck
+await P.page.evaluate(l => NS.ObsScenes.debug.open(l), layout('LATER'));
+await until(P.page, () => !document.querySelector('#osdSend').disabled && NS.ObsScenes.debug.obs().hasScene('Radar'), null, 20000);
+check('show two: update the scenes again', await send(/wants to update 2 scenes/) && await accept());
+await P.page.goto(SITE + 'deck.html?session=' + S2);
+check('Deck shows OBS connected after reconnect + update', await until(P.page, () => document.querySelector('#dkObsStatus') && /OBS connected/.test(document.querySelector('#dkObsStatus').textContent) && document.querySelector('#dkObs [data-obs-scene="Radar"]'), null, 30000),
+  await P.page.evaluate(() => document.querySelector('#dkObs') && document.querySelector('#dkObs').innerText));
+check('Deck scene buttons are enabled', await until(P.page, () => { const x = document.querySelector('#dkObs [data-obs-scene="Radar"]'); return x && !x.disabled; }, null, 15000),
+  await P.page.evaluate(() => ({ ctl: window.__nwttDeck && window.__nwttDeck.obs && window.__nwttDeck.obs().sync.isController(), why: window.__nwttDeck && window.__nwttDeck.obs().reason() })));
+await P.page.click('#dkObs [data-obs-scene="Radar"]').catch(() => {});
+check('clicking Radar on the Deck switches OBS', await until(O.page, () => window.__nwttObsBridge.state.program_scene === 'Radar' || window.__nwttObsBridge.state.preview_scene === 'Radar', null, 10000), obs.program);
 check('no page errors', !P.errs.length && !O.errs.length, P.errs.concat(O.errs));
 await b.close(); process.exit(summary() ? 1 : 0);

@@ -54,6 +54,8 @@ export function fakeObs(ws) {
       const s = scn(q.sceneName), it = s && s.items.find(i => i.sceneItemId === q.sceneItemId); if (!it) return bad(600, 'No scene items were found');
       s.items = s.items.filter(i => i !== it); gc(); ok(); return ev('SceneItemRemoved', { sceneName: q.sceneName, sceneItemId: q.sceneItemId });
     }
+    if (t === 'SetCurrentProgramScene') { if (!scn(q.sceneName)) return bad(600, 'No source was found'); obs.program = q.sceneName; ok(); return ev('CurrentProgramSceneChanged', { sceneName: q.sceneName }); }
+    if (t === 'SetCurrentPreviewScene') { if (!obs.studio) return bad(506, 'Studio mode is not active'); if (!scn(q.sceneName)) return bad(600, 'No source was found'); obs.preview = q.sceneName; ok(); return ev('CurrentPreviewSceneChanged', { sceneName: q.sceneName }); }
     bad(204, 'not simulated');
   });
 }
