@@ -108,19 +108,19 @@
       const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:';
       return !local && base === 'https://relay.nationalwildfiretrackingteam.org' ? location.origin + '/proxy/relay' : base;
     }
-    /* Administrators: relay address, preview login and the reporter list (gs_set_relay_config). An empty password keeps the current one. */
+    /* Administrators: relay address, read login and the reporter list (gs_set_relay_config). An empty password keeps the current one. */
     function relayDialog() {
       const inp = (id, v, ph, type) => h('input', { id, type: type || 'text', value: v || '', placeholder: ph || '', autocomplete: 'off', style: 'width:100%' });
       const base = inp('relayBase', (cfg && cfg.whep_base) || 'https://relay.nationalwildfiretrackingteam.org', 'https://relay.example.org');
-      const user = inp('relayUser', cfg && cfg.user, 'preview user');
+      const user = inp('relayUser', cfg && cfg.user, 'read user');
       const pass = inp('relayPass', '', cfg ? 'leave empty to keep the current password' : 'at least 16 characters', 'password');
       const reps = h('textarea', { id: 'relayReporters', rows: 6, style: 'width:100%;font-family:var(--mono, monospace)', placeholder: 'kyle-field | Kyle (Northern CA)' },
         cfg ? cfg.reporters.map(r => r.name + (r.label ? ' | ' + r.label : '')).join('\n') : '');
       const msg = h('p', { class: 'hint', id: 'relayMsg', role: 'status' }, '');
       const lab = (t, el, hint) => h('label', { style: 'display:block;margin-bottom:10px' }, h('b', {}, t), el, hint ? h('span', { class: 'hint' }, hint) : null);
       NS.ui.dialog('Field reporter relay', h('div', {},
-        h('p', { class: 'hint' }, 'The relay logins come from whoever runs the relay server. The preview login lets signed-in team members watch reporters here; phones and OBS use their own logins. ', h('a', { href: '#/obs/reporters' }, 'Field Reporters guide')),
-        lab('Relay address', base), lab('Preview user', user), lab('Preview password', pass),
+        h('p', { class: 'hint' }, 'Use the relay\'s read login, the same one OBS uses (whoever runs the relay server has it). Signed-in team members then watch reporters here. Never enter the publish login: that one is only for reporters\' phones. ', h('a', { href: '#/obs/reporters' }, 'Field Reporters guide')),
+        lab('Relay address', base), lab('Read user', user), lab('Read password', pass),
         lab('Reporters', reps, 'One per line: stream-name | Name shown to producers. Stream names: 3-32 characters, a-z, 0-9 and dashes.'), msg), [
         { label: 'Cancel' },
         { label: 'Save', primary: true, onclick: async () => {
@@ -132,8 +132,8 @@
             list.push({ name, label: label || name }); }
           const pw = pass.value || (cfg && cfg.pass) || '';
           if (!/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(base.value.trim().replace(/\/+$/, ''))) { msg.textContent = 'Relay address must look like https://relay.example.org (no path).'; return false; }
-          if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(user.value.trim())) { msg.textContent = 'Preview user: 3-32 characters, a-z, 0-9 and dashes.'; return false; }
-          if (pw.length < 16 || pw.length > 200) { msg.textContent = 'Preview password must be 16-200 characters.'; return false; }
+          if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(user.value.trim())) { msg.textContent = 'Read user: 3-32 characters, a-z, 0-9 and dashes.'; return false; }
+          if (pw.length < 16 || pw.length > 200) { msg.textContent = 'Read password must be 16-200 characters.'; return false; }
           msg.textContent = 'Saving…';
           const r = await C.client.rpc('gs_set_relay_config', { p_whep_base: base.value.trim().replace(/\/+$/, ''), p_preview_user: user.value.trim(), p_preview_pass: pw, p_reporters: list });
           if (r.error) { msg.textContent = C.msg(r.error); return false; }

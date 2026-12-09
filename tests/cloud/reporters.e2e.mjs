@@ -1,6 +1,6 @@
 /* Field reporters panel in Live Broadcast Control. The relay's WebRTC (WHEP) endpoint is simulated with Playwright
    routes (real video can't be tested here), so this checks the panel's behaviour: not configured, offline reporters,
-   a refused login, the preview login sent only to the relay, the list refreshing, and members-only access.
+   a refused login, the relay read login sent only to the relay, the list refreshing, and members-only access.
    Needs the local Supabase stack and the static site on :8765. */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { existsSync } from 'node:fs';
@@ -49,10 +49,10 @@ await A.reload(); await A.waitForSelector('[data-reporter="jane-doe"]', { timeou
 await A.waitForFunction(() => document.querySelector('[data-reporter-status="jane-doe"]')?.dataset.state === 'offline' && document.querySelector('[data-reporter-status="locked"]')?.dataset.state === 'login refused', null, { timeout: 20000 }).catch(() => {});
 check('one tile per reporter, with labels', (await A.locator('[data-reporter]').count()) === 2 && /Jane Doe/.test(await A.innerText('[data-reporter="jane-doe"]')));
 check('a reporter who is not streaming shows "offline"', (await A.getAttribute('[data-reporter-status="jane-doe"]', 'data-state')) === 'offline');
-check('a refused preview login is shown, not hidden', (await A.getAttribute('[data-reporter-status="locked"]', 'data-state')) === 'login refused');
+check('a refused relay login is shown, not hidden', (await A.getAttribute('[data-reporter-status="locked"]', 'data-state')) === 'login refused');
 const posts = whep.filter(x => x.method === 'POST');
 check('previews use WHEP: POST of an SDP offer to <relay>/<reporter>/whep', posts.some(x => x.url === RELAY + '/jane-doe/whep' && x.type === 'application/sdp'), posts.slice(0, 2));
-check('the preview login goes only to the relay (Basic auth)', posts.every(x => x.auth === 'Basic ' + Buffer.from('preview:' + PASS).toString('base64')));
+check('the read login goes only to the relay (Basic auth)', posts.every(x => x.auth === 'Basic ' + Buffer.from('preview:' + PASS).toString('base64')));
 const n0 = whep.filter(x => x.method === 'POST' && x.url.endsWith('/jane-doe/whep')).length; await sleep(15000);  // offline retry: ~6 s + offer/ICE time
 check('an offline reporter is retried automatically', whep.filter(x => x.method === 'POST' && x.url.endsWith('/jane-doe/whep')).length > n0);
 check('the panel is labelled as preview, not on air', /not on air/i.test(await A.innerText('#liveReporters h3')));

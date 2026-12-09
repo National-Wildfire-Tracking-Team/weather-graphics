@@ -15,17 +15,16 @@ A reporter in the field streams from a phone with **Larix Broadcaster**. The vid
 | 6. Put the reporter on air | Producer | Producer Deck → OBS panel → **07 — Correspondent** |
 
 ## 1. One-time setup (administrator)
-The relay runs on NWTT's own server (MediaMTX). Each reporter has a short **stream name** (for example `kyle-field`, letters, numbers and dashes). The relay has three logins:
+The relay runs on NWTT's own server (MediaMTX). Each reporter has a short **stream name** (for example `kyle-field`, letters, numbers and dashes). The relay has two logins:
 
-- **publish**: the phones use it to send video;
-- **read**: OBS uses it to take video;
-- **preview**: Graphics Studio uses it to show producers the live tiles.
+- **publish**: reporters' phones use it to send video. Give it only to reporters.
+- **read**: OBS and Graphics Studio's producer tiles use it to watch video. It can't send anything, so it's safe in OBS feed addresses and team scene layouts.
 
-Whoever runs the relay server has these logins. Give the publish login only to reporters and the read login only to broadcasters.
+They're kept apart so that someone who sees the read login (in an OBS address, for example) can't stream into a reporter's slot. Whoever runs the relay server has both logins (in its `mediamtx.yml`, under `authInternalUsers`).
 
 In Graphics Studio, an administrator opens any session's graphics console (**Live Map** tab → a session → **Graphics**) → **Field reporters** → **Relay settings…** and enters:
 - **Relay address**: `https://relay.nationalwildfiretrackingteam.org`
-- **Preview login**: user name and password (16 characters or more)
+- **Read login**: the relay's read user name and password (the password must be 16 characters or more)
 - **Reporters**: one per line, `stream-name | Name shown to producers` (for example `kyle-field | Kyle (Northern CA)`)
 
 Signed-in team members then see the tiles. To change settings later, leave the password empty to keep the current one.
@@ -56,7 +55,7 @@ Graphics console → **Field reporters** panel, one tile per reporter:
 | **LIVE** | Streaming. Resolution, frame rate and bitrate are shown under the video |
 | **LIVE · weak signal** | Under 300 kbps: expect blocky video. Ask the reporter to move or switch to 720p |
 | **offline** | The reporter isn't streaming. The tile retries by itself every few seconds |
-| **login refused** | The preview login in Relay settings is wrong |
+| **login refused** | The read login in Relay settings is wrong |
 | **relay unreachable** | The relay server isn't answering. Tell the administrator |
 
 **Unmute** lets you listen on your own computer only. The panel is never on air.
