@@ -8,7 +8,7 @@ A reporter in the field streams from a phone with **Larix Broadcaster**. The vid
 | Step | Who | Where |
 |---|---|---|
 | 1. Relay and reporter list | Administrator | Graphics console → Field reporters → **Relay settings…** |
-| 2. Phone set up once | Reporter | Larix Broadcaster on the phone |
+| 2. Phone set up once | Administrator + reporter | **Phone setup…** QR code → Larix Broadcaster on the phone |
 | 3. Go live from the field | Reporter | Larix → record button |
 | 4. Check the shot | Producer | Graphics console → **Field reporters** panel |
 | 5. Reporter feed in OBS | Broadcaster | Scene designer **Reporter / SRT feed**, or OBS **Media Source** |
@@ -35,6 +35,9 @@ In Graphics Studio, an administrator opens any session's graphics console (**Liv
 Signed-in team members then see the tiles. To change settings later, leave the password empty to keep the current one. A reporter must be listed both here and on the relay (above).
 
 ## 2. Reporter: set up Larix Broadcaster once
+**Easiest (one scan):** an administrator opens **Field reporters → Phone setup…**, picks the reporter, types the reporter's password and the SRT passphrase, and clicks **Make QR code**. Send the QR code (or **Copy link**) to the reporter privately. On the phone: install **Larix Broadcaster**, scan the QR code with the camera (or open the link on the phone) and tap **Import**. Done: skip to step 3. Nothing typed into Phone setup is saved.
+
+**By hand** (if the QR code doesn't work):
 1. Install **Larix Broadcaster** (free, iOS and Android).
 2. **Settings → Connections → New connection**:
    - **Name**: `NWTT`

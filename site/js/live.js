@@ -9,6 +9,12 @@
   // Categories whose graphics carry time-sensitive public-safety information: they get an expiry and a stale limit by default.
   const TIME_SENSITIVE = /safety|severe|tropical|breaking|evac|incident|wildfire/i;
   const L = NS.Live = { TIME_SENSITIVE };
+  /* Larix Broadcaster "Grove" setup link for one reporter (used by Phone setup in the Field reporters panel). */
+  L.larixLink = ({ host, name, label, password, passphrase, latency }) => {
+    const e = encodeURIComponent, p = (k, v) => 'conn[][' + k + ']=' + e(v);
+    return 'larix://set/v1?' + [p('url', 'srt://' + host + ':8890'), p('name', 'NWTT ' + (label || name)), p('srtmode', 'c'), p('srtstreamid', 'publish:' + name + ':' + name + ':' + password),
+      p('srtpass', passphrase), p('srtlatency', String(latency || 2000)), p('active', 'on'), p('overwrite', 'on')].join('&');
+  };
   const fmtT = t => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '—';
   const ago = t => { if (!t) return 'never'; const s = Math.round((Date.now() - new Date(t)) / 1000); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
   const b64 = blob => new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
@@ -49,6 +55,7 @@
       h('div', { class: 'row', style: 'justify-content:space-between;align-items:center' },
         h('h3', {}, 'Field reporters ', h('span', { class: 'tag' }, 'preview · not on air')),
         h('div', { class: 'row' }, h('a', { class: 'btn sm', id: 'reportersGuide', href: '#/obs/reporters', title: 'How reporters connect: phone → relay → OBS' }, 'How it works'),
+          C.can('admin') ? h('button', { class: 'btn sm', id: 'phoneSetup', title: 'Make a QR code that sets up a reporter\'s phone (Larix Broadcaster) in one scan', onclick: () => phoneSetupDialog() }, 'Phone setup…') : null,
           C.can('admin') ? h('button', { class: 'btn sm', id: 'relaySettings', onclick: () => relayDialog() }, 'Relay settings…') : null)), note, grid);
     const tiles = new Map(); let cfg = null, stopped = false, listTimer = null;
     const iceDone = pc => new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); const t = setTimeout(res, 2500);
@@ -107,6 +114,40 @@
     function whepBase(base) {
       const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:';
       return !local && base === 'https://relay.nationalwildfiretrackingteam.org' ? location.origin + '/proxy/relay' : base;
+    }
+    /* Administrators: one QR code / link that sets up a reporter's phone in Larix Broadcaster ("Larix Grove" import link,
+       larix://set/v1?conn[][…]). Built in this browser only: the password and passphrase typed here are never saved or sent. */
+    const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', QR_SRI = 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k';
+    const loadQr = () => window.qrcode ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = QR_LIB; s.integrity = QR_SRI; s.crossOrigin = 'anonymous'; s.onload = res; s.onerror = () => rej(new Error('Could not load the QR code library.')); document.head.appendChild(s); });
+    async function phoneSetupDialog() {
+      const reps = (cfg && cfg.reporters) || [];
+      const host = cfg && cfg.whep_base ? cfg.whep_base.replace(/^https:\/\//, '').replace(/:\d+$/, '') : 'relay.nationalwildfiretrackingteam.org';
+      const sel = h('select', { id: 'phoneRep', style: 'width:100%' }, reps.map(r => h('option', { value: r.name }, (r.label || r.name) + ' (' + r.name + ')')));
+      const pw = h('input', { id: 'phonePass', type: 'password', autocomplete: 'off', style: 'width:100%', placeholder: 'the reporter\'s own relay password' });
+      const pp = h('input', { id: 'phonePassphrase', type: 'password', autocomplete: 'off', style: 'width:100%', placeholder: 'the relay\'s SRT passphrase' });
+      const out = h('div', { id: 'phoneOut', style: 'text-align:center' }), msg = h('p', { class: 'hint', role: 'status' }, '');
+      const lab = (t, el) => h('label', { style: 'display:block;margin-bottom:10px' }, h('b', {}, t), el);
+      const make = async () => {
+        out.textContent = ''; msg.textContent = '';
+        if (!sel.value) { msg.textContent = 'Add the reporter in Relay settings first.'; return; }
+        if (!pw.value || !pp.value) { msg.textContent = 'Enter the reporter\'s password and the passphrase.'; return; }
+        try { await loadQr(); } catch (e) { msg.textContent = e.message; return; }
+        const rep = reps.find(r => r.name === sel.value), link = L.larixLink({ host, name: rep.name, label: rep.label, password: pw.value, passphrase: pp.value });
+        const q = window.qrcode(0, 'M'); q.addData(link); q.make();
+        const img = h('img', { id: 'phoneQr', src: q.createDataURL(6, 4), alt: 'Larix setup QR code for ' + (rep.label || rep.name), style: 'width:260px;height:260px;image-rendering:pixelated;background:#fff;border-radius:6px' });
+        out.append(img,
+          h('p', { class: 'hint', style: 'text-align:left' }, h('b', {}, 'On the reporter\'s phone: '), 'install Larix Broadcaster, then scan this with the phone\'s camera (or open the link below on the phone) and tap Import. The connection is added and ticked, ready to stream.'),
+          h('div', { class: 'row', style: 'justify-content:center;gap:6px' },
+            h('button', { class: 'btn sm', id: 'phoneCopy', onclick: async () => { try { await navigator.clipboard.writeText(link); msg.textContent = 'Link copied. Send it privately (it contains the password).'; } catch (e) { msg.textContent = 'Copy failed: ' + e.message; } } }, 'Copy link'),
+            h('a', { class: 'btn sm', href: img.src, download: 'larix-' + rep.name + '.gif' }, 'Download QR')),
+          h('p', { class: 'hint', style: 'text-align:left' }, 'Send it privately (a direct message, never a group chat): anyone with it can stream as this reporter. It is not saved anywhere.'));
+      };
+      NS.ui.dialog('Phone setup (Larix Broadcaster)', h('div', {},
+        h('p', { class: 'hint' }, 'Makes one QR code that sets up a reporter\'s phone. The reporter needs a login on the relay first (see the ', h('a', { href: '#/obs/reporters' }, 'Field Reporters guide'), ').'),
+        lab('Reporter', sel), lab('Reporter\'s password', pw), lab('SRT passphrase', pp),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', id: 'phoneMake', onclick: make }, 'Make QR code')), msg, out),
+        [{ label: 'Close' }], { width: 'min(520px, 94vw)' });
+      if (!cfg) { try { const r = await C.client.rpc('gs_relay_preview'); if (!r.error && r.data) { cfg = r.data; sel.replaceChildren(...cfg.reporters.map(r => h('option', { value: r.name }, (r.label || r.name) + ' (' + r.name + ')'))); } } catch (e) {} }
     }
     /* Administrators: relay address, read login and the reporter list (gs_set_relay_config). An empty password keeps the current one. */
     function relayDialog() {
