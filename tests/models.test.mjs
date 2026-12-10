@@ -1,6 +1,6 @@
 import { launch, check, summary } from './lib.mjs';
 import { writeFileSync } from 'node:fs';
-// HRRR / GFS fields read live from NOAA Open Data on AWS: run discovery, GRIB2 decode, Model Forecasts page, Map Studio controls, value labels, export, and adding model data to any graphic from the editor.
+// HRRR / RRFS / GFS fields read live from NOAA Open Data on AWS: run discovery, GRIB2 decode, Model Forecasts page, Map Studio controls, value labels, export, and adding model data to any graphic from the editor.
 const { b, page, errs } = await launch();
 const ev = (fn, a) => page.evaluate(fn, a);
 console.log('NOAA models on AWS');
@@ -15,13 +15,22 @@ check('HRRR GRIB2 decoded on its 1799x1059 Lambert grid', hr.grid.join() === 'la
 check('point value is a plausible gust (0-150 mph)', hr.v >= 0 && hr.v < 150, hr.v);
 const gfs = await ev(async () => { const p = NS.Providers.find(x => x.id === 'model-gfs-temp'); const d = await p.fetch({ fhr: 24 }); return { meta: d.meta, img: d.tiles[0].image.slice(0, 16), c: d.coordinates, n: d.tiles.length, tc: d.tiles.every(t => t.coordinates.length === 4) }; });
 check('GFS 2 m temperature F24 renders to georeferenced image patches', gfs.meta.fhr === 24 && /^data:image\/(webp|png)/.test(gfs.img) && gfs.n >= 1 && gfs.tc, { n: gfs.n, img: gfs.img });
+const rr = await ev(async () => {
+  const run = await NS.Models.latestRun('rrfs'), fld = await NS.Models.loadField('rrfs', 'refc', run, 1), t = await NS.Models.loadField('rrfs', 'temp', run, 1);
+  const p = NS.Providers.find(x => x.id === 'model-rrfs-qpf'), d = await p.fetch({ fhr: 6, noAws: true });
+  return { run, age: (Date.now() - run) / 3600000, hrs: NS.Models.MODELS.rrfs.hours(run).length - 1, grid: [fld.grid.type, fld.grid.ni, fld.grid.nj], inv: fld.meta.inv, okc: NS.Models.value(t, -97.5, 35.5), n: d.tiles.length, fhr: d.meta.fhr };
+});
+console.log('   ', JSON.stringify(rr));
+check('latest RRFS run found on AWS (noaa-rrfs-ops-pds, within 12 h, 18 or 84 hours)', rr.age > 0 && rr.age < 12 && [18, 84].includes(rr.hrs), rr);
+check('RRFS composite reflectivity decoded on the 3 km Lambert grid', rr.grid.join() === 'lambert,1799,1059' && /^REFC:entire atmosphere/.test(rr.inv), rr);
+check('RRFS 2 m temperature plausible and total precipitation F06 renders', rr.okc > -40 && rr.okc < 120 && rr.fhr === 6 && rr.n >= 1, rr);
 check('GFS has no snowfall field (not invented from a snow ratio)', await ev(() => !NS.Providers.some(p => p.id === 'model-gfs-snow')));
 const rot = await ev(async () => { const run = await NS.Models.latestRun('hrrr'), a = await NS.Models.loadField('hrrr', 'rot', run, 2), c = await NS.Models.loadField('hrrr', 'rot', run, 5);
   let mono = true; for (let i = 0; i < c.values.length; i++) if (c.values[i] < a.values[i]) { mono = false; break; }
   return { mono, inv: c.meta.inv, grid: c.grid.ni + 'x' + c.grid.nj, gfs: NS.Providers.some(p => p.id === 'model-gfs-rot'), f0: await NS.Models.loadField('hrrr', 'rot', run, 0).then(() => 'loaded', e => e.message) }; });
 check('HRRR rotation tracks = running max of 2-5 km updraft helicity from F01 (never less at a later hour)', rot.mono && /^MXUPHL 2-5 km: highest of the hourly maxima F01–F05$/.test(rot.inv) && rot.grid === '1799x1059', rot);
-check('rotation tracks are HRRR-only and start at F01', !rot.gfs && /starts at forecast hour 1/.test(rot.f0), rot.f0);
-check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,HRRR,GFS,GFS,GFS,GFS'));
+check('rotation tracks are not offered for GFS and start at F01', !rot.gfs && /starts at forecast hour 1/.test(rot.f0), rot.f0);
+check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,HRRR,RRFS,RRFS,RRFS,RRFS,RRFS,RRFS,GFS,GFS,GFS,GFS'));
 
 console.log('Weather data › Model Forecasts page');
 await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });
@@ -57,21 +66,21 @@ await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects(
 const png = await ev(async () => { const r = await NS.Export.render(NS.App.editor.ed.syncProject(), { format: 'png', scale: 1 }); const u8 = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return { b64: btoa(s), warn: r.warnings || [] }; });
 writeFileSync(process.env.SHOT || '/tmp/model-graphic.png', Buffer.from(png.b64, 'base64'));
 check('model graphic exports at 1920x1080', png.b64.length > 10000, png.warn);
-console.log('Add HRRR / GFS data to any graphic (editor)');
+console.log('Add HRRR / RRFS / GFS data to any graphic (editor)');
 await page.evaluate(() => { location.hash = '#/new/blank'; }); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas'); await page.waitForTimeout(600);
 const openDlg = async () => { await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option[value=latest]:not(:has-text("looking"))', { state: 'attached', timeout: 60000 }); };
 await openDlg(); await page.click('input[data-mode=values]'); await page.fill('#mdPlaces', 'Nashville, TN\nMemphis, TN');
-await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 90000 });
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / RRFS / GFS data"]', { state: 'detached', timeout: 90000 });
 const vt = await ev(() => NS.App.editor.ed.canvas.getObjects().filter(o => o.type === 'textbox').map(o => [o.name, o.text]));
 check('values at places inserted as text from the model grid', vt.some(([n, t]) => /^HRRR temperature values · \d\dZ HRRR F01$/.test(n) && /^NASHVILLE  -?\d+°F\nMEMPHIS  -?\d+°F$/.test(t)), vt);
 check('source line names model, run, hour and valid time', vt.some(([n, t]) => n === 'Model source line' && /^HRRR TEMPERATURE · \d\dZ RUN · F01 · VALID /.test(t)), vt);
 await openDlg(); await page.click('input[data-mode=values]'); await page.fill('#mdPlaces', 'Honolulu, HI');
-await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForTimeout(6000);
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] .btn.primary'); await page.waitForTimeout(6000);
 check('a place outside the HRRR grid is reported, not filled in', /outside the HRRR grid|Could not find/.test(await page.locator('#mdStatus').innerText()));
-await page.click('dialog[aria-label="Add HRRR / GFS data"] button:has-text("Cancel")');
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] button:has-text("Cancel")');
 await openDlg(); await page.selectOption('#mdModel', 'gfs'); await page.waitForSelector('#mdRun option[value=latest]:has-text("GFS")', { state: 'attached', timeout: 60000 });
 await page.selectOption('#mdField', 'qpf'); await page.selectOption('#mdRegion', 'Southeast');
-await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / RRFS / GFS data"]', { state: 'detached', timeout: 120000 });
 await page.waitForFunction(() => { const m = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame'); const e = m && NS.mapImages.get(m.id); return e && e.status === 'ok'; }, null, { timeout: 90000 });
 const ml = await ev(() => { const st = NS.App.editor.ed.canvas.getObjects().find(o => o.type === 'MapFrame').mapState; return { order: st.layerOrder, cb: NS.colorbars(st).map(c => c.title + ' | ' + c.sub) }; });
 check('GFS precipitation added as a map layer with its color bar', ml.order[0] === 'model-gfs-qpf' && /^TOTAL PRECIPITATION \(IN\) \| \d\dZ GFS · F01 · VALID /.test(ml.cb[0] || ''), ml);

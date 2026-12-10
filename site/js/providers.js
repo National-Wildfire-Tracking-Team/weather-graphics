@@ -669,7 +669,7 @@
     cpcOutlook('cpc-814-temp', 'CPC 8-14 Day Temperature Outlook', 'cpc_8_14_day_outlk', 0, 'temperature'),
     cpcOutlook('cpc-814-precip', 'CPC 8-14 Day Precipitation Outlook', 'cpc_8_14_day_outlk', 1, 'precipitation'),
     nhcTwo(),
-    ...(NS.ModelProviders || []),   // HRRR / GFS fields from NOAA Open Data on AWS (js/models.js)
+    ...(NS.ModelProviders || []),   // HRRR / RRFS / GFS fields from NOAA Open Data on AWS (js/models.js)
     // Declared but intentionally unconfigured: shown as "Not configured" until a verified source is added.
     // Checked 2026-10-12: NOAA NDFD temperature MapServer is stale (time extent ends 2025-08-28); FEMA NFHL flood zones export rendered
     // blank in testing and is zoom-limited; no national authoritative wind-grid, evacuation-zone or historical-track service was found.
@@ -694,7 +694,7 @@
     ['WPC/CPC Hazards Outlooks', [['Week-ahead hazards', /^hazards-outlook$/]]],
     ['CPC Extended Outlooks', [['6-10 Day', /^cpc-610-/], ['8-14 Day', /^cpc-814-/]]],
     ['NHC Tropical', [['Active storms', /^nhc-tropical$/], ['7-Day Outlook', /^nhc-two7$/]]],
-    ['NOAA Models (AWS)', [['HRRR', /^model-hrrr-/], ['GFS', /^model-gfs-/]]],
+    ['NOAA Models (AWS)', [['HRRR', /^model-hrrr-/], ['RRFS', /^model-rrfs-/], ['GFS', /^model-gfs-/]]],
     ['NWS Alerts', [['Warnings', /^nws-(tornado|svr|ffw|flood)$/], ['Any alert type', /^nws-custom$/]]],
     ['Radar', [['Radar', /^radar-/]]],
     ['Fire incidents', [['Perimeters', /^nifc-/], ['Burn scars', /^burn-\d{4}$/], ['Evacuations', /^evac-zones$/]]],

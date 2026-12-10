@@ -15,7 +15,7 @@
   /* Sections with sub-tabs: section -> [[sub, label, keywords]]. Old routes (#/models, #/weather, #/map, #/shared…) still work via ALIAS. */
   const SECTIONS = {
     new: [['blank', 'Blank canvas', 'blank size preset custom'], ['map', 'Map graphic', 'interactive map studio region basemap data layers']],
-    data: [['today', "Today's Risks", 'today risks risk selector day 1 severe tornado hail wind flash flood fire weather dry thunderstorms winter snow ice tropical warnings now all risks'], ['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['models', 'Model Forecasts (HRRR / GFS)', 'model hrrr gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
+    data: [['today', "Today's Risks", 'today risks risk selector day 1 severe tornado hail wind flash flood fire weather dry thunderstorms winter snow ice tropical warnings now all risks'], ['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['models', 'Model Forecasts (HRRR / RRFS / GFS)', 'model hrrr rrfs gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
     templates: [['all', 'All', 'template library'], ['weather', 'Weather', 'forecast severe tropical weather maps'], ['news', 'Breaking news', 'breaking news safety headline'], ['broadcast', 'Broadcast', 'lower third bug strap nwtt kit obs'], ['social', 'Social media', 'instagram facebook youtube x story']],
     projects: [['local', 'In this browser', 'saved projects local'], ['shared', 'Shared (cloud)', 'shared cloud team projects']]
   };
@@ -76,7 +76,7 @@
     const go = href => () => { location.hash = href; };
     const tasks = [['Today\'s risk map', 'Every SPC / WPC / NHC risk and NWS warning in effect today. Tick the risks, get a finished map.', go('#/data/today'), 'primary'],
       ['NWS alert graphic', 'Pick an active warning, watch or advisory and turn it into an on-air graphic.', go('#/data/alerts')],
-      ['Forecast map (HRRR / GFS)', 'Model temperature, wind gusts, radar, rain or snow as a ready map.', go('#/data/models')],
+      ['Forecast map (HRRR / RRFS / GFS)', 'Model temperature, wind gusts, radar, rain or snow as a ready map.', go('#/data/models')],
       ['Week-ahead hazards', '5–7 day outlook overview from SPC, WPC and CPC.', go('#/data/hazards')],
       ['Map from scratch', 'Choose a region and basemap, then add layers and draw.', go('#/new/map')],
       ['From a template', 'Breaking news, lower thirds, social posts and more.', go('#/templates/all')],
@@ -88,7 +88,7 @@
     const where = [['#/animate', 'Animations', 'Combine graphics and model loops into an MP4 video or GIF.'], ['#/projects', 'Projects', 'Everything you saved in this browser, plus shared cloud projects.'], ['#/assets', 'Assets', 'Logos, photos and images to reuse.'],
       ['#/headlines', 'WX Headlines', 'Today\'s and tomorrow\'s hazards and active alerts, with on-air text.'], ['#/incidents', 'Incident Detection', 'New fires, evacuations and social chatter.'], ['#/live', 'Live Map', 'Live broadcast map, Producer Deck and OBS outputs; graphics take-live per session.']];
     root.append(h('h2', {}, 'More tools'), h('div', { class: 'wheregrid' }, where.map(([href, t, d]) => h('a', { class: 'where', href }, h('b', {}, t), h('span', {}, d)))),
-      h('p', { class: 'hint' }, 'Can\'t find something? Type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). Weather data (HRRR / GFS) can also be added to any graphic in the editor: Add → Weather data.'));
+      h('p', { class: 'hint' }, 'Can\'t find something? Type in "Find a page or tool…" at the top of the sidebar (e.g. "hrrr", "lower third", "obs"). Weather data (HRRR / RRFS / GFS) can also be added to any graphic in the editor: Add → Weather data.'));
     const fav = [...NS.Templates.list.filter(t => f.ids.includes(t.id))]; const ut = (await NS.Store.all('templates').catch(() => [])).filter(t => f.ids.includes(t.id)); const favs2 = fav.concat(ut);
     root.append(h('h2', {}, 'Favorite templates'), favs2.length ? h('div', { class: 'grid' }, favs2.slice(0, 6).map(t => tplCard(t, f))) : h('div', { class: 'empty' }, 'Star a template in the Template Library to pin it here.'));
     const counts = Object.entries(usage.counts || {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -152,7 +152,7 @@
   }
   const tplPages = {
     all: () => gallery('Template Library', 'All templates, including the ones you saved from projects.', null),
-    weather: () => gallery('Weather Graphics', 'Forecast panels, weather maps, severe weather and tropical templates. Sample content is flagged and must be replaced before publishing; live layers only appear when their source returns data.', ['weather', 'severe', 'tropical'], h('div', { class: 'hint', style: 'margin-bottom:10px' }, 'Controls for forecast/valid time, units, legend, attribution, title and accent colour are in each project\'s Fields tab; map layers and region are in Map Studio. HRRR / GFS model data can be added to any graphic from the editor: Add → Weather data.')),
+    weather: () => gallery('Weather Graphics', 'Forecast panels, weather maps, severe weather and tropical templates. Sample content is flagged and must be replaced before publishing; live layers only appear when their source returns data.', ['weather', 'severe', 'tropical'], h('div', { class: 'hint', style: 'margin-bottom:10px' }, 'Controls for forecast/valid time, units, legend, attribution, title and accent colour are in each project\'s Fields tab; map layers and region are in Map Studio. HRRR / RRFS / GFS model data can be added to any graphic from the editor: Add → Weather data.')),
     news: () => gallery('Breaking News Graphics', 'Full-screen headline, alert, location and chart graphics. Edit headlines and fields without rebuilding the design.', ['breaking', 'safety', 'general']),
     broadcast: () => gallery('Broadcast Graphics', 'Lower thirds, bugs, straps, cards and presenter overlays. Transparent templates export as true transparent PNG.', ['broadcast'], NS.Broadcast.kitTable()),
     social: () => gallery('Social Media Graphics', 'Facebook, Instagram, YouTube, X and web formats. Use Canvas → "Create variant" inside a project to make another aspect ratio without touching the original.', ['social'])

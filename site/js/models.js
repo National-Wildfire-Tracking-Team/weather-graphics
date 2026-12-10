@@ -1,4 +1,4 @@
-/* NOAA model fields (HRRR, GFS) read straight from the NOAA Open Data buckets on AWS (public, CORS-enabled S3; no key, no AWS account).
+/* NOAA model fields (HRRR, RRFS, GFS) read straight from the NOAA Open Data buckets on AWS (public, CORS-enabled S3; no key, no AWS account).
    For one field the browser reads the run's .idx inventory, fetches only that GRIB2 message with an HTTP Range request (about 0.2-1.3 MB),
    decodes it (js/grib2.js), converts units and colors it into an image aligned to Web Mercator.
    Model output is a forecast, never observations: the run, forecast hour and valid time travel with every snapshot and legend. */
@@ -192,7 +192,7 @@
     const hours = []; for (let k = 1; k <= fhr; k++) hours.push(trackHour(T, mid, fid, run, k));
     const got = await Promise.all(hours), B = T.base, acc = new Float32Array(B.n);
     for (const i of B.nan) acc[i] = NaN;
-    for (const g of got) { if (g.n !== B.n) throw new Error('HRRR grid changed between hours.'); for (let j = 0; j < g.idx.length; j++) { const i = g.idx[j]; if (g.val[j] > acc[i]) acc[i] = g.val[j]; } }
+    for (const g of got) { if (g.n !== B.n) throw new Error(MODELS[mid].name + ' grid changed between hours.'); for (let j = 0; j < g.idx.length; j++) { const i = g.idx[j]; if (g.val[j] > acc[i]) acc[i] = g.val[j]; } }
     const fld = { grid: B.grid, values: acc, refTime: B.refTime, discipline: B.discipline,
       meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'MXUPHL 2-5 km: highest of the hourly maxima F01–F' + pad(fhr, 2), track: true } };
     T.out.set(fhr, fld); while (T.out.size > 3) T.out.delete(T.out.keys().next().value);
@@ -248,7 +248,7 @@
     NS.ModelProviders.push({
       id: 'model-' + M.id + '-' + fid, name: M.name + ' ' + F.name.toLowerCase(), mode: 'image', model: M.id, field: fid, style: {},
       supplies: M.long + ' forecast ' + F.name.toLowerCase() + ' (' + F.units + '), one forecast hour of one run, read from NOAA Open Data on AWS.',
-      attribution: M.attribution, updateFreq: M.id === 'hrrr' ? 'New run every hour (about 50 min after the hour)' : 'New run every 6 hours (about 3.5-5 h after 00/06/12/18Z)', staleAfter: (M.id === 'hrrr' ? 3 : 12) * HOUR,
+      attribution: M.attribution, updateFreq: M.updateFreq, staleAfter: M.staleAfter,
       limitations: 'Model forecast, not observations: one run, one forecast hour. The run, forecast hour and valid time are stored with the graphic and shown in the legend. The image is frozen when fetched; press Refresh (or pick another hour) to update. Values are interpolated from the model grid.',
       colorbar: () => ({ title: F.title, scale: SCALES[F.scale], scaleId: F.scale }),
       describe: d => d && d.meta ? fmtRun(M.id, d.meta.run) + ' · ' + C.stepLabel(d.meta.fhr, d.meta.min) + ' · valid ' + fmtValid(d.meta.valid) : '',
