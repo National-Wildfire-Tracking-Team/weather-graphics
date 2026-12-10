@@ -1,6 +1,6 @@
 /* OBS scene designer: live NWS warning bar + new-warning banner e2e. Added from the designer toolbar, set up in the
    properties panel (warnings, states, speed / time on screen), saved and validated by the server (migration
-   20261210032536_obs_warning_elements), sent to the (simulated) OBS as NWTT element pages, and drawn on those pages from
+   20261210151813_obs_warning_elements), sent to the (simulated) OBS as NWTT element pages, and drawn on those pages from
    the NWS API (answered here from tests/fixtures/nws-warnings.json, moved to "now").
    Needs: local Supabase stack, static server on :8765 (see README.md). Run: node obswarn.e2e.mjs */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
