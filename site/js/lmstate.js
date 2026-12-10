@@ -61,8 +61,10 @@
   LM.MOSAIC_PRODUCTS = [['reflectivity', 'Reflectivity'], ['rate', 'Precipitation rate'], ['rain1h', '1-hour rainfall'], ['rain3h', '3-hour rainfall'], ['rainTotal', 'Storm total rainfall'], ['echoTops', 'Echo tops'], ['vil', 'Vertically integrated liquid']];
   LM.DIRECT_PRODUCTS = [];
   LM.SITE_PRODUCTS = [['reflectivity', 'Base reflectivity', 'REF'], ['srv', 'Storm-relative velocity', 'SRV'], ['hhc', 'Hydrometeor classification', 'HC'], ['echoTops', 'Echo tops', 'TOPS'], ['vil', 'Vertically integrated liquid', 'VIL'], ['rate', 'Precipitation rate', 'RATE'], ['rain1h', '1-hour rainfall', '1H RAIN'], ['rain3h', '3-hour rainfall', '3H RAIN'], ['rainTotal', 'Storm total rainfall', 'TOTAL'], ['velocity', 'Base velocity', 'VEL'], ['cc', 'Correlation coefficient', 'CC'], ['zdr', 'Differential reflectivity', 'ZDR']];
-  /* Future radar: HRRR simulated composite reflectivity (model forecast, never labelled as observed radar). */
-  LM.FUTURE_PRODUCTS = [['reflectivity', 'Future radar (HRRR)']];
+  /* Future radar: HRRR or RRFS simulated composite reflectivity (model forecast, never labelled as observed radar); radar.model picks the model. */
+  LM.FUTURE_PRODUCTS = [['reflectivity', 'Future radar (model)']];
+  LM.FUTURE_MODELS = [['hrrr', 'HRRR'], ['rrfs', 'RRFS']];
+  LM.futureModelName = r => ((LM.FUTURE_MODELS.find(m => m[0] === (r && r.model)) || LM.FUTURE_MODELS[0])[1]);
   /* Higher tilts (Level 3 N1/N2/N3 = the 2nd-4th elevation angles) for these station products; the rest are single products. */
   LM.TILT_PRODUCTS = ['reflectivity', 'velocity', 'srv', 'cc', 'zdr', 'hhc'];
   LM.TILTS = [[0, 'Lowest tilt (0.5°)'], [1, '2nd tilt'], [2, '3rd tilt'], [3, '4th tilt']];
@@ -143,7 +145,7 @@
     return {
       v: 1, camera: LM.fitCamera(LM.REGIONS[0].bounds), transition: { type: 'fly', durationMs: 2500 },
       style: o.style || 'broadcast', layers,
-      radar: { source: 'mosaic', product: 'reflectivity', site: null, autoSite: false, tilt: 0, gate: { min: -30, max: 90 }, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
+      radar: { source: 'mosaic', product: 'reflectivity', model: 'hrrr', site: null, autoSite: false, tilt: 0, gate: { min: -30, max: 90 }, playing: false, frameMs: 500, frames: 10, playEpoch: 0, frameTime: null },
       satellite: { product: 'ir' }, windProb: { kt: 34 }, spc: { day: 1, type: 'cat' },
       selected: { warning: null, incident: null, follow: false },
       overlays: LM.defaultOverlays(), overlayScale: 1,
@@ -184,7 +186,7 @@
       camera: { center: [clamp(center[0], -180, 180, d.camera.center[0]), clamp(center[1], -85, 85, d.camera.center[1])], zoom: clamp(cam.zoom, 0, 20, d.camera.zoom), bearing: clamp(cam.bearing, -180, 180, 0), pitch: clamp(cam.pitch, 0, 60, 0) },
       transition: { type: pick(s.transition && s.transition.type, ['fly', 'ease', 'cut'], 'fly'), durationMs: clamp(s.transition && s.transition.durationMs, 0, 8000, 2500) },
       style: pick(s.style, STYLE_IDS, d.style), layers,
-      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0), gate: gateOf(r.gate),
+      radar: { source: src, product: pick(r.product, prods, 'reflectivity'), model: pick(r.model, LM.FUTURE_MODELS.map(m => m[0]), 'hrrr'), site: typeof r.site === 'string' && /^[KTPR][A-Z0-9]{3}$/.test(r.site) ? r.site : null, autoSite: !!r.autoSite, tilt: pick(r.tilt, [0, 1, 2, 3], 0), gate: gateOf(r.gate),
         playing: !!r.playing, frameMs: clamp(r.frameMs, 100, 2000, 500), frames: clamp(r.frames, 2, 30, 10), playEpoch: clamp(r.playEpoch, 0, 4e12, 0), frameTime: typeof r.frameTime === 'string' && Number.isFinite(Date.parse(r.frameTime)) ? r.frameTime : null },
       satellite: { product: pick(s.satellite && s.satellite.product, LM.SATELLITE_PRODUCTS.map(p => p[0]), 'ir') },
       windProb: { kt: pick(s.windProb && s.windProb.kt, [34, 50, 64], 34) },
@@ -314,7 +316,7 @@
   LM.clone = s => JSON.parse(JSON.stringify(s));
   LM.radarTitle = function (s) {
     const r = s.radar;
-    if (r.source === 'future') return 'FUTURE RADAR · HRRR MODEL FORECAST';
+    if (r.source === 'future') return 'FUTURE RADAR · ' + LM.futureModelName(r) + ' MODEL FORECAST';
     const tilt = r.source === 'site' && r.tilt && LM.TILT_PRODUCTS.includes(r.product) ? ' · TILT ' + (r.tilt + 1) : '';
     if (r.source === 'mosaic') return 'NEXRAD MOSAIC · ' + ((LM.MOSAIC_PRODUCTS.find(p => p[0] === r.product) || [0, 'Reflectivity'])[1]).toUpperCase();
     return (r.site || 'NEXRAD') + ' · ' + ((LM.SITE_PRODUCTS.find(p => p[0] === r.product) || [0, 'Base reflectivity'])[1]).toUpperCase() + tilt;

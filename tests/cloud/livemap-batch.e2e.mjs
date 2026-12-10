@@ -49,6 +49,17 @@ check('… labelled as a model forecast, not observed radar, with valid time and
 check('… attribution names the HRRR model', await until(() => /HRRR/.test(document.querySelector('#lmsPreview [data-ov="attribution"]').textContent)));
 console.log('    future frames:', await p.evaluate(() => NS.LiveMap.debug.pv.rf.frames.length), 'run', await p.evaluate(() => new Date(NS.LiveMap.debug.pv.rf.run).toISOString()));
 
+// ---- future radar: switch to RRFS (Studio model picker) and back
+check('future radar model picker shown, HRRR by default', await until(() => { const e = document.querySelector('#lmsFutureModel'); return e && e.value === 'hrrr' && !document.querySelector('#lmsProduct'); }));
+await p.selectOption('#lmsFutureModel', 'rrfs');
+check('RRFS: preview state carries the model', await until(() => NS.LiveMap.debug.sync.preview.radar.model === 'rrfs'));
+check('RRFS: frames from AWS drawn on the preview', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.kind === 'future' && r.rf.model === 'RRFS' && r.frameShown && /\/rrfs\//.test(r.frameShown.url) && r.map.getLayoutProperty('lm-radar', 'visibility') === 'visible'; }, null, 60000));
+check('RRFS: title, run line, legend and credit name RRFS', await until(() => { const q = k => (document.querySelector('#lmsPreview [data-ov="' + k + '"]') || {}).textContent || '';
+  return /NOT OBSERVED RADAR/.test(q('title')) && /RRFS MODEL FORECAST/.test(q('title')) && /FORECAST VALID .* RRFS \d\dZ RUN \+\d+ H/.test(q('frameTime')) && /RRFS/.test(q('legend')) && /NOAA RRFS/.test(q('attribution')); }, null, 30000));
+console.log('    RRFS future frames:', await p.evaluate(() => NS.LiveMap.debug.pv.rf.frames.length), 'run', await p.evaluate(() => new Date(NS.LiveMap.debug.pv.rf.run).toISOString()));
+await p.selectOption('#lmsFutureModel', 'hrrr');
+check('back to HRRR frames', await until(() => { const r = NS.LiveMap.debug.pv; return r.rf && r.rf.model === 'HRRR' && r.frameShown && /\/hrrr\//.test(r.frameShown.url); }, null, 60000));
+
 // ---- SPC outlook + MDs + mesocyclones
 await p.check('input[data-layer="spc"]');
 check('SPC Day 1 categorical outlook loaded from NOAA (legend shows it, or "No outlook area")', await until(() => { const f = NS.LiveMap.Data.spcFeed(1, 'cat'); return f.data && !f.error && /SPC DAY 1 OUTLOOK/.test((document.querySelector('#lmsPreview [data-ov="legend"]') || {}).textContent || ''); }, null, 60000));

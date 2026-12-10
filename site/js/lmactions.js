@@ -41,8 +41,10 @@
     apply: (s, p) => { const min = Math.max(-30, Math.min(s.radar.gate.max, s.radar.gate.min + p.delta)); if (min === s.radar.gate.min) return null; s.radar.gate = { min, max: s.radar.gate.max }; return s; },
     badge: s => LMS().gateActive(s.radar) ? '≥' + s.radar.gate.min : '' });
   def({ id: 'radar.gateReset', label: 'No gate filter', group: 'radar', icon: 'filter', apply: s => { if (!LMS().gateActive(s.radar)) return null; s.radar.gate = { min: -30, max: 90 }; return s; }, active: s => !LMS().gateActive(s.radar) });
-  def({ id: 'radar.future', label: 'Future radar (HRRR)', group: 'radar', icon: 'future',
-    apply: s => { setL(s, 'radar', true); s.radar.source = 'future'; s.radar.product = 'reflectivity'; s.radar.frameTime = null; return s; }, active: s => L(s, 'radar') && s.radar.source === 'future' });
+  /* model: 'hrrr' | 'rrfs'; left out (buttons saved before RRFS) = keep the model already picked. */
+  def({ id: 'radar.future', label: 'Future radar (HRRR / RRFS)', group: 'radar', icon: 'future', params: [{ name: 'model', type: 'enum', options: ['hrrr', 'rrfs'], optional: true }],
+    apply: (s, p) => { setL(s, 'radar', true); s.radar.source = 'future'; s.radar.product = 'reflectivity'; if (p.model) s.radar.model = p.model; s.radar.frameTime = null; return s; },
+    active: (s, p) => L(s, 'radar') && s.radar.source === 'future' && (!p.model || s.radar.model === p.model), badge: s => s.radar.source === 'future' ? LMS().futureModelName(s.radar) : '' });
   def({ id: 'spc.set', label: 'SPC outlook', group: 'layers', icon: 'outlook', params: [{ name: 'day', type: 'enum', options: [1, 2, 3] }, { name: 'type', type: 'enum', options: ['cat', 'torn', 'wind', 'hail'], optional: true }],
     apply: (s, p) => { setL(s, 'spc', true); s.spc = { day: p.day, type: p.day > 2 ? 'cat' : p.type || 'cat' }; return s; }, active: (s, p) => L(s, 'spc') && s.spc.day === p.day && s.spc.type === (p.day > 2 ? 'cat' : p.type || 'cat') });
   def({ id: 'windProb.set', label: 'NHC wind probability', group: 'layers', icon: 'hurricane', params: [{ name: 'kt', type: 'enum', options: [34, 50, 64] }],
@@ -252,7 +254,7 @@
     if (spec.action === 'basemap.set') label = String((S.STYLES.find(q => q[0] === p.style) || [0, p.style || ''])[1]).split(' (')[0];
     if (spec.action === 'radar.tilt') label = 'Tilt ' + ((p.tilt || 0) + 1);
     if (spec.action === 'radar.tiltStep') label = p.delta > 0 ? 'Tilt up' : 'Tilt down';
-    if (spec.action === 'radar.future') label = 'Future radar';
+    if (spec.action === 'radar.future') label = p.model ? 'Future radar ' + p.model.toUpperCase() : 'Future radar';
     if (spec.action === 'radar.gate') label = 'Filter ' + p.min + (p.max != null && p.max < 90 ? '–' + p.max : '+') + ' dBZ';
     if (spec.action === 'radar.gateStep') label = p.delta > 0 ? 'Filter +5 dBZ' : 'Filter −5 dBZ';
     if (spec.action === 'radar.gateReset') label = 'No filter';
@@ -282,7 +284,7 @@
     B('radar.slower'), B('radar.faster'), B('radar.gateStep', { delta: 5 }), B('radar.gateStep', { delta: -5 }), B('radar.gate', { min: 20 }), B('radar.gateReset')] });
   const radar2Page = () => ({ id: 'radar2', name: 'Radar 2', buttons: [
     B('radar.mosaic', {}), B('radar.mosaic', { product: 'rate' }), B('radar.mosaic', { product: 'rain1h' }), B('radar.mosaic', { product: 'rain3h' }), B('radar.mosaic', { product: 'rainTotal' }),
-    B('radar.mosaic', { product: 'echoTops' }), B('radar.mosaic', { product: 'vil' }), B('radar.future'), lt('mesos'), lt('stormTracks'),
+    B('radar.mosaic', { product: 'echoTops' }), B('radar.mosaic', { product: 'vil' }), B('radar.future', { model: 'hrrr' }), B('radar.future', { model: 'rrfs' }), lt('mesos'), lt('stormTracks'),
     lt('radarSites'), lt('radar'), B('layer.opacity', { layer: 'radar', delta: -0.15 }, { label: 'Radar −' }), B('layer.opacity', { layer: 'radar', delta: 0.15 }, { label: 'Radar +' }), B('radar.playToggle'),
     B('radar.prev'), B('radar.next'), B('radar.latest')] });
   const navPage = () => ({ id: 'nav', name: 'Navigate', buttons: [B('nav.zoom', { delta: 1 }), B('nav.pan', { dir: 'north' }), B('nav.zoom', { delta: -1 }), B('nav.search'), B('nav.resetView'),
