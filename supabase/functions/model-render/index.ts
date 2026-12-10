@@ -1,4 +1,4 @@
-// model-render: shared cache of HRRR / GFS model images for Graphics Studio (nwtt-graphics project).
+// model-render: shared cache of HRRR / RRFS / GFS model images for Graphics Studio (nwtt-graphics project).
 //
 // POST {model, field, run, fhr}
 //   Returns the hour's manifest {meta, coordinates, tiles: [{path, coordinates}]}; tile PNGs are public objects in the
@@ -8,7 +8,7 @@
 //   (modelcore.js / grib2.js, generated copies of site/js: tests/sync-model-render.sh) and uploads them as PNG.
 //   Every browser then loads the same finished tiles instead of decoding NOAA files itself.
 // Inputs are validated (model, field, a run of the last 4 days on the model's cycle, a forecast hour of that run), so only
-// real NOAA hours can be cached. Old runs are deleted in the background (HRRR after 2 days, GFS after 4).
+// real NOAA hours can be cached. Old runs are deleted in the background (HRRR and RRFS after 2 days, GFS after 4).
 // Deployed with verify_jwt = false (public endpoint, like the public bucket); row requests need an internal token derived
 // from the service key, so outsiders cannot call the expensive per-row step directly.
 import G from './grib2.js';
