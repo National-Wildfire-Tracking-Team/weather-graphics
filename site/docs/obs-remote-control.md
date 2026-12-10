@@ -30,7 +30,7 @@ Layouts belong to the team, not to a session. Pick the broadcast session to send
 
 1. **Start from a layout.** Click **Templates…** to pick a ready-made scene set; it opens as an editable copy that you save as a team layout. The templates are:
    - **NWTT standard scenes**: scenes 00–10 from the setup guide, with titles, lower thirds and clocks already placed.
-   - **Severe weather coverage** (SVR): radar, host + radar, warning banner, chaser live, chaser + radar, host + chaser.
+   - **Severe weather coverage** (SVR): radar, host + radar, warning focus, chaser live, chaser + radar, host + chaser. Every scene has the live **warning bar** along the bottom and the **new-warning banner** across the top (tornado, severe thunderstorm and flash flood warnings, whole US; set states in each one's settings). Lower thirds and the host picture-in-picture sit higher so the bar never covers them; the banner covers the clock while a new warning shows.
    - **Wildfire coverage** (FIRE): fire map, host + map, field reporter, reporter + map, evacuations panel, official briefing.
    - **Hurricane coverage** (TROP): track map, host + map, landfall watch, reporter live, reporter + map, shelters panel.
    - **Interviews & panels** (INT): host, guest, two-shot, panel of three, host + guest + map.
