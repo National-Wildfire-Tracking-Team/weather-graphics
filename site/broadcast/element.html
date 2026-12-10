@@ -6,8 +6,10 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>NWTT OBS element</title>
-<!-- A text box, lower third, clock, ticker or image from the OBS scene designer, loaded by OBS as a Browser Source sized to its box.
-     The element's settings are in the URL fragment (#e=…); nothing is fetched except an image's own https URL. -->
+<!-- A text box, lower third, clock, ticker, image, NWS warning bar or new-warning banner from the OBS scene designer, loaded by OBS
+     as a Browser Source sized to its box. The element's settings are in the URL fragment (#e=…); nothing is fetched except an
+     image's own https URL and, for the warning elements, api.weather.gov. Add &test=1 to a new-warning banner's address to show
+     the latest matching active warning once (a check that the source works). -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;700&family=Barlow+Condensed:wght@500;600;700&family=Oswald:wght@500;700&family=Merriweather:ital,wght@0,400;0,700;1,400;1,700&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -19,6 +21,7 @@
 </head>
 <body>
 <div id="el"></div>
+<script src="/js/obswarn.js"></script>
 <script src="/js/obselement.js"></script>
 <script>
 (function () {
@@ -27,7 +30,7 @@
     stop();
     let s = null; try { s = NWTTElement.parse(location.hash); } catch (e) {}
     if (!s || !NWTTElement.KINDS.includes(s.kind) || !(s.w > 0)) { box.innerHTML = '<div class="bad">NWTT element: this source address is incomplete. Send the scene again from the OBS scene designer.</div>'; return; }
-    stop = NWTTElement.render(box, s, window.innerWidth / s.w);   // the box fills the Browser Source; sizes follow its width
+    stop = NWTTElement.render(box, s, window.innerWidth / s.w, { test: /[#&]test=1\b/.test(location.hash) });   // the box fills the Browser Source; sizes follow its width
   }
   window.addEventListener('resize', draw); window.addEventListener('hashchange', draw);
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(draw); draw();

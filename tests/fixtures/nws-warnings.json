@@ -1,0 +1,119 @@
+{
+ "note": "Real NWS warnings fetched from api.weather.gov on 2026-12-10 (issued 2026-12-07); test fixtures only.",
+ "features": [
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.8cc12ef0d3c3097095466a46801bdadf33debba9.001.1",
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.8cc12ef0d3c3097095466a46801bdadf33debba9.001.1",
+    "event": "Severe Thunderstorm Warning",
+    "messageType": "Alert",
+    "status": "Actual",
+    "sent": "2026-12-07T14:03:00-05:00",
+    "onset": "2026-12-07T14:03:00-05:00",
+    "ends": "2026-12-07T14:30:00-05:00",
+    "expires": "2026-12-07T14:30:00-05:00",
+    "headline": "Severe Thunderstorm Warning issued December 7 at 2:03PM EST until December 7 at 2:30PM EST by NWS Jacksonville FL",
+    "areaDesc": "Duval, FL",
+    "description": "SVRJAX\n\nThe National Weather Service in Jacksonville has issued a\n\n* Severe Thunderstorm Warning for...\nNortheastern Duval County in northeastern Florida...\n\n* Until 230 PM EST.\n\n* At 203 PM EST, a severe thunderstorm was located over Fort\nCaroline, or 8 miles north of Unf, moving east at 30 mph.\n\nHAZARD...60 mph wind gusts.\n\nSOURCE...Radar indicated.\n\nIMPACT...Expect damage to roofs, siding, and trees.\n\n* Locations impacted include...\nJacksonville, Arlington, Atlantic Beach, Neptune Beach, Fort\nCaroline, Mayport, Craig Field, Little Talbot Island and Talbot\nIsland.",
+    "instruction": "Seek shelter inside a well-built structure and stay away from\nwindows. This storm is capable of producing damaging winds.\n\nTorrential rainfall is also occurring with this storm and may lead to\nflash flooding. Do not drive your vehicle through flooded roadways.",
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVRJAX"
+     ],
+     "WMOidentifier": [
+      "WUUS52 KJAX 071903"
+     ],
+     "eventMotionDescription": [
+      "2026-12-07T19:03:00-00:00...storm...268DEG...27KT...30.39,-81.47"
+     ],
+     "windThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxWindGust": [
+      "60 MPH"
+     ],
+     "hailThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KJAX.SV.W.0269.261207T1903Z-261207T1930Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-07T14:30:00-05:00"
+     ]
+    },
+    "references": [],
+    "senderName": "NWS Jacksonville FL"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3711f8476ffbce4ed9ee31af8843ab73058d51a3.001.1",
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.3711f8476ffbce4ed9ee31af8843ab73058d51a3.001.1",
+    "event": "Tornado Warning",
+    "messageType": "Alert",
+    "status": "Actual",
+    "sent": "2026-12-07T07:11:00-05:00",
+    "onset": "2026-12-07T07:11:00-05:00",
+    "ends": "2026-12-07T07:45:00-05:00",
+    "expires": "2026-12-07T07:45:00-05:00",
+    "headline": "Tornado Warning issued December 7 at 7:11AM EST until December 7 at 7:45AM EST by NWS Jacksonville FL",
+    "areaDesc": "Atkinson, GA",
+    "description": "TORJAX\n\nThe National Weather Service in Jacksonville has issued a\n\n* Tornado Warning for...\nSouthwestern Atkinson County in southeastern Georgia...\n\n* Until 745 AM EST.\n\n* At 711 AM EST, a severe thunderstorm capable of producing a tornado\nwas located 9 miles south of Willacoochee, moving east at 20 mph.\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\n* Locations impacted include...\nMainly rural areas of Southwestern Atkinson County.",
+    "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.\n\nTorrential rainfall is also occurring with this storm and may lead to\nflash flooding. Do not drive your vehicle through flooded roadways.",
+    "parameters": {
+     "AWIPSidentifier": [
+      "TORJAX"
+     ],
+     "WMOidentifier": [
+      "WFUS52 KJAX 071211"
+     ],
+     "eventMotionDescription": [
+      "2026-12-07T12:11:00-00:00...storm...268DEG...18KT...31.2,-83.05"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "tornadoDetection": [
+      "RADAR INDICATED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KJAX.TO.W.0008.261207T1211Z-261207T1245Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-07T07:45:00-05:00"
+     ],
+     "WEAHandling": [
+      "Imminent Threat"
+     ],
+     "CMAMtext": [
+      "NWS: TORNADO WARNING in this area til 7:45 AM EST. Take shelter now. Check media."
+     ],
+     "CMAMlongtext": [
+      "National Weather Service: TORNADO WARNING in this area until 7:45 AM EST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+     ]
+    },
+    "references": [],
+    "senderName": "NWS Jacksonville FL"
+   }
+  }
+ ]
+}

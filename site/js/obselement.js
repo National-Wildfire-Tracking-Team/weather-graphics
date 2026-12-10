@@ -4,7 +4,7 @@
      - /broadcast/element.html#e=<spec>, the page OBS loads as a Browser Source (transparent, sized to the box).
    A spec holds the element's settings plus its box size (w, h) in 1920×1080 frame units; render() scales every
    size by `scale` (screen px per frame unit). Text is always set with textContent (never HTML). No network access
-   except an image's own https URL. */
+   except an image's own https URL, and the NWS alerts API for the live warning bar / new-warning banner (obswarn.js). */
 (function (root) {
   const FONTS = [['Oswald', 'Oswald'], ['Barlow Condensed', 'Barlow Condensed'], ['Barlow', 'Barlow'], ['Merriweather', 'Merriweather (serif)'], ['Roboto Mono', 'Roboto Mono']];
   const hexA = (hex, a) => { const v = parseInt(String(hex || '#000000').slice(1), 16); return 'rgba(' + (v >> 16 & 255) + ',' + (v >> 8 & 255) + ',' + (v & 255) + ',' + (a == null ? 1 : a) + ')'; };
@@ -17,7 +17,10 @@
     image: { url: 'https://', fit: 'contain' },
     // Newsroom ticker: 'crawl' scrolls the headlines right to left without a break; 'flip' shows one at a time.
     ticker: { items: ['Add your headlines here', 'One headline per line'], mode: 'crawl', speed: 140, hold: 6, tag: 'LATEST', tagColor: '#F2453D',
-      font: 'Oswald', size: 40, color: '#FFFFFF', bold: true, upper: true, bg: '#0C1119', bgAlpha: 0.92 }
+      font: 'Oswald', size: 40, color: '#FFFFFF', bold: true, upper: true, bg: '#0C1119', bgAlpha: 0.92 },
+    // Live NWS warnings (obswarn.js): scope = which warnings (NWTTWarn.SCOPES), states = "IL,OH" or '' for the whole US.
+    warnbar: { scope: 'severe', states: '', speed: 160, idle: 'message' },
+    warnalert: { scope: 'severe', states: '', hold: 20 }
   };
   function clockText(s, now) {
     const o = { hour: 'numeric', minute: '2-digit', hour12: !s.h24 };
@@ -79,6 +82,10 @@
     opts = opts || {};
     container.replaceChildren();
     if (s.kind === 'ticker') return ticker(container, s, scale, opts);
+    if (s.kind === 'warnbar' || s.kind === 'warnalert') {
+      if (!root.NWTTWarn) { container.append(el('div', 'position:absolute;inset:0;color:#F2453D;font:600 14px system-ui', 'Warning elements need obswarn.js')); return () => {}; }
+      return root.NWTTWarn[s.kind === 'warnbar' ? 'renderBar' : 'renderAlert'](container, s, scale, opts);
+    }
     if (s.kind === 'text') container.append(textBox(s, scale, s.text || '').box);
     else if (s.kind === 'clock') {
       const { box, t } = textBox(s, scale, clockText(s), true); container.append(box);
@@ -99,7 +106,8 @@
   // Only the fields an element needs (the server already validated them; this keeps URLs short).
   const KEYS = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], lower: ['title', 'sub', 'accent'],
     clock: ['tz', 'h24', 'secs', 'zone', 'font', 'size', 'color', 'bold', 'italic', 'upper', 'align', 'valign', 'bg', 'bgAlpha', 'pad', 'shadow'], image: ['url', 'fit'],
-    ticker: ['items', 'mode', 'speed', 'hold', 'tag', 'tagColor', 'font', 'size', 'color', 'bold', 'upper', 'bg', 'bgAlpha'] };
+    ticker: ['items', 'mode', 'speed', 'hold', 'tag', 'tagColor', 'font', 'size', 'color', 'bold', 'upper', 'bg', 'bgAlpha'],
+    warnbar: ['scope', 'states', 'speed', 'idle'], warnalert: ['scope', 'states', 'hold'] };
   function spec(so) { const o = { v: 1, kind: so.kind, w: so.w, h: so.h }; (KEYS[so.kind] || []).forEach(k => { if (so[k] !== undefined) o[k] = so[k]; }); return o; }
   const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));

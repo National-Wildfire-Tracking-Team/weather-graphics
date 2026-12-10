@@ -23,13 +23,16 @@
     lower: { label: 'Lower third', color: '#F2453D', el: true, add: () => Object.assign({ kind: 'lower', label: '', x: 80, y: 820, w: 1000, h: 150 }, E().DEFAULTS.lower) },
     clock: { label: 'Clock', color: '#58A6FF', el: true, add: () => Object.assign({ kind: 'clock', label: '', x: 1440, y: 40, w: 440, h: 80 }, E().DEFAULTS.clock) },
     image: { label: 'Image / logo', color: '#3FB950', el: true, add: () => Object.assign({ kind: 'image', label: 'Logo', x: 1640, y: 40, w: 240, h: 135 }, E().DEFAULTS.image) },
-    ticker: { label: 'Ticker / crawl', color: '#E3B341', el: true, add: () => Object.assign({ kind: 'ticker', label: '', x: 0, y: 990, w: 1920, h: 90 }, clone(E().DEFAULTS.ticker)) }
+    ticker: { label: 'Ticker / crawl', color: '#E3B341', el: true, add: () => Object.assign({ kind: 'ticker', label: '', x: 0, y: 990, w: 1920, h: 90 }, clone(E().DEFAULTS.ticker)) },
+    // Live NWS warnings (obswarn.js): a two-row warning bar, and a banner that slides in when a new warning is issued.
+    warnbar: { label: 'Warning bar (live NWS)', color: '#FFA500', el: true, add: () => Object.assign({ kind: 'warnbar', label: '', x: 0, y: 930, w: 1920, h: 150 }, clone(E().DEFAULTS.warnbar)) },
+    warnalert: { label: 'New-warning banner (live NWS)', color: '#FF0000', el: true, add: () => Object.assign({ kind: 'warnalert', label: '', x: 0, y: 0, w: 1920, h: 150 }, clone(E().DEFAULTS.warnalert)) }
   };
   const VIDEO = ['camera', 'media', 'map', 'graphics'];   // keep 16:9 when resizing
   const TZ = [['', "OBS computer's time"], ['America/Los_Angeles', 'Pacific'], ['America/Denver', 'Mountain'], ['America/Phoenix', 'Arizona'], ['America/Chicago', 'Central'], ['America/New_York', 'Eastern'], ['America/Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Hawaii'], ['UTC', 'UTC']];
   const SPOTS = [['Full screen', 0, 0, 1920, 1080], ['Left half', 0, 0, 960, 1080], ['Right half', 960, 0, 960, 1080], ['Left ⅔', 0, 0, 1280, 1080], ['Right ⅓', 1280, 0, 640, 1080],
     ['Picture-in-picture ↘', 1392, 738, 480, 270], ['Picture-in-picture ↙', 48, 738, 480, 270], ['Picture-in-picture ↗', 1392, 72, 480, 270], ['Side-by-side left', 40, 270, 900, 506], ['Side-by-side right', 980, 270, 900, 506]];
-  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : so.kind === 'ticker' ? 'Ticker' + (so.tag ? ': ' + so.tag : '') : KINDS[so.kind].label);
+  const name = so => so.label || (so.kind === 'camera' ? 'Camera ' + so.cam : so.kind === 'text' ? (so.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text box' : so.kind === 'lower' ? so.title || 'Lower third' : so.kind === 'ticker' ? 'Ticker' + (so.tag ? ': ' + so.tag : '') : so.kind === 'warnbar' ? 'Warning bar' + (so.states ? ': ' + so.states : '') : so.kind === 'warnalert' ? 'New-warning banner' + (so.states ? ': ' + so.states : '') : KINDS[so.kind].label);
   const full = (k, extra) => Object.assign(KINDS[k].add(), extra || {});
   const cam = (n, label, extra) => full('camera', Object.assign({ cam: n, label }, extra || {}));
   /* ---------- built-in templates ----------
@@ -293,7 +296,7 @@
       put(frame, ...S().sources.map((so, i) => {
         const d = KINDS[so.kind], on = picked.has(i), pass = so.kind === 'graphics' && !on;   // live graphics are transparent in OBS: clicks go through (select it in the list)
         const inner = d.el ? h('div', { class: 'osd-el' }) : null;   // text / lower third / clock / ticker / image: drawn exactly as OBS will show it
-        if (inner) stops.push(E().render(inner, so, k));
+        if (inner) stops.push(E().render(inner, so, k, { designer: true }));
         const box = h('div', { class: 'osd-box' + (d.el ? ' el' : '') + (on ? ' sel' : '') + (so.hidden ? ' hidden' : '') + (pass ? ' pass' : '') + (so.locked ? ' locked' : ''), 'data-src': i, title: name(so),
           style: 'left:' + so.x * k + 'px;top:' + so.y * k + 'px;width:' + so.w * k + 'px;height:' + so.h * k + 'px;z-index:' + (i + 1) + ';--c:' + (so.kind === 'color' ? so.color : d.color) },
           inner, h('span', { class: 'osd-lbl' }, h('b', {}, name(so)), h('span', {}, metaText(so))), so.locked ? h('span', { class: 'osd-lock', title: 'Locked' }, '🔒') : null,
@@ -593,6 +596,21 @@
     document.addEventListener('keydown', onKey); document.addEventListener('pointerdown', onDocDown, true);
 
     // ---------- properties ----------
+    // Live NWS warning elements: which warnings, which states, and crawl speed (bar) or time on screen (banner).
+    function warnProps(so, ro, set, pick, numK) {
+      const W = NS.ObsWarn, bar = so.kind === 'warnbar';
+      const norm = v => W.statesOf(v).join(',');
+      return h('div', { id: 'osdWarn' },
+        h('div', { class: 'osd-nums' }, pick('scope', 'Warnings', Object.entries(W.SCOPES).map(([k, d]) => [k, d.label]))),
+        h('label', { class: 'hint', for: 'osdWarnStates' }, 'States (2-letter codes, e.g. IL, OH; empty = the whole US)'),
+        h('input', { type: 'text', id: 'osdWarnStates', value: so.states || '', maxlength: 240, placeholder: 'All states', disabled: ro, style: 'width:100%',
+          onchange: e => { const v = norm(e.target.value); e.target.value = v; set('states', v); } }),
+        bar ? h('div', { class: 'osd-nums' }, numK('speed', 'Crawl speed (px/s)', 10, 20, 600), pick('idle', 'With no warnings', [['message', 'Say so'], ['hide', 'Hide the bar']]))
+          : h('div', { class: 'osd-nums' }, numK('hold', 'Seconds on screen', 1, 5, 120)),
+        h('p', { class: 'hint' }, bar
+          ? 'Goes through every active warning that matches, one crawl pass each, most dangerous first: the expiry countdown and warning type on the left (official NWS colour), the counties over a crawl of the warning\'s own text and details on the right. Updated from the NWS every 30 seconds.'
+          : 'Transparent until the NWS issues a new warning that matches, then slides in with the warning type, locations, threats and source, and slides away. Put it over your ticker so it takes over that spot. The frame here shows the latest active warning as a sample; OBS shows only new ones. To check it in OBS, add &test=1 to the end of its address there.'));
+    }
     const ALIGNS = [['left', '⇤ Left'], ['center', '↔ Centre'], ['right', 'Right ⇥'], ['top', '⤒ Top'], ['middle', '↕ Middle'], ['bottom', 'Bottom ⤓']];
     const alignRow = many => h('div', {}, h('label', { class: 'hint' }, many ? 'Align to each other' : 'Align on the frame'), h('div', { class: 'osd-align' }, ALIGNS.map(([a, l]) => h('button', { class: 'btn sm', 'data-align': a, onclick: () => align(a) }, l))));
     function drawProps() {
@@ -648,6 +666,7 @@
             onchange: () => { so.items = so.items.map(x => x.trim()).filter(Boolean); if (!so.items.length) so.items = ['Headline']; touch(); drawFrame(); drawProps(); } }, (so.items || []).join('\n')),
           h('div', { class: 'osd-nums' }, h('label', { class: 'osd-num' }, 'Tag (left slab)', h('input', { type: 'text', id: 'osdTickerTag', maxlength: 24, value: so.tag || '', disabled: ro, placeholder: 'none', onchange: e => set('tag', e.target.value.trim()) })), colorIn('tagColor', 'Tag colour')),
           tickerStyle(), h('p', { class: 'hint' }, 'A crawl loops without a break; a flip shows each headline for the time set, then slides to the next. To change the headlines on air, edit them here and send (update) the scene again.')) : null,
+        so.kind === 'warnbar' || so.kind === 'warnalert' ? warnProps(so, ro, set, pick, numK) : null,
         so.kind === 'image' ? h('div', { class: 'osd-nums' }, pick('fit', 'Fit', [['contain', 'Fit inside'], ['cover', 'Fill (crop)']])) : null,
         isAw(so) ? (() => { const P = new URLSearchParams(so.url.split('#')[1] || ''); return h('div', { id: 'osdAw' },
           h('p', { class: 'hint' }, 'AlertWest camera ', h('b', {}, '#' + NS.AlertWest.pageId(so.url)), ': OBS shows its latest image (new every ~10 s, with the image time), and live video whenever the camera is streaming. The camera network\'s credit is always on screen.'),
