@@ -281,7 +281,7 @@
           h('div', { class: 'row', style: 'gap:2px' }, cfg.on && (p.mode.startsWith('geojson') || p.mode === 'image') && p.mode !== 'geojson-static' ? h('button', { class: 'btn sm', title: 'Refresh data', onclick: async () => { delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } }, '⟳') : null,
             cfg.on ? [h('button', { class: 'btn sm', title: 'Move up', 'aria-label': 'Move layer up', onclick: () => moveLayer(p.id, 1) }, '↑'), h('button', { class: 'btn sm', title: 'Move down', 'aria-label': 'Move layer down', onclick: () => moveLayer(p.id, -1) }, '↓')] : null));
         if (cfg.on) row.append(h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: cfg.opacity == null ? 0.85 : cfg.opacity, 'aria-label': p.name + ' opacity', oninput: e => { cfg.opacity = +e.target.value; changed = true; scene.installOverlays(); } }));
-        if (cfg.on && p.mode === 'image' && p.model) row.append(modelControls(p, cfg));   // HRRR / GFS only (MRMS radar layers have no run / hour)
+        if (cfg.on && p.mode === 'image' && p.model) row.append(modelControls(p, cfg));   // HRRR / RRFS / GFS only (MRMS radar layers have no run / hour)
         if (cfg.on && p.minAcres) row.append(h('label', { class: 'hint', style: 'grid-column:2/4' }, 'Smallest fire shown ', h('select', { 'data-min-acres': p.id, 'aria-label': p.name + ' minimum size', onchange: async e => { cfg.minAcres = +e.target.value; changed = true; delete state.layerData[p.id]; await NS.fetchLayer(state, p.id, renderLeft); scene.installOverlays(); renderLeft(); } },
           [[1000, '1,000 acres'], [500, '500 acres'], [100, '100 acres'], [10, '10 acres'], [0, 'all sizes']].map(([v, l]) => h('option', { value: v, selected: v === (cfg.minAcres == null ? 100 : +cfg.minAcres) }, l)))));
         if (cfg.on && p.within) {
@@ -365,7 +365,7 @@
         const F = NS.Models.FIELDS[field]; if (!F.models.includes(model)) field = Object.keys(NS.Models.FIELDS).find(k => NS.Models.FIELDS[k].models.includes(model) && k === p.field) || 'temp';
         const id = 'model-' + model + '-' + field, q = NS.Providers.find(x => x.id === id); if (!q || q.id === p.id) return;
         stopLoop(p.id); const old = state.layers[p.id], same = model === p.model, M = NS.Models.MODELS[model];
-        let fhr = Math.min(+old.fhr || 1, model === 'hrrr' ? 18 : 384); if (NS.Models.FIELDS[field].noF0 && !fhr) fhr = 1;
+        let fhr = Math.min(+old.fhr || 1, model === 'hrrr' ? 18 : model === 'rrfs' ? 84 : 384); if (NS.Models.FIELDS[field].noF0 && !fhr) fhr = 1;
         if (model === 'gfs' && fhr > 120 && fhr % 3) fhr -= fhr % 3;
         state.layers[id] = Object.assign({ opacity: 0.85 }, state.layers[id], { on: true, run: same ? old.run : 'latest', fhr, min: 0, opacity: old.opacity == null ? 0.85 : old.opacity, cityValues: old.cityValues });
         old.on = false; const o = state.layerOrder.indexOf(p.id), o2 = state.layerOrder.indexOf(id); if (o2 >= 0) state.layerOrder.splice(o2, 1);
@@ -526,7 +526,7 @@
       const valueLayers = () => modelLayers().filter(p => metaOf(p));
       async function placeValue(ll) {
         const ps = valueLayers(), p = ps.find(x => x.id === tlId) || ps[0];
-        if (!p) { toast('Turn on an HRRR or GFS layer first (Data layers → NOAA Models), then click the map to label its amount.', 'err', 6000); return; }
+        if (!p) { toast('Turn on an HRRR, RRFS or GFS layer first (Data layers → NOAA Models), then click the map to label its amount.', 'err', 6000); return; }
         const d = metaOf(p); let fld;
         try { fld = await NS.Models.loadField(d.model, d.field, d.run, d.fhr, d.min); } catch (e) { toast('Could not read the model values: ' + e.message, 'err'); return; }
         const v = NS.Models.value(fld, ll[0], ll[1]);

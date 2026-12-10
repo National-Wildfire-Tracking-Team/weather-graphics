@@ -14,13 +14,25 @@
       id: 'hrrr', name: 'HRRR', long: 'High-Resolution Rapid Refresh (3 km, CONUS)', bucket: 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com',
       file: (run, f) => '/hrrr.' + ymd(run) + '/conus/hrrr.t' + hh(run) + 'z.wrfsfcf' + pad(f, 2) + '.grib2',
       cycle: 1, lag: 50 * 60000, back: 12, hours: run => { const n = new Date(run).getUTCHours() % 6 === 0 ? 48 : 18; return Array.from({ length: n + 1 }, (_, i) => i); },
-      bbox: [-134.2, 21.1, -60.8, 53.0], px: [3200, 1700], attribution: 'NOAA HRRR via AWS Open Data'
+      bbox: [-134.2, 21.1, -60.8, 53.0], px: [3200, 1700], attribution: 'NOAA HRRR via AWS Open Data',
+      updateFreq: 'New run every hour (about 50 min after the hour)', staleAfter: 3 * HOUR
+    },
+    /* RRFS (operational since late 2026; replaced the NAM): NOAA's FV3-based successor to the HRRR. On AWS (noaa-rrfs-ops-pds) the
+       3 km CONUS 2-D field files (2dfld, the same 3 km Lambert grid as the HRRR, same GRIB2 names) come every 3 hours: 00/06/12/18Z
+       to F84, 03/09/15/21Z to F18. F00 is out about 75 min after the cycle, F84 about 3 h after. */
+    rrfs: {
+      id: 'rrfs', name: 'RRFS', long: 'Rapid Refresh Forecast System (3 km, CONUS)', bucket: 'https://noaa-rrfs-ops-pds.s3.amazonaws.com',
+      file: (run, f) => '/rrfs.' + ymd(run) + '/' + hh(run) + '/rrfs.t' + hh(run) + 'z.2dfld.3km.f' + pad(f, 3) + '.conus.grib2',
+      cycle: 3, lag: 75 * 60000, back: 8, hours: run => { const n = new Date(run).getUTCHours() % 6 === 0 ? 84 : 18; return Array.from({ length: n + 1 }, (_, i) => i); },
+      bbox: [-134.2, 21.1, -60.8, 53.0], px: [3200, 1700], attribution: 'NOAA RRFS via AWS Open Data',
+      updateFreq: 'New run every 3 hours (00/06/12/18Z to 84 h, 03/09/15/21Z to 18 h; about 1.25-3 h after the cycle)', staleAfter: 6 * HOUR
     },
     gfs: {
       id: 'gfs', name: 'GFS', long: 'Global Forecast System (0.25°)', bucket: 'https://noaa-gfs-bdp-pds.s3.amazonaws.com',
       file: (run, f) => '/gfs.' + ymd(run) + '/' + hh(run) + '/atmos/gfs.t' + hh(run) + 'z.pgrb2.0p25.f' + pad(f, 3),
       cycle: 6, lag: 3.5 * HOUR, back: 6, hours: () => { const a = []; for (let f = 0; f <= 384; f += f < 120 ? 1 : 3) a.push(f); return a; },
-      bbox: [-170, 10, -50, 72], px: [1800, 1500], attribution: 'NOAA GFS via AWS Open Data'
+      bbox: [-170, 10, -50, 72], px: [1800, 1500], attribution: 'NOAA GFS via AWS Open Data',
+      updateFreq: 'New run every 6 hours (about 3.5-5 h after 00/06/12/18Z)', staleAfter: 12 * HOUR
     }
   };
 
@@ -36,14 +48,14 @@
   };
   /* Fields: idx = regex on the .idx inventory line; conv = GRIB units -> display units. */
   const FIELDS = {
-    gust: { name: 'Wind gusts', title: 'WIND GUSTS (MPH)', units: 'mph', idx: /:GUST:surface:/, conv: v => v * 2.23694, scale: 'gust', models: ['hrrr', 'gfs'] },
-    temp: { name: 'Temperature (2 m)', title: 'TEMPERATURE (°F)', units: '°F', idx: /:TMP:2 m above ground:/, conv: v => (v - 273.15) * 9 / 5 + 32, scale: 'temp', models: ['hrrr', 'gfs'] },
-    refc: { name: 'Simulated radar (composite reflectivity)', title: 'SIMULATED RADAR (DBZ)', units: 'dBZ', idx: /:REFC:entire atmosphere:/, conv: v => v, scale: 'refc', models: ['hrrr', 'gfs'] },
-    qpf: { name: 'Total precipitation (since run start)', title: 'TOTAL PRECIPITATION (IN)', units: 'in', idx: /:APCP:surface:0-\d+ (hour|day) acc/, conv: v => v / 25.4, scale: 'qpf', models: ['hrrr', 'gfs'], noF0: true },
+    gust: { name: 'Wind gusts', title: 'WIND GUSTS (MPH)', units: 'mph', idx: /:GUST:surface:/, conv: v => v * 2.23694, scale: 'gust', models: ['hrrr', 'rrfs', 'gfs'] },
+    temp: { name: 'Temperature (2 m)', title: 'TEMPERATURE (°F)', units: '°F', idx: /:TMP:2 m above ground:/, conv: v => (v - 273.15) * 9 / 5 + 32, scale: 'temp', models: ['hrrr', 'rrfs', 'gfs'] },
+    refc: { name: 'Simulated radar (composite reflectivity)', title: 'SIMULATED RADAR (DBZ)', units: 'dBZ', idx: /:REFC:entire atmosphere( \(considered as a single layer\))?:/, conv: v => v, scale: 'refc', models: ['hrrr', 'rrfs', 'gfs'] },
+    qpf: { name: 'Total precipitation (since run start)', title: 'TOTAL PRECIPITATION (IN)', units: 'in', idx: /:APCP:surface:0-\d+ (hour|day) acc/, conv: v => v / 25.4, scale: 'qpf', models: ['hrrr', 'rrfs', 'gfs'], noF0: true },
     /* Rotation tracks: HRRR's hourly-maximum 2-5 km updraft helicity (MXUPHL), and at forecast hour N the highest value of
        every hour from F01 to N ("track": swaths of the model's rotating storms, like the UH tracks on model sites). */
-    rot: { name: 'Rotation tracks (since run start)', title: 'ROTATION TRACKS · 2–5 KM UPDRAFT HELICITY (M²/S²)', units: 'm²/s²', idx: /:MXUPHL:5000-2000 m above ground:\d+-\d+ hour max/, conv: v => v, scale: 'uh', models: ['hrrr'], noF0: true, track: true },
-    snow: { name: 'Total snowfall (since run start)', title: 'TOTAL SNOWFALL (IN)', units: 'in', idx: /:ASNOW:surface:0-\d+ (hour|day) acc/, conv: v => v * 39.3701, scale: 'snow', models: ['hrrr'], noF0: true }
+    rot: { name: 'Rotation tracks (since run start)', title: 'ROTATION TRACKS · 2–5 KM UPDRAFT HELICITY (M²/S²)', units: 'm²/s²', idx: /:MXUPHL:5000-2000 m above ground:\d+-\d+ hour max/, conv: v => v, scale: 'uh', models: ['hrrr', 'rrfs'], noF0: true, track: true },
+    snow: { name: 'Total snowfall (since run start)', title: 'TOTAL SNOWFALL (IN)', units: 'in', idx: /:ASNOW:surface:0-\d+ (hour|day) acc/, conv: v => v * 39.3701, scale: 'snow', models: ['hrrr', 'rrfs'], noF0: true }
   };
 
   const hex2 = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
@@ -60,10 +72,10 @@
   }
 
   /* Display smoothing: a light [1 2 1] blur of the grid before coloring (NaN-aware), so the image has no single-cell speckle.
-     HRRR (3 km) gets one pass; GFS (0.25°, already smooth) only for simulated radar. Value labels and city values
+     HRRR and RRFS (3 km) get one pass; GFS (0.25°, already smooth) only for simulated radar. Value labels and city values
      always read the unsmoothed grid (NS.Models.value). */
   function smoothed(fld) {
-    const passes = FIELDS[fld.meta.field] && FIELDS[fld.meta.field].track ? 0 : fld.meta.model === 'hrrr' ? 1 : fld.meta.field === 'refc' ? 1 : 0;   // tracks are 1-3 cells wide: no blur (it would lower the peaks)
+    const passes = FIELDS[fld.meta.field] && FIELDS[fld.meta.field].track ? 0 : fld.meta.model !== 'gfs' ? 1 : fld.meta.field === 'refc' ? 1 : 0;   // tracks are 1-3 cells wide: no blur (it would lower the peaks)
     if (!passes) return fld; if (fld._smooth) return fld._smooth;
     const { ni, nj } = fld.grid, wrap = fld.grid.type === 'latlon' && Math.abs(ni * Math.abs(fld.grid.di || 0) - 360) < 1;
     let a = Float32Array.from(fld.values), t = new Float32Array(a.length);

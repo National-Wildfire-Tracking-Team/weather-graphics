@@ -163,7 +163,7 @@
           pb.append(sec('Text', [bt('Heading', () => ed.addText('HEADING', { fontSize: Math.round(ed.p.canvas.w / 14), fontWeight: 800 })), bt('Subheading', () => ed.addText('Subheading', { fontSize: Math.round(ed.p.canvas.w / 28), fontWeight: 600 })), bt('Body text', () => ed.addText('Body text', { fontFamily: brand.fonts.body, fontSize: Math.round(ed.p.canvas.w / 50), fontWeight: 400 }))]),
             sec('Shapes', ['rect', 'circle', 'triangle', 'star', 'line', 'arrow'].map(s => bt(s[0].toUpperCase() + s.slice(1), () => ed.addShape(s)))),
             sec('Data', [bt('Bar chart', () => chartDialog('bar')), bt('Line chart', () => chartDialog('line')), bt('Pie chart', () => chartDialog('pie')), bt('Table', () => chartDialog('table')), bt('Callout', () => chartDialog('callout')), bt('Legend / scale', () => chartDialog('legend'))]),
-            sec('Weather data', [$('button', { class: 'btn sm', id: 'addModelData', title: 'HRRR or GFS forecast field on a map, or model values at places as text', onclick: () => modelDialog() }, 'HRRR / GFS model data…')]),
+            sec('Weather data', [$('button', { class: 'btn sm', id: 'addModelData', title: 'HRRR, RRFS or GFS forecast field on a map, or model values at places as text', onclick: () => modelDialog() }, 'HRRR / RRFS / GFS model data…')]),
             sec('Map', [bt('Add map…', () => addMapDialog()), bt('Scale bar', () => addScaleBar())]), sec('Media', [bt('Upload image…', () => uploadImage())]));
         }
         if (leftTab === 'assets') {
@@ -303,7 +303,7 @@
         const st = o.mapState, e = NS.mapImages.get(o.id), stl = (NS.STYLES[st.style] || {}).name || st.style;
         const enabled = NS.Providers.filter(p => st.layers[p.id] && st.layers[p.id].on).map(p => p.name);
         return $('div', { class: 'sec' }, $('h4', {}, 'Interactive map'),
-          $('div', { class: 'btnrow' }, $('button', { class: 'btn primary', id: 'editMapBtn', onclick: () => editMap(o) }, 'Edit map…'), bt('Re-render', () => { NS.mapImages.delete(o.id); ed.refreshMap(o); }), $('button', { class: 'btn sm', id: 'mapAddModel', title: 'Add an HRRR or GFS forecast field to this map', onclick: () => modelDialog(o) }, '+ HRRR / GFS')),
+          $('div', { class: 'btnrow' }, $('button', { class: 'btn primary', id: 'editMapBtn', onclick: () => editMap(o) }, 'Edit map…'), bt('Re-render', () => { NS.mapImages.delete(o.id); ed.refreshMap(o); }), $('button', { class: 'btn sm', id: 'mapAddModel', title: 'Add an HRRR, RRFS or GFS forecast field to this map', onclick: () => modelDialog(o) }, '+ HRRR / RRFS / GFS')),
           row('Status', $('span', { class: 'tag ' + (e && e.status === 'ok' ? 'ok' : e && e.status === 'error' ? 'err' : '') }, e ? e.status : 'queued')),
           row('Style', $('span', {}, stl)), row('Projection', $('span', {}, st.projection)), row('Zoom', $('span', {}, st.zoom.toFixed(2))), row('Features', $('span', {}, st.features.features.length)),
           row('Data layers', $('span', {}, enabled.length ? enabled.join(', ') : 'none')),

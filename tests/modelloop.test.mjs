@@ -5,7 +5,7 @@ const ev = (fn, a) => page.evaluate(fn, a);
 await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas');
 await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option:has-text("Latest complete")', { state: 'attached', timeout: 60000 });
 await page.selectOption('#mdField', 'temp'); await page.selectOption('#mdRegion', 'Southeast');
-await page.click('dialog[aria-label="Add HRRR / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / GFS data"]', { state: 'detached', timeout: 120000 });
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / RRFS / GFS data"]', { state: 'detached', timeout: 120000 });
 await page.click('#editMapBtn'); await page.waitForSelector('#mapStudio #msMap .mapboxgl-canvas', { timeout: 30000 }); await page.waitForTimeout(3000);
 await page.evaluate(() => { const i = document.getElementById('lyrFilter'); if (i) { i.value = 'hrrr temp'; i.dispatchEvent(new Event('input')); } });
 await page.waitForSelector('#loopPlay-model-hrrr-temp:not([disabled])', { timeout: 30000 });

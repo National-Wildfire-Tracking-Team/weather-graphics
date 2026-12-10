@@ -23,12 +23,12 @@ check('in-progress run offered first, marked, then "Latest complete"', s.partial
 check('hours not out yet are disabled and marked in the picker', s.hrs[1][1] === false && s.hrs[2][1] === true && /not out yet/.test(s.hrs[2][0]), s.hrs);
 check('asking for F02 of the in-progress run explains what is out', /still being published: F00–F01 are out so far, F02 is not yet/.test(s.err), s.err);
 check('"Latest" fetch of F05 works (complete run)', s.fetched === s.latest);
-console.log('Add HRRR / GFS dialog');
+console.log('Add HRRR / RRFS / GFS dialog');
 await page.click('#nav a[data-r=new]'); await page.click('text=Full HD 1920 × 1080'); await page.waitForSelector('#workspace canvas');
 await page.click('.ptabs button:has-text("Add")'); await page.click('#addModelData'); await page.waitForSelector('#mdRun option:has-text("Latest complete")', { state: 'attached', timeout: 60000 });
 await page.selectOption('#mdRun', String(newest)); await page.waitForTimeout(200);
 check('picking the in-progress run moves the hour to one that is out, others disabled', await ev(() => { const s = document.getElementById('mdHour'); return +s.value <= 1 && [...s.options].filter(o => o.disabled).length > 10; }));
-await page.click('dialog[aria-label="Add HRRR / GFS data"] button:has-text("Cancel")');
+await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] button:has-text("Cancel")');
 const bad = errs.filter(x => !/Failed to load resource|net::|404/.test(x));
 check('no unexpected page errors', !bad.length, bad);
 await b.close(); process.exit(summary() ? 1 : 0);

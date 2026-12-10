@@ -1,4 +1,4 @@
-/* "Add HRRR / GFS data" for any graphic (editor → Add → Weather data, or a map's properties).
+/* "Add HRRR / RRFS / GFS data" for any graphic (editor → Add → Weather data, or a map's properties).
    Two ways to use a model field in a graphic:
    - Map layer: the colored field goes on a map frame (an existing one, or a new one), with its color bar legend; the run,
      forecast hour and valid time travel with the layer and can be stepped later in Map Studio.
@@ -26,7 +26,7 @@
     const runMs = run === 'latest' || run == null ? await NS.Models.latestRun(model) : +run;
     const fld = await NS.Models.loadField(model, field, runMs, +fhr), out = [];
     for (const place of places) {
-      const res = await NS.geocode(place, NS.config.token, model === 'hrrr' ? { country: 'us' } : {});
+      const res = await NS.geocode(place, NS.config.token, model !== 'gfs' ? { country: 'us' } : {});
       const g = res[0]; if (!g) throw new Error('Could not find "' + place + '".');
       const [lon, lat] = g.center, v = NS.Models.value(fld, lon, lat);
       if (isNaN(v)) throw new Error('"' + place + '" is outside the ' + NS.Models.MODELS[model].name + ' grid.');
@@ -130,7 +130,7 @@
       NS.ui.toast(r.values.length + ' model value(s) added: ' + r.values.map(x => x.found.split(',')[0] + ' ' + x.text).join(', ') + '.', 'ok', 8000);
     }
     draw(); loadRun();
-    return NS.ui.dialog('Add HRRR / GFS data', body, [{ label: 'Cancel', value: null }, { label: 'Add to graphic', primary: true, onclick: apply }], { focus: false });
+    return NS.ui.dialog('Add HRRR / RRFS / GFS data', body, [{ label: 'Cancel', value: null }, { label: 'Add to graphic', primary: true, onclick: apply }], { focus: false });
   }
 
   NS.ModelData = { addDialog, valuesAt, fmtValue, sourceLine };

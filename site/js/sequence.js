@@ -50,7 +50,7 @@
       const sc = seq.scenes[i], p = await loadProject(sc.projectId), sceneFade = i && sc.transition === 'fade' ? 500 : 0;
       if (sc.kind === 'loop') {
         const { src, hours, steps, quarter, cut } = await loopHours(p, sc);
-        if (!src) throw new Error('"' + p.name + '" no longer has an HRRR / GFS layer; make it a still scene.');
+        if (!src) throw new Error('"' + p.name + '" no longer has an HRRR / RRFS / GFS layer; make it a still scene.');
         if (!hours.length) throw new Error('"' + p.name + '": none of the chosen forecast hours are published for the ' + NS.Models.fmtRun(src.meta.model, src.meta.run) + ' run.');
         if (cut.length) warnings.push('"' + p.name + '": ' + cut.length + ' hour(s) not published yet were left out.');
         for (let j = 0; j < steps.length; j++) {
@@ -129,7 +129,7 @@
         h('div', { class: 'acts' }, h('button', { class: 'btn sm', onclick: () => location.hash = '#/animate/' + s.id }, 'Open'),
           h('button', { class: 'btn sm danger', onclick: async () => { if (await NS.ui.confirm('Delete animation', 'Delete "' + s.name + '"? The graphics it uses are not deleted.', 'Delete', true)) { await NS.Store.del('settings', s.id); NS.App.render(); } } }, 'Delete')));
     }))) : h('div', { class: 'empty', id: 'seqEmpty' }, h('b', {}, 'No animations yet.'), h('ol', { style: 'margin:8px 0 0;padding-left:20px;line-height:1.7' },
-      h('li', {}, 'Make the graphics you want to play: e.g. an ', h('a', { href: '#/data/alerts' }, 'NWS alert graphic'), ' and an ', h('a', { href: '#/data/models' }, 'HRRR / GFS forecast map'), ' (a forecast map plays as a loop through its hours).'),
+      h('li', {}, 'Make the graphics you want to play: e.g. an ', h('a', { href: '#/data/alerts' }, 'NWS alert graphic'), ' and an ', h('a', { href: '#/data/models' }, 'HRRR / RRFS / GFS forecast map'), ' (a forecast map plays as a loop through its hours).'),
       h('li', {}, 'Press New animation and add them as scenes, or press Animate in a graphic\'s top bar.'),
       h('li', {}, 'Render an MP4 (X, YouTube, OBS) or a GIF and download it.'))));
     return root;
@@ -145,7 +145,7 @@
     const total = h('span', { class: 'tag', id: 'seqTotal' }), drawTotal = async () => { total.textContent = 'Length about ' + (await S.duration(seq)).toFixed(1) + ' s'; };
     root.append(h('div', { class: 'row', style: 'margin-bottom:6px' }, h('a', { href: '#/animate', class: 'btn sm' }, '← Animations'),
       h('input', { type: 'text', id: 'seqName', value: seq.name, 'aria-label': 'Animation name', style: 'font:700 22px var(--font-display);min-width:320px', onchange: e => { seq.name = e.target.value.trim() || 'Untitled animation'; save(); } })),
-      h('p', { class: 'hint' }, 'Scenes play top to bottom (drag a scene to move it). A graphic with an HRRR / GFS map layer becomes a model loop: it plays the chosen forecast hours of its run, and city values, valid time and the color bar update every hour. To show alert outlines over the model field, add the NWS alert layer with "Outline only" in that graphic\'s Map Studio.'),
+      h('p', { class: 'hint' }, 'Scenes play top to bottom (drag a scene to move it). A graphic with an HRRR / RRFS / GFS map layer becomes a model loop: it plays the chosen forecast hours of its run, and city values, valid time and the color bar update every hour. To show alert outlines over the model field, add the NWS alert layer with "Outline only" in that graphic\'s Map Studio.'),
       body, out);
 
     async function draw() {
@@ -172,7 +172,7 @@
               lh.quarter ? h('span', { class: 'tag ok' }, lh.steps.length + ' frames, real 15-minute HRRR output') : null));
             info.append(h('div', { class: 'row hint' }, 'Each hour ', num(sc.frame, 0.15, 5, 0.05, v => sc.frame = v, 'Seconds per hour'), ' s · hold last ', num(sc.holdLast, 0, 15, 0.5, v => sc.holdLast = v, 'Hold last hour'), ' s · ',
               h('label', {}, h('input', { type: 'checkbox', checked: sc.blend, onchange: e => { sc.blend = e.target.checked; save(); drawTotal(); } }), ' blend hours (crossfade)')));
-          } else info.append(h('div', { class: 'tag err' }, 'This graphic no longer has an HRRR / GFS layer.'));
+          } else info.append(h('div', { class: 'tag err' }, 'This graphic no longer has an HRRR / RRFS / GFS layer.'));
         } else if (p) info.append(h('div', { class: 'row hint' }, 'Show for ', num(sc.hold, 0.5, 60, 0.5, v => sc.hold = v, 'Seconds on screen', 'seqHold' + i), ' s'));
         if (i) info.append(h('div', { class: 'row hint' }, 'Into this scene: ', h('select', { 'aria-label': 'Transition', onchange: e => { sc.transition = e.target.value; save(); drawTotal(); } }, [['fade', 'Fade (0.5 s)'], ['cut', 'Cut']].map(([v, l]) => h('option', { value: v, selected: v === sc.transition }, l)))));
         const move = d => { const j = i + d; if (j < 0 || j >= seq.scenes.length) return; [seq.scenes[i], seq.scenes[j]] = [seq.scenes[j], seq.scenes[i]]; save(); draw(); };
@@ -185,7 +185,7 @@
         card.addEventListener('drop', e => { e.preventDefault(); if (dragFrom == null || dragFrom === i) return; const [m] = seq.scenes.splice(dragFrom, 1); seq.scenes.splice(i, 0, m); dragFrom = null; save(); draw(); });
         list.append(card);
       }
-      if (!seq.scenes.length) list.append(h('div', { class: 'empty' }, 'No scenes yet. Press "+ Add graphics" below to pick saved graphics: an alert graphic, an HRRR / GFS forecast map (plays as a loop), a title card…', projects.length ? null : makeFirst()));
+      if (!seq.scenes.length) list.append(h('div', { class: 'empty' }, 'No scenes yet. Press "+ Add graphics" below to pick saved graphics: an alert graphic, an HRRR / RRFS / GFS forecast map (plays as a loop), a title card…', projects.length ? null : makeFirst()));
       body.append(list, h('div', { class: 'row', style: 'margin:10px 0' }, h('button', { class: 'btn' + (seq.scenes.length ? '' : ' primary'), id: 'seqAdd', onclick: addDialog }, '+ Add graphics'), total));
       const fmt = h('select', { id: 'seqFormat', 'aria-label': 'Format', onchange: e => { seq.format = e.target.value; save(); draw(); } }, [['mp4', 'MP4 video (X, YouTube, OBS)'], ['gif', 'GIF']].map(([v, l]) => h('option', { value: v, selected: v === seq.format }, l)));
       const size = seq.format === 'gif' ? h('select', { id: 'seqSize', 'aria-label': 'Size', onchange: e => { seq.gifSize = e.target.value; save(); } }, Object.keys(GIF_SIZES).map(k => h('option', { value: k, selected: k === seq.gifSize }, k.replace('x', ' × '))))
@@ -197,7 +197,7 @@
       drawTotal();
     }
     const makeFirst = () => h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { class: 'hint' }, 'Make one:'),
-      [['HRRR / GFS forecast map (loop)', '#/data/models'], ['NWS alert graphic', '#/data/alerts'], ["Today's risk map", '#/data/today'], ['From a template', '#/templates/all']].map(([l, href]) => h('a', { class: 'btn sm', href }, l)));
+      [['HRRR / RRFS / GFS forecast map (loop)', '#/data/models'], ['NWS alert graphic', '#/data/alerts'], ["Today's risk map", '#/data/today'], ['From a template', '#/templates/all']].map(([l, href]) => h('a', { class: 'btn sm', href }, l)));
     async function addDialog() {
       if (!projects.length) { await NS.ui.dialog('Add a graphic', h('div', { style: 'max-width:520px' }, h('p', {}, 'Scenes are graphics you have saved, and there are none in this browser yet. Make one, then come back here (this animation is saved).'), makeFirst())); return; }
       /* Pick one or several (click to tick, in the order they should play); double-click adds just that one. */
@@ -242,7 +242,7 @@
   /* Editor → "Animate": add this graphic to an animation (existing or new). */
   S.addProject = async p => {
     const all = await S.all(), sel = h('select', { id: 'seqPick', 'aria-label': 'Animation' }, h('option', { value: '' }, '+ New animation'), all.map(s => h('option', { value: s.id }, s.name + ' (' + s.scenes.length + ' scenes)')));
-    const r = await NS.ui.dialog('Add to an animation', h('div', { style: 'width:420px' }, h('p', { class: 'hint' }, 'Adds "' + p.name + '" as a scene' + (NS.Export.gifSource(p) ? ' (model loop: it has an HRRR / GFS layer)' : ' (still)') + '.'), sel), [{ label: 'Cancel', value: null }, { label: 'Add and open', primary: true, value: 'ok' }]);
+    const r = await NS.ui.dialog('Add to an animation', h('div', { style: 'width:420px' }, h('p', { class: 'hint' }, 'Adds "' + p.name + '" as a scene' + (NS.Export.gifSource(p) ? ' (model loop: it has an HRRR / RRFS / GFS layer)' : ' (still)') + '.'), sel), [{ label: 'Cancel', value: null }, { label: 'Add and open', primary: true, value: 'ok' }]);
     if (r !== 'ok') return;
     const seq = sel.value ? await S.get(sel.value) : S.create(p.name + ' animation'), sc = S.sceneFor(p); if (!seq.scenes.length) sc.transition = 'cut';
     seq.scenes.push(sc); await S.save(seq); location.hash = '#/animate/' + seq.id;

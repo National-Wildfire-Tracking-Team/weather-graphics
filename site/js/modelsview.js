@@ -1,4 +1,4 @@
-/* Model Forecasts (Weather data → Model Forecasts, #/data/models): HRRR / GFS forecast fields from NOAA Open Data on AWS as a regional map graphic
+/* Model Forecasts (Weather data → Model Forecasts, #/data/models): HRRR / RRFS / GFS forecast fields from NOAA Open Data on AWS as a regional map graphic
    (title slab with the model as kicker, color bar, valid-time chip, run line). Data access, decoding and rendering live in js/models.js. */
 (function () {
   const { h, toast } = NS.ui;
@@ -7,7 +7,7 @@
     let latest = {}, err = '', busy = false, titleEdited = false, subEdited = false;
     const root = h('div', {}, h('h1', {}, 'Model Graphics'),
       h('p', { class: 'sub' }, 'Forecast maps from the HRRR (3 km, hourly runs) and GFS (0.25°, every 6 hours) models, read directly from NOAA\'s public data on AWS (Open Data, no account needed). Only the one field you pick is downloaded and decoded in the browser. Every graphic shows the run, forecast hour and valid time.'),
-      h('p', { class: 'hint' }, 'This page builds a complete forecast graphic. To put HRRR or GFS data on a graphic you already have (any template or blank canvas), open it and use Add → Weather data → HRRR / GFS model data, or "+ HRRR / GFS" on a selected map.'));
+      h('p', { class: 'hint' }, 'This page builds a complete forecast graphic. To put HRRR, RRFS or GFS data on a graphic you already have (any template or blank canvas), open it and use Add → Weather data → HRRR / RRFS / GFS model data, or "+ HRRR / RRFS / GFS" on a selected map.'));
     const body = h('div', {}); root.append(body);
     const M = () => NS.Models.MODELS[opt.model];
     const runMs = () => opt.run === 'latest' ? latest[opt.model] : +opt.run;
