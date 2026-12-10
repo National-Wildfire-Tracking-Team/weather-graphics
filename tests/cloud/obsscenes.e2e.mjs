@@ -242,7 +242,7 @@ await P.page.click('dialog[open] [data-use="builtin:severe"]');
 const discard = P.page.locator('dialog[open] button', { hasText: 'Discard' });
 if (await discard.count().catch(() => 0)) await discard.first().click();
 check('"Use this template" opens the severe weather set as an unsaved copy', await until(P.page, () => document.querySelectorAll('#osdScenes .osd-scene').length === 6 && /SVR — Chaser \+ Radar/.test(document.querySelector('#osdScenes').textContent) && document.querySelector('#osdName').value === 'Severe weather coverage' && /copy of a template/.test(document.body.textContent), null, 15000));
-check('template text boxes are ordinary editable sources', await P.page.evaluate(() => NS.ObsScenes.debug.cur().data.scenes.some(sc => sc.sources.some(x => x.kind === 'text')) && !NS.ObsScenes.debug.cur().id));
+check('template lower thirds and live NWS warning elements are ordinary editable sources', await P.page.evaluate(() => { const sc = NS.ObsScenes.debug.cur().data.scenes; return sc.some(s => s.sources.some(x => x.kind === 'lower')) && sc.every(s => s.sources.some(x => x.kind === 'warnbar') && s.sources.some(x => x.kind === 'warnalert')) && !NS.ObsScenes.debug.cur().id; }));
 await P.page.fill('#osdName', 'E2E severe ' + tag); await P.page.dispatchEvent('#osdName', 'input');
 await P.page.click('#osdSave');
 let sev = null;

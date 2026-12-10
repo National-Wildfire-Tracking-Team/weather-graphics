@@ -53,6 +53,10 @@
   const title = (t, y) => text(t, box(160, y || 300, 1600, 300), { size: 120, align: 'center', bg: '', shadow: false });
   const tagline = (t, y) => text(t, box(160, y || 620, 1600, 90), { font: 'Barlow Condensed', size: 44, color: '#9AA7B8', align: 'center', bold: false, bg: '', shadow: false });
   const alert = (t) => text(t, box(60, 50, 1100, 200), { size: 68, bg: RED, bgAlpha: 0.95, pad: 28, valign: 'middle', shadow: false });
+  // Live NWS warnings (severe set): the bar along the bottom, the new-warning banner across the top (transparent until a
+  // new warning; it covers the clock while it shows). Lower thirds and the host PiP sit higher so the bar never hides them.
+  const warnBar = () => full('warnbar'), warnBanner = () => full('warnalert');
+  const LT_BAR = box(80, 740, 1000, 150), PIP_R_BAR = box(1392, 640, 480, 270);
   const info = (t) => text(t, box(1320, 200, 560, 700), { font: 'Barlow Condensed', size: 46, upper: false, valign: 'top', bg: NAVY, bgAlpha: 0.9, pad: 28, shadow: false });
   function templates() {
     return [
@@ -68,13 +72,13 @@
         { name: '08 — Official Briefing', sources: [cam(3, 'Briefing feed'), lower('Official briefing', 'Agency · Location', LT), gfx()] },
         { name: '09 — Technical Standby', sources: [bg(), title("WE'LL BE RIGHT BACK"), tagline('Technical difficulties: stay with us'), clock(box(740, 900, 440, 80)), gfx()] },
         { name: '10 — Ending Coverage', sources: [bg(), title('THANKS FOR WATCHING'), tagline('National Wildfire Tracking Team'), gfx()] }] } },
-      { id: 'builtin:severe', name: 'Severe weather coverage', blurb: 'Radar, warnings and storm chasers: full radar, host + radar, warning banner, chaser live, chaser + radar, host + chaser.', data: { scenes: [
-        { name: 'SVR — Radar', sources: [map(), clock(CLOCK), gfx()] },
-        { name: 'SVR — Host + Radar', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'Severe weather coverage', LT), clock(CLOCK), gfx()] },
-        { name: 'SVR — Warning', sources: [map(), alert('TORNADO WARNING\nCounty, ST until 0:00 PM'), clock(CLOCK), gfx()] },
-        { name: 'SVR — Chaser Live', sources: [cam(2, 'Storm chaser'), lower('Chaser name', 'Live near Town, ST', LT), clock(CLOCK), gfx()] },
-        { name: 'SVR — Chaser + Radar', sources: [bg(), cam(2, 'Storm chaser', SIDE_L), map(SIDE_R), lower('Chaser name', 'Live near Town, ST', LT_SMALL_L), clock(CLOCK), gfx()] },
-        { name: 'SVR — Host + Chaser', sources: [bg(), cam(1, 'Host camera', SIDE_L), cam(2, 'Storm chaser', SIDE_R), lower('Host name', 'NWTT', LT_SMALL_L), lower('Chaser name', 'Town, ST', LT_SMALL_R), gfx()] }] } },
+      { id: 'builtin:severe', name: 'Severe weather coverage', blurb: 'Radar, live NWS warnings and storm chasers: full radar, host + radar, warning focus, chaser live, chaser + radar, host + chaser. Every scene has the live warning bar and new-warning banner.', data: { scenes: [
+        { name: 'SVR — Radar', sources: [map(), clock(CLOCK), warnBar(), warnBanner(), gfx()] },
+        { name: 'SVR — Host + Radar', sources: [map(), cam(1, 'Host camera', PIP_R_BAR), lower('Host name', 'Severe weather coverage', LT_BAR), clock(CLOCK), warnBar(), warnBanner(), gfx()] },
+        { name: 'SVR — Warning', sources: [map(), clock(CLOCK), warnBar(), warnBanner(), gfx()] },
+        { name: 'SVR — Chaser Live', sources: [cam(2, 'Storm chaser'), lower('Chaser name', 'Live near Town, ST', LT_BAR), clock(CLOCK), warnBar(), warnBanner(), gfx()] },
+        { name: 'SVR — Chaser + Radar', sources: [bg(), cam(2, 'Storm chaser', SIDE_L), map(SIDE_R), lower('Chaser name', 'Live near Town, ST', LT_SMALL_L), clock(CLOCK), warnBar(), warnBanner(), gfx()] },
+        { name: 'SVR — Host + Chaser', sources: [bg(), cam(1, 'Host camera', SIDE_L), cam(2, 'Storm chaser', SIDE_R), lower('Host name', 'NWTT', LT_SMALL_L), lower('Chaser name', 'Town, ST', LT_SMALL_R), warnBar(), warnBanner(), gfx()] }] } },
       { id: 'builtin:wildfire', name: 'Wildfire coverage', blurb: 'Fire map, field reporters, evacuation information and official briefings.', data: { scenes: [
         { name: 'FIRE — Fire Map', sources: [map(), clock(CLOCK), gfx()] },
         { name: 'FIRE — Host + Map', sources: [map(), cam(1, 'Host camera', PIP_R), lower('Host name', 'Wildfire coverage', LT), clock(CLOCK), gfx()] },
