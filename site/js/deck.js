@@ -116,6 +116,7 @@
       sync.locked ? h('span', { class: 'tag err' }, 'LOCKED') : null, sync.liveControl ? h('span', { class: 'tag warn' }, 'AUTO SYNC') : null,
       h('span', { class: 'tag' + (sync.isController() ? ' ok' : '') , id: 'dkController' }, 'Control: ' + who(sync.session.controller_id)),
       !sync.ended() ? h('button', { class: 'btn sm' + (sync.isController() ? '' : ' primary'), id: 'dkControl', onclick: () => ctl(() => sync.isController() ? sync.release() : sync.acquire()) }, sync.isController() ? 'Release control' : 'Take control') : null,
+      NS.Talkback && !sync.ended() ? NS.Talkback.button(sid, { id: 'dkTalk' }) : null,
       h('span', { class: 'sp' }), h('button', { class: 'btn sm dk-morebtn', 'aria-expanded': el.classList.contains('showsec') ? 'true' : 'false', onclick: () => { el.classList.toggle('showsec'); drawHead(); } }, el.classList.contains('showsec') ? 'Less ▴' : 'More ▾'),
       h('span', { class: 'dk-sec' }, psel,
       h('button', { class: 'btn sm' + (editing ? ' on' : ''), id: 'dkEdit', onclick: () => { editing = !editing; el.classList.toggle('editing', editing); drawAll(); } }, editing ? 'Done editing' : 'Edit layout'),

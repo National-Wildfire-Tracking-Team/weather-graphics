@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#080B10">
+<title>NWTT Talkback</title>
+<!-- Crew talkback + scanner audio for one broadcast session, for crew and field reporters on any device (phone,
+     laptop, the OBS computer). Served at /talk/<session> (site/_redirects) or talk.html?session=<id>. Sign-in with a
+     Graphics Studio account that can see the session. Off air only: no OBS output page loads talkback. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/livemap.css">
+</head>
+<body class="talkpage">
+<div id="talk" class="tk"></div>
+<div id="toast" class="dk-toast" role="status" aria-live="polite"></div>
+<script src="/js/store.js"></script>
+<script src="/js/ui.js"></script>
+<script src="/js/cloud.js"></script>
+<script src="/js/talkback.js"></script>
+<script src="/js/talk.js"></script>
+</body>
+</html>

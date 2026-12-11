@@ -12,3 +12,5 @@
 /broadcast/output/*  /broadcast/output.html  200
 # Phase 4: Live Map OBS Browser Source output (map-scoped token in the fragment).
 /broadcast/live-map/*  /broadcast/live-map.html  200
+# Crew talkback + scanner audio (talkback.js), for crew and field reporters: /talk/<session>.
+/talk/*  /talk.html  200
