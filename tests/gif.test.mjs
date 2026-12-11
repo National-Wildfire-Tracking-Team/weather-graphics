@@ -42,6 +42,8 @@ await page.selectOption('#mdField', 'temp'); await page.selectOption('#mdRegion'
 await page.click('dialog[aria-label="Add HRRR / RRFS / GFS data"] .btn.primary'); await page.waitForSelector('dialog[aria-label="Add HRRR / RRFS / GFS data"]', { state: 'detached', timeout: 120000 });
 await page.click('#exportBtn'); await page.selectOption('select[aria-label=Format]', 'gif');
 await page.selectOption('#gifFrom', '1'); await page.selectOption('#gifTo', '3'); await page.selectOption('select[aria-label="Frame time"]', '750'); await page.selectOption('select[aria-label=Transition]', '0');
+check('frame count shown before rendering (3 frames, up to 240 at 960×540)', /^3 frames \(up to 240 at 960×540\)/.test(await page.locator('#gifCount').innerText()), await page.locator('#gifCount').innerText());
+check('frame limit follows the size (960×540 → 240, 1920×1080 → 72, no fixed 60 cap)', await page.evaluate(() => NS.Export.gifMaxFrames(960, 540) === 240 && NS.Export.gifMaxFrames(1920, 1080) === 72 && NS.Export.gifMaxFrames(1280, 720) === 162));
 await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 300000 });
 check('3 hours F01–F03', /^3 hours, loops · F01–F03/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
 const f2 = await save('loop.gif', `(async () => { const src = document.querySelector('dialog[aria-label=Export] img').src; return (${toB64})(await (await fetch(src)).blob()); })()`);

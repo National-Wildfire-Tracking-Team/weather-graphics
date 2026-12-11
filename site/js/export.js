@@ -138,6 +138,9 @@
        is updated, and the graphic's valid-time/run fields follow when it tracks the model). Without one: a single frame.
        o = {scale, hours, delay (ms), hold (ms on the last frame), transparent, onProgress(text)}. Every frame is real model data;
        an hour that cannot be read stops the export with that error rather than being skipped or repeated. */
+    /* How many GIF frames fit at this frame size: every frame is kept in memory as RGBA until it is encoded, so the limit is a
+       pixel budget (~150 megapixels ≈ 600 MB), capped at 240 frames. 960×540 → 240 frames, 1920×1080 → 72. */
+    gifMaxFrames(w, h) { return Math.max(2, Math.min(240, Math.floor(150e6 / Math.max(1, w * h)))); },
     async renderGif(project, o) {
       o = Object.assign({ scale: 0.5, delay: 500, hold: 1500 }, o); const say = o.onProgress || (() => {}); const warnings = [];
       const W = Math.round(project.canvas.w * o.scale), H = Math.round(project.canvas.h * o.scale);
@@ -149,7 +152,8 @@
         if (!hours.length) throw new Error('None of those forecast hours are published yet for the ' + NS.Models.fmtRun(src.meta.model, src.meta.run) + ' run (F' + String(av[0]).padStart(2, '0') + '–F' + String(av[av.length - 1]).padStart(2, '0') + ' are out).');
         if (cut.length) warnings.push(cut.length + ' hour(s) after F' + String(av[av.length - 1]).padStart(2, '0') + ' are not published yet for this run and were left out.');
       }
-      if (hours && hours.length > 60) throw new Error('At most 60 frames per GIF.');
+      const maxF = E.gifMaxFrames(W, H);
+      if (hours && hours.length > maxF) throw new Error('This loop is ' + hours.length + ' frames, but at ' + W + '×' + H + ' a GIF can hold up to ' + maxF + '. Pick a bigger hour step, fewer hours or a smaller scale.');
       const transparent = !!(o.transparent && project.canvas.bg.transparent), frames = [];
       const steps = hours || [null];
       for (let i = 0; i < steps.length; i++) {
@@ -167,7 +171,8 @@
          model hour, the in-between frames are mixes of the two hours around them, not model output). */
       let out = frames, nT = Math.max(0, Math.min(6, +o.tween || 0));
       if (hours && nT && frames.length > 1) {
-        if (frames.length * (nT + 1) > 160) nT = Math.max(0, Math.floor(160 / frames.length) - 1);
+        const fit = Math.max(0, Math.floor(maxF / frames.length) - 1);
+        if (nT > fit) { warnings.push(fit ? 'Fewer blended frames between hours (' + fit + ' instead of ' + nT + ') so the GIF fits in memory.' : 'No crossfade: with ' + frames.length + ' hours there is no room for blended frames at this size. Use a bigger hour step or a smaller scale for a crossfade.'); nT = fit; }
         out = []; const tweenMs = Math.max(40, Math.round(o.delay * 0.6 / nT));
         frames.forEach((f, i) => {
           if (i === frames.length - 1) { out.push(f); return; }

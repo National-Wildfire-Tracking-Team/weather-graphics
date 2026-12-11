@@ -16,11 +16,17 @@
         const gDelay = sel([[250, '0.25 s'], [400, '0.4 s'], [500, '0.5 s'], [750, '0.75 s'], [1000, '1 s']], 500, () => {}, 'Frame time'), gHold = sel([[500, '0.5 s'], [1500, '1.5 s'], [2500, '2.5 s'], [4000, '4 s']], 1500, () => {}, 'Hold last frame');
         if (gsrc) { const cur = gsrc.meta.fhr, last = gsrc.hours[gsrc.hours.length - 1], end = gsrc.hours.filter(k => k <= cur + (gsrc.meta.model === 'gfs' ? 72 : 12)).pop() || last; gFrom.value = String(cur); gTo.value = String(end); }
         const gifHours = () => { if (!gsrc) return null; const a = +gFrom.value, b = +gTo.value, st = +gStep.value; return gsrc.hours.filter(k => k >= Math.min(a, b) && k <= Math.max(a, b) && (k - Math.min(a, b)) % st === 0); };
-        gifBox.append(...(gsrc ? [row('Forecast hours', $('span', { class: 'row' }, gFrom, ' to ', gTo, gStep)), $('div', { class: 'hint' }, 'Loops ' + gsrc.provider.name + ' from the ' + NS.Models.fmtRun(gsrc.meta.model, gsrc.meta.run) + ' run (the run on the graphic). Each frame is that hour\'s real model field; the color bar, valid time and run line update per frame. One frame is read from AWS and rendered per hour, so long loops take a while.')]
+        const gCount = $('div', { class: 'hint', id: 'gifCount' });
+        const countGif = () => { if (!gsrc) return; const n = gifHours().length, sc = Math.min(1, +scale.value || 0.5), w = Math.round(p.canvas.w * sc), h = Math.round(p.canvas.h * sc), max = NS.Export.gifMaxFrames(w, h);
+          gCount.textContent = n + ' frame' + (n === 1 ? '' : 's') + (n > max ? ', more than the ' + max + ' a GIF can hold at ' + w + '×' + h + ': pick a bigger hour step, fewer hours or a smaller scale.' : ' (up to ' + max + ' at ' + w + '×' + h + ')');
+          gCount.className = 'hint' + (n > max ? ' err' : ''); };
+        if (gsrc) [gFrom, gTo, gStep].forEach(x => x.addEventListener('change', countGif));
+        gifBox.append(...(gsrc ? [row('Forecast hours', $('span', { class: 'row' }, gFrom, ' to ', gTo, gStep)), gCount, $('div', { class: 'hint' }, 'Loops ' + gsrc.provider.name + ' from the ' + NS.Models.fmtRun(gsrc.meta.model, gsrc.meta.run) + ' run (the run on the graphic). Each frame is that hour\'s real model field; the color bar, valid time and run line update per frame. One frame is read from AWS and rendered per hour, so long loops take a while.')]
           : [$('div', { class: 'hint' }, 'This graphic has no HRRR / RRFS / GFS layer, so the GIF has one frame. To animate, add a model layer to a map (Add → Weather data → HRRR / RRFS / GFS model data) and the GIF loops its forecast hours.')]),
           ...(gsrc ? [row('Transition', gTween), $('div', { class: 'hint' }, 'Blended frames are a visual crossfade between two real hours, not extra model output; the color bar and valid time also crossfade.')] : []),
           row('Frame time', gDelay), row('Hold last frame', gHold));
-        const gifUi = v => { gifBox.hidden = v !== 'gif'; q.disabled = dest.value !== 'custom' || v === 'gif'; if (v === 'gif' && +scale.value >= 1) scale.value = '0.5'; };
+        const gifUi = v => { gifBox.hidden = v !== 'gif'; q.disabled = dest.value !== 'custom' || v === 'gif'; if (v === 'gif' && +scale.value >= 1) scale.value = '0.5'; countGif(); };
+        scale.addEventListener('change', countGif); countGif();
         const tr = $('input', { type: 'checkbox', checked: isTransp, disabled: !isTransp }), q = range(0.92, 0.5, 1, 0.01, () => {}, 'JPEG quality');
         const T = NS.Export.TARGETS, how = $('div', { class: 'hint', id: 'exportHowto' });
         const dest = sel([['custom', 'Custom (choose format and scale)']].concat(Object.keys(T).map(k => [k, T[k].label])), 'custom', v => {
