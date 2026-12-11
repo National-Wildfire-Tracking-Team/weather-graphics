@@ -27,7 +27,8 @@ async function person(u, label, kind) {
   const ctx = await b.newContext({ viewport: { width: 700, height: 1000 }, permissions: ['microphone'] });
   await ctx.route('**/config.json', async rt => { const res = await rt.fetch(); const j = await res.json(); j.supabase = { url: URL_, anonKey: ANON }; rt.fulfill({ response: res, json: j }); });
   await ctx.route('https://www.broadcastify.com/**', rt => rt.fulfill({ status: 200, body: '<title>Broadcastify player (test stub)</title>', headers: { 'content-type': 'text/html' } }));
-  await ctx.route('https://scanner.test/**', rt => rt.fulfill({ status: 200, body: wav, headers: { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' } }));
+  await ctx.route('https://scanner.test/missing**', rt => rt.fulfill({ status: 404, body: 'not found' }));
+  await ctx.route('https://scanner.test/feed**', rt => rt.fulfill({ status: 200, body: wav, headers: { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' } }));
   const p = await ctx.newPage(); p.on('pageerror', e => console.log('  [' + u + ' pageerror]', e.message));
   await p.goto(SITE + 'talk.html?session=' + S.id);
   await p.waitForSelector('#tkEmail', { timeout: 15000 }); await p.fill('#tkEmail', U[u].email); await p.fill('#tkPassword', PASSWORD); await p.click('#tkSignIn');
@@ -112,7 +113,21 @@ await field.evaluate(() => window.__nwttTalk.loadScanners());
 check('field reporter sees the stream in the scanner list (off by default)', await field.isVisible(`[data-stream-toggle="${scId}"]`) && (await field.textContent(`[data-stream-toggle="${scId}"]`)) === 'Off');
 await field.click(`[data-stream-toggle="${scId}"]`);
 check('turning it on plays the stream', await field.waitForFunction(id => { const s = window.__nwttTalk.streams.get(id); return s && s.state === 'playing'; }, scId, { timeout: 10000 }).then(() => true, () => false));
+const status = id => field.textContent(`[data-stream="${id}"] [data-stream-status]`).catch(() => '');
+check('the stream shows "Connected"', await field.waitForFunction(id => /^Connected/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), scId, { timeout: 8000 }).then(() => true, () => false), await status(scId));
+check('scanner header counts connected sources (radio + stream)', /^2 connected$/.test(await field.textContent('#tbScanLive')), await field.textContent('#tbScanLive'));
+check('the scanner radio row shows "Connected"', /^Connected/.test(await field.textContent('[data-radio] [data-stream-status]')));
+// the 3 s test stream "ends" like a dropped live stream: it shows Reconnecting…, then reconnects on its own
+const saw = await field.waitForFunction(id => /Reconnecting/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), scId, { timeout: 8000, polling: 100 }).then(() => true, () => false);
+check('a dropped stream shows "Reconnecting…"', saw);
+check('…then reconnects and shows Connected again', await field.waitForFunction(id => /^Connected/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), scId, { timeout: 10000 }).then(() => true, () => false), await status(scId));
 check('stream plays at the scanner volume', await field.evaluate(id => Math.abs(window.__nwttTalk.streams.get(id).el.volume - 0.6) < 0.01, scId));
+await desk.click('#tbAddScanner'); await desk.fill('#tbScName', 'Dead ' + tag); await desk.fill('#tbScUrl', 'https://scanner.test/missing.mp3'); await desk.click('dialog .btn.primary');
+await desk.waitForFunction(t => [...document.querySelectorAll('#tbScanners [data-stream] .tb-name')].some(e => e.textContent === 'Dead ' + t), tag);
+const deadId = await desk.evaluate(t => [...document.querySelectorAll('#tbScanners [data-stream]')].find(e => e.querySelector('.tb-name').textContent === 'Dead ' + t).dataset.stream, tag);
+await desk.click(`[data-stream-toggle="${deadId}"]`);
+check('a stream with no audio shows "No audio, retrying"', await desk.waitForFunction(id => /No audio/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), deadId, { timeout: 8000 }).then(() => true, () => false));
+await desk.click(`[data-stream-toggle="${deadId}"]`); await admin.from('talk_scanners').delete().eq('id', deadId);
 check('viewer has no edit button on the list', await field.locator('#tbAddScanner').count() === 0);
 
 // a web player page (Broadcastify pop-out) opens in its own window instead of the mixer
@@ -123,8 +138,11 @@ check('player page is listed as "web player" with Open player (no On/Off)', /web
 const [pop] = await Promise.all([desk.context().waitForEvent('page', { timeout: 10000 }), desk.click(`[data-player-open="${pgId}"]`)]);
 await pop.waitForLoadState().catch(() => {});
 check('Open player opens the page in its own window', /popout\.php\?feedId=1541/.test(pop.url()), pop.url());
+check('the player row shows "Player open"', await desk.waitForFunction(id => /^Player open/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), pgId, { timeout: 5000 }).then(() => true, () => false));
 check('nothing is played in the mixer for it', await desk.evaluate(id => !window.__nwttTalk.streams.has(id), pgId));
-await pop.close(); await admin.from('talk_scanners').delete().eq('id', pgId);
+await pop.close();
+check('closing the player window shows "Player closed"', await desk.waitForFunction(id => /Player closed/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), pgId, { timeout: 6000 }).then(() => true, () => false));
+await admin.from('talk_scanners').delete().eq('id', pgId);
 
 // Studio integration: Talkback button in Live Map Studio opens the floating panel
 const sctx = desk.context(); const st = await sctx.newPage();

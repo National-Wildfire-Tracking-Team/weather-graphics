@@ -42,7 +42,17 @@
     if (/(^|\.)(broadcastify|openmhz)\.com$/i.test(u.hostname) && !/(^|\.)cdnstream\d*\./i.test(u.hostname)) return true;
     return /\.(php|html?|aspx?)$/i.test(u.pathname);
   };
-  T.openPlayer = s => window.open(s.url, 'nwtt-scanner-' + s.id, 'popup,width=460,height=720');
+  T.players = new Map();   // scanner id → its player window (only whether it is still open can be read)
+  T.openPlayer = s => { const w = window.open(s.url, 'nwtt-scanner-' + s.id, 'popup,width=460,height=720'); if (w) T.players.set(s.id, { w, since: Date.now() }); return w; };
+  T.playerOpen = id => { const p = T.players.get(id); if (p && p.w && !p.w.closed) return p; T.players.delete(id); return null; };
+  const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+  /* Connection label for one scanner source. Pure; exported for tests. */
+  T.streamStatus = function (st, on) {
+    if (!on) return { cls: '', text: 'Off' };
+    if (!st) return { cls: 'warn', text: 'Connecting…' };
+    return ({ loading: { cls: 'warn', text: 'Connecting…' }, buffering: { cls: 'warn', text: 'Buffering…' }, reconnecting: { cls: 'warn', text: 'Reconnecting…' },
+      error: { cls: 'err', text: 'No audio, retrying' }, playing: { cls: 'ok', text: 'Connected · ' + ago(st.since || Date.now()) } })[st.state] || { cls: 'warn', text: st.state };
+  };
   /* Volume for one remote source. Pure; exported for tests. */
   T.volume = function (prefs, src, ducked) {
     if (prefs.mute[src.muteKey]) return 0;
@@ -301,14 +311,21 @@
     playStream(s) {
       this.stopStream(s.id);
       const el = new Audio(); el.preload = 'none'; el.setAttribute('data-talk-stream', s.id);
-      const st = { el, state: 'loading', url: s.url };
-      el.onplaying = () => { st.state = 'playing'; this.emit('scanners'); };
-      el.onwaiting = () => { st.state = 'buffering'; this.emit('scanners'); };
-      el.onerror = () => { st.state = 'error'; this.emit('scanners'); clearTimeout(st.retry); st.retry = setTimeout(() => { if (this.streams.get(s.id) === st) { el.src = s.url; el.play().catch(() => {}); } }, 15000); };
+      const st = { el, state: 'loading', url: s.url, since: 0, progress: Date.now() };
+      const set = v => { if (st.state !== v) { st.state = v; this.emit('scanners'); } };
+      const retry = (ms, v) => { set(v); clearTimeout(st.retry); st.retry = setTimeout(() => { if (this.streams.get(s.id) === st) { st.progress = Date.now(); el.src = s.url; el.play().catch(() => {}); } }, ms); };
+      el.onplaying = () => { if (st.state !== 'playing') st.since = Date.now(); st.progress = Date.now(); set('playing'); };
+      el.ontimeupdate = () => { st.progress = Date.now(); if (st.state === 'buffering') { st.since = st.since || Date.now(); set('playing'); } };
+      el.onwaiting = el.onstalled = () => { if (st.state === 'playing') set('buffering'); };
+      el.onended = () => retry(3000, 'reconnecting');   // a live stream that "ends" has dropped: reconnect
+      el.onerror = () => retry(15000, 'error');
+      // watchdog: no audio progress for 20 s while it says connected → reconnect
+      st.dog = setInterval(() => { if (this.streams.get(s.id) !== st) return clearInterval(st.dog);
+        if ((st.state === 'playing' || st.state === 'buffering') && Date.now() - st.progress > 20000) retry(500, 'reconnecting'); }, 5000);
       this.streams.set(s.id, st); this.sink(el); el.src = s.url; this.mix();
       el.play().catch(e => { if (e.name === 'NotAllowedError') { this.needsTap = true; this.emit('status'); } });
     }
-    stopStream(id) { const st = this.streams.get(id); if (!st) return; clearTimeout(st.retry); st.el.pause(); st.el.removeAttribute('src'); st.el.load(); this.streams.delete(id); }
+    stopStream(id) { const st = this.streams.get(id); if (!st) return; clearTimeout(st.retry); clearInterval(st.dog); st.el.pause(); st.el.removeAttribute('src'); st.el.load(); this.streams.delete(id); }
     stopStreams() { [...this.streams.keys()].forEach(id => this.stopStream(id)); }
     async saveScanner(s) {
       const row = { name: String(s.name || '').trim().slice(0, 60), url: String(s.url || '').trim(), note: s.note ? String(s.note).slice(0, 200) : null };
@@ -356,7 +373,8 @@
     const scanVol = h('input', { type: 'range', min: '0', max: '1', step: '0.05', id: 'tbScanVol', 'aria-label': 'Scanner volume', oninput: () => tb.setPref('scanVol', +scanVol.value) });
     const duck = h('input', { type: 'checkbox', id: 'tbDuck', onchange: () => tb.setPref('duck', duck.checked) });
     const scanList = h('div', { class: 'tb-list', id: 'tbScanners' });
-    const scanBox = h('div', { class: 'tb-sec', id: 'tbScanBox' }, h('h4', {}, 'Scanner audio'), h('div', { class: 'tb-row' }, h('label', {}, 'Volume ', scanVol), h('label', {}, duck, ' Dip while crew talks to me')), scanList);
+    const scanLive = h('span', { class: 'tag', id: 'tbScanLive' });
+    const scanBox = h('div', { class: 'tb-sec', id: 'tbScanBox' }, h('h4', {}, 'Scanner audio', scanLive), h('div', { class: 'tb-row' }, h('label', {}, 'Volume ', scanVol), h('label', {}, duck, ' Dip while crew talks to me')), scanList);
     const crewVol = h('input', { type: 'range', min: '0', max: '1', step: '0.05', id: 'tbCrewVol', 'aria-label': 'Crew volume', oninput: () => tb.setPref('crewVol', +crewVol.value) });
     const crewBox = h('div', { class: 'tb-sec' }, h('h4', {}, 'Crew ', h('label', { class: 'hint' }, 'volume ', crewVol)), crew);
 
@@ -426,21 +444,30 @@
       radios = radios || [...tb.peers.values()].filter(p => p.kind === 'scanner');
       const canEdit = C().can && C().can('admin', 'producer');
       const rows = [];
-      radios.forEach(p => { const key = 'p:' + p.user_id + ':scanner', muted = !!tb.prefs.mute[key];
-        rows.push(h('div', { class: 'tb-item', 'data-radio': p.id }, h('span', { class: 'tb-dot ' + (p.state === 'connected' ? 'ok' : 'warn') }), h('span', { class: 'tb-name' }, tb.displayName(p)), h('span', { class: 'tag' }, 'radio'),
+      let live = 0;
+      radios.forEach(p => { const key = 'p:' + p.user_id + ':scanner', muted = !!tb.prefs.mute[key], ok = p.state === 'connected';
+        if (ok && !muted) live++;
+        rows.push(h('div', { class: 'tb-item', 'data-radio': p.id }, h('span', { class: 'tb-dot ' + (ok ? 'ok' : 'warn') }), h('span', { class: 'tb-name' }, tb.displayName(p)), h('span', { class: 'tag' }, 'radio'),
+          h('span', { class: 'tag ' + (ok ? 'ok' : 'warn'), 'data-stream-status': '' }, ok ? 'Connected · ' + ago(p.since || Date.now()) : 'Connecting…'),
           h('span', { class: 'sp' }), h('button', { class: 'btn sm' + (muted ? ' warn' : ''), onclick: () => tb.toggleMute(key) }, muted ? 'Off' : 'On'))); });
       tb.scanners.forEach(s => { const st = tb.streams.get(s.id), on = !!tb.prefs.streams[s.id];
         if (T.isPlayerPage(s.url)) {   // a provider's web player: its own window, outside the talkback mixer
-          rows.push(h('div', { class: 'tb-item', 'data-stream': s.id, 'data-player': '' }, h('span', { class: 'tb-dot' }),
-            h('span', { class: 'tb-name', title: s.note || s.url }, s.name), h('span', { class: 'hint', title: 'Plays in its own window through this computer\'s default output: talkback volume, dipping and earpiece choice do not apply.' }, 'web player'),
+          const pl = T.playerOpen(s.id); if (pl) live++;
+          rows.push(h('div', { class: 'tb-item', 'data-stream': s.id, 'data-player': '' }, h('span', { class: 'tb-dot' + (pl ? ' ok' : '') }),
+            h('span', { class: 'tb-name', title: s.note || s.url }, s.name),
+            h('span', { class: 'tag' + (pl ? ' ok' : ''), 'data-stream-status': '', title: pl ? 'The player window is open. Whether it is playing is shown in that window.' : '' }, pl ? 'Player open · ' + ago(pl.since) : 'Player closed'),
+            h('span', { class: 'hint', title: 'Plays in its own window through this computer\'s default output: talkback volume, dipping and earpiece choice do not apply.' }, 'web player'),
             h('span', { class: 'sp' }), h('button', { class: 'btn sm', 'data-player-open': s.id, onclick: () => { if (!T.openPlayer(s)) toast('The browser blocked the player window; allow pop-ups for this site.', 'err'); } }, 'Open player'),
             canEdit ? h('button', { class: 'btn sm', title: 'Edit', onclick: () => editScanner(s) }, '✎') : null));
           return;
         }
-        rows.push(h('div', { class: 'tb-item', 'data-stream': s.id }, h('span', { class: 'tb-dot ' + (!on ? '' : st && st.state === 'playing' ? 'ok' : st && st.state === 'error' ? 'err' : 'warn') }),
-          h('span', { class: 'tb-name', title: s.note || s.url }, s.name), h('span', { class: 'hint' }, !on ? '' : st && st.state === 'error' ? 'no audio at this address, retrying' : st && st.state !== 'playing' ? 'loading…' : ''),
+        const ss = T.streamStatus(st, on); if (on && st && st.state === 'playing') live++;
+        rows.push(h('div', { class: 'tb-item', 'data-stream': s.id }, h('span', { class: 'tb-dot ' + ss.cls }),
+          h('span', { class: 'tb-name', title: s.note || s.url }, s.name),
+          on ? h('span', { class: 'tag ' + ss.cls, 'data-stream-status': '', title: st && st.state === 'error' ? 'Nothing playable at this address. If it is a web page rather than an audio stream, use the provider\'s player page instead.' : '' }, ss.text) : null,
           h('span', { class: 'sp' }), h('button', { class: 'btn sm' + (on ? ' primary' : ''), 'data-stream-toggle': s.id, onclick: () => tb.setStream(s.id, !on) }, on ? 'On' : 'Off'),
           canEdit ? h('button', { class: 'btn sm', title: 'Edit', onclick: () => editScanner(s) }, '✎') : null)); });
+      scanLive.textContent = live ? live + ' connected' : 'none connected'; scanLive.className = 'tag ' + (live ? 'ok' : '');
       put(scanList, rows.length ? rows : h('p', { class: 'hint' }, 'No scanner feeds yet.' + (canEdit ? ' Add a stream below, or join a computer with a scanner radio as "A scanner radio".' : ' A producer can add stream feeds; a computer with a scanner radio can join as "A scanner radio".')),
         canEdit ? h('button', { class: 'btn sm', id: 'tbAddScanner', onclick: () => editScanner({}) }, '+ Add scanner stream') : null);
     }
@@ -474,7 +501,11 @@
     scanVol.value = tb.prefs.scanVol; crewVol.value = tb.prefs.crewVol; duck.checked = tb.prefs.duck;
     drawPeers(); drawTalk(); devices();
     tb.loadScanners().catch(e => put(scanList, h('p', { class: 'tb-err' }, 'Scanner list: ' + msg(e))));
-    const destroy = () => { removeEventListener('keydown', onKey, true); removeEventListener('keyup', onKey, true); removeEventListener('blur', onBlur);
+    // keep the connection labels current (player windows closed, "Connected · 5 min"), redrawing only on a change
+    const sig = () => [Math.floor(Date.now() / 60000), ...tb.scanners.map(x => (T.playerOpen(x.id) ? 'o' : '') + ((tb.streams.get(x.id) || {}).state || ''))].join('|');
+    let lastSig = sig();
+    const tick = setInterval(() => { const g = sig(); if (g !== lastSig) { lastSig = g; drawScanners(); } }, 2000);
+    const destroy = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); removeEventListener('keyup', onKey, true); removeEventListener('blur', onBlur);
       navigator.mediaDevices && navigator.mediaDevices.removeEventListener && navigator.mediaDevices.removeEventListener('devicechange', devices); off(); tb.destroy(); el.remove(); };
     return { el, talk: tb, destroy };
   };
