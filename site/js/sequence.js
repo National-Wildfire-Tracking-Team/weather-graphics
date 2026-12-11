@@ -103,8 +103,11 @@
     if (frames.length > 400) throw new Error('This animation would be ' + frames.length + ' GIF frames; export MP4, or use fewer hours.');
     say('Encoding GIF (' + frames.length + ' frames)…'); await new Promise(r => setTimeout(r, 0));
     const blob = NS.Gif.encode(frames, W, H, {});
+    say('Verifying GIF…');
+    const verified = await NS.Export.verifyGif(blob, { w: W, h: H, frames: frames.length, delays: frames.map(f => f.delay) });
+    if (!verified.ok) throw new Error('The GIF did not verify: ' + verified.problems.join(' '));
     if (blob.size > 15e6) warnings.push('GIF is ' + NS.ui.fmtBytes(blob.size) + '; X limits GIFs to 15 MB. Export MP4 instead.');
-    return { blob, w: W, h: H, format: 'gif', ext: 'gif', seconds: ms / 1000, frames: frames.length, warnings };
+    return { blob, w: W, h: H, format: 'gif', ext: 'gif', seconds: ms / 1000, frames: frames.length, warnings, verified };
   };
   S.duration = async seq => {
     let t = 0;
@@ -228,7 +231,7 @@
         const r = gif ? await S.exportGif(seq, W, H, say) : await S.exportMp4(seq, W, H, say); last = r;
         if (objUrl) URL.revokeObjectURL(objUrl); objUrl = URL.createObjectURL(r.blob);
         const media = gif ? h('img', { src: objUrl, alt: 'Animation preview', style: 'max-width:100%;max-height:60vh;display:block' }) : h('video', { src: objUrl, controls: true, autoplay: true, loop: true, muted: true, playsinline: true, style: 'max-width:100%;max-height:60vh;display:block;background:#000' });
-        out.replaceChildren(h('div', { class: 'row', id: 'seqResult' }, h('span', { class: 'tag ok' }, r.w + ' × ' + r.h), h('span', { class: 'tag' }, r.format.toUpperCase() + ' · ' + r.seconds.toFixed(1) + ' s · ' + NS.ui.fmtBytes(r.blob.size)), preview ? h('span', { class: 'tag' }, 'Preview size') : null,
+        out.replaceChildren(h('div', { class: 'row', id: 'seqResult' }, h('span', { class: 'tag ok' }, r.w + ' × ' + r.h), h('span', { class: 'tag' }, r.format.toUpperCase() + ' · ' + r.seconds.toFixed(1) + ' s · ' + NS.ui.fmtBytes(r.blob.size)), r.verified ? h('span', { class: 'tag ok', id: 'seqVerified' }, 'Verified: ' + r.verified.frames + ' frames' + (r.verified.decoded != null ? ' decoded' : '') + ' · loops forever') : null, preview ? h('span', { class: 'tag' }, 'Preview size') : null,
           !preview ? h('button', { class: 'btn primary', id: 'seqDownload', onclick: () => NS.Export.download(r.blob, (seq.name || 'animation').replace(/[^\w-]+/g, '_') + '_' + r.w + 'x' + r.h + '.' + r.ext) }, 'Download') : null),
           ...r.warnings.map(w => h('div', { class: 'tag warn', style: 'display:block;margin-top:4px;white-space:normal' }, w)), h('div', { style: 'margin-top:8px' }, media));
       } catch (e) { out.replaceChildren(h('div', { class: 'tag err', style: 'display:block;white-space:normal' }, 'Could not render: ' + e.message)); }

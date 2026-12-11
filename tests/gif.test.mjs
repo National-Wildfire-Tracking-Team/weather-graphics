@@ -22,6 +22,8 @@ const p1 = await save('enc.gif', `(async () => { const w = 64, h = 40, mk = (r, 
 const e = pil(p1);
 check('3 frames, 64x40, loops forever', e.n === 3 && e.size.join() === '64,40' && e.loop === 0, e);
 check('frame durations kept (300, 300, 1000 ms)', e.frames.map(f => f.d).join() === '300,300,1000', e.frames.map(f => f.d));
+const I = await ev(() => ({ bad: NS.Gif.inspect(new TextEncoder().encode('PNG....')).error }));
+check('the GIF reader rejects a file that is not a GIF', /not a GIF/.test(I.bad), I);
 const near = (a, c) => a.slice(0, 3).every((v, i) => Math.abs(v - c[i]) <= 8);
 check('pixels decode to the right colors in every frame (incl. changed-rectangle frames)', near(e.frames[0].px[1], [200, 30, 30]) && near(e.frames[1].px[1], [255, 255, 255]) && near(e.frames[1].px[0], [200, 30, 30]) && near(e.frames[2].px[0], [20, 60, 200]) && near(e.frames[2].px[1], [255, 255, 255]), e.frames.map(f => f.px));
 
@@ -31,6 +33,7 @@ await ev(() => { NS.App.editor.ed.addText('GIF TEST'); NS.App.editor.ed.commit()
 await page.click('#exportBtn'); await page.selectOption('select[aria-label=Format]', 'gif');
 check('GIF options explain that a graphic without a model layer gives one frame', /has no HRRR \/ RRFS \/ GFS layer/.test(await page.locator('#gifOpts').innerText()));
 await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 60000 });
+check('one-frame GIF is verified from the file itself', /^Verified: 1 frame decoded/.test(await page.locator('#gifVerified').innerText()), await page.locator('#gifVerified').innerText());
 check('one-frame GIF at 960x540 (0.5x)', /^1 frame/.test(await page.locator('#gifFrames').innerText()) && /960 × 540/.test(await page.locator('dialog[aria-label=Export]').innerText()));
 const dl = page.waitForEvent('download'); await page.click('#exportDownload'); const d = await dl;
 check('downloads as .gif', /\.gif$/.test(d.suggestedFilename()), d.suggestedFilename());
@@ -46,6 +49,14 @@ check('frame count shown before rendering (3 frames, up to 240 at 960×540)', /^
 check('frame limit follows the size (960×540 → 240, 1920×1080 → 72, no fixed 60 cap)', await page.evaluate(() => NS.Export.gifMaxFrames(960, 540) === 240 && NS.Export.gifMaxFrames(1920, 1080) === 72 && NS.Export.gifMaxFrames(1280, 720) === 162));
 await page.click('#renderPreview'); await page.waitForSelector('#gifFrames', { timeout: 300000 });
 check('3 hours F01–F03', /^3 hours, loops · F01–F03/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
+check('verified from the file: 3 frames decoded, 3.0 s loop, loops forever', /^Verified: 3 frames decoded · 3\.0 s loop · loops forever/.test(await page.locator('#gifVerified').innerText()), await page.locator('#gifVerified').innerText());
+check('preview says it plays the exported GIF', /Playing the exported GIF: 3 frames, 3\.0 s per loop, loops forever/.test(await page.locator('#gifPlayNote').innerText()));
+check('preview shows the file itself (a GIF blob, not a still)', await ev(async () => { const im = document.querySelector('dialog[aria-label=Export] img'); const bl = await (await fetch(im.src)).blob(); const u = new Uint8Array(await bl.arrayBuffer()); return bl.type === 'image/gif' && String.fromCharCode(...u.slice(0, 6)) === 'GIF89a'; }));
+{ const hs = new Set(); const pim = page.locator('dialog[aria-label=Export] img'); for (let i = 0; i < 10; i++) { const buf = await pim.screenshot(); let x = 0; for (let k = 0; k < buf.length; k += 61) x = (x * 31 + buf[k]) >>> 0; hs.add(x); await page.waitForTimeout(350); }
+  check('the preview plays the whole loop on screen (3 different frames seen)', hs.size >= 3, hs.size); }
+await page.click('#gifFrameBox summary'); await page.waitForFunction(() => /Frame 1 \/ 3/.test(document.getElementById('gifFrameLabel').textContent), null, { timeout: 10000 });
+const fr0 = await page.locator('#gifFrameCanvas').screenshot(); await page.fill('#gifFrameSlider', '2'); await page.waitForFunction(() => /Frame 3 \/ 3/.test(document.getElementById('gifFrameLabel').textContent), null, { timeout: 10000 });
+check('Frame by frame steps through every frame (1 / 3 → 3 / 3, different image)', !fr0.equals(await page.locator('#gifFrameCanvas').screenshot()));
 const f2 = await save('loop.gif', `(async () => { const src = document.querySelector('dialog[aria-label=Export] img').src; return (${toB64})(await (await fetch(src)).blob()); })()`);
 const L = pil(f2);
 check('Pillow reads 3 frames at 960x540 with 750/750/1500 ms', L.n === 3 && L.size.join() === '960,540' && L.frames.map(f => f.d).join() === '750,750,1500', { n: L.n, size: L.size, d: L.frames.map(f => f.d) });

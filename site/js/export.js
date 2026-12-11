@@ -183,11 +183,38 @@
       }
       say('Encoding GIF…'); await new Promise(r => setTimeout(r, 0));
       const blob = NS.Gif.encode(out, W, H, { transparent });
-      const bmp = await createImageBitmap(blob), info = { w: bmp.width, h: bmp.height, hasAlpha: transparent, bytes: blob.size, mismatch: bmp.width !== W || bmp.height !== H, frames: frames.length }; bmp.close && bmp.close();
-      if (info.mismatch) warnings.push('Decoded GIF is ' + info.w + '×' + info.h + ', expected ' + W + '×' + H + '.');
+      say('Verifying GIF…');
+      const v = await E.verifyGif(blob, { w: W, h: H, frames: out.length, delays: out.map(f => f.delay) });
+      const info = { w: v.w, h: v.h, hasAlpha: transparent, bytes: blob.size, mismatch: v.w !== W || v.h !== H, frames: frames.length, verified: v };
+      if (!v.ok) throw new Error('The GIF did not verify: ' + v.problems.join(' '));
       warnings.push('GIF uses 255 colors, so smooth gradients and photos are slightly banded.');
       if (blob.size > 15e6) warnings.push('GIF is ' + NS.ui.fmtBytes(blob.size) + '; X/Twitter limits GIFs to 15 MB. Use fewer hours or a smaller scale.');
       return { blob, w: W, h: H, format: 'gif', ext: 'gif', warnings, info, target: null, frames: frames.length, gifFrames: out.length, hours };
+    },
+    /* Check a produced GIF end to end: read its structure back (GIF89a, size, loops forever, one frame per frame rendered, each
+       frame's time), then let the browser decode every frame (ImageDecoder, where available) so a frame that would not play shows
+       up here instead of on air. */
+    async verifyGif(blob, want) {
+      const bytes = new Uint8Array(await blob.arrayBuffer()), g = NS.Gif.inspect(bytes), problems = [];
+      if (g.error) problems.push('File structure: ' + g.error + '.');
+      if (blob.type !== 'image/gif') problems.push('File type is ' + (blob.type || 'unknown') + ', not image/gif.');
+      if (g.w !== want.w || g.h !== want.h) problems.push('It is ' + g.w + '×' + g.h + ', expected ' + want.w + '×' + want.h + '.');
+      if (g.frames.length !== want.frames) problems.push('It has ' + g.frames.length + ' frames, expected ' + want.frames + '.');
+      if (want.frames > 1 && g.loop !== 0) problems.push('It does not loop forever.');
+      const off = (want.delays || []).findIndex((d, k) => g.frames[k] && Math.abs(g.frames[k].delay - Math.round(d / 10) * 10) > 10);
+      if (off >= 0) problems.push('Frame ' + (off + 1) + ' lasts ' + g.frames[off].delay + ' ms, expected ' + want.delays[off] + ' ms.');
+      let decoded = null;
+      if (typeof ImageDecoder === 'function' && !problems.length) {
+        let dec;
+        try {
+          dec = new ImageDecoder({ data: bytes, type: 'image/gif' }); await dec.tracks.ready; await dec.completed;
+          const n = dec.tracks.selectedTrack.frameCount; decoded = 0;
+          for (let k = 0; k < n; k++) { const { image } = await dec.decode({ frameIndex: k }); if (image.displayWidth !== want.w || image.displayHeight !== want.h) problems.push('Frame ' + (k + 1) + ' decodes at ' + image.displayWidth + '×' + image.displayHeight + '.'); image.close(); decoded++; }
+          if (n !== want.frames) problems.push('The browser decodes ' + n + ' frames, expected ' + want.frames + '.');
+        } catch (e) { problems.push('The browser could not decode frame ' + ((decoded || 0) + 1) + ': ' + e.message); }
+        finally { if (dec) dec.close(); }
+      }
+      return { ok: !problems.length, problems, w: g.w, h: g.h, frames: g.frames.length, loop: g.loop, duration: g.duration, decoded, version: g.version };
     },
     /* Decode the produced file and check its real dimensions / transparency (not just what we asked for). */
     async verify(blob, format, w, h) {
