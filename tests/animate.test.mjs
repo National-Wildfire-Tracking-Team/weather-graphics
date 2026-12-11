@@ -60,7 +60,8 @@ check('frames from the still and the loop differ (scenes really change)', new Se
 check('download offered', await page.locator('#seqDownload').count() === 1);
 console.log('GIF');
 await page.selectOption('#seqFormat', 'gif'); await page.selectOption('#seqSize', '640x360'); await page.click('#seqExport');
-await page.waitForSelector('#seqResult img, #seqOut .tag.err', { timeout: 400000 });
+await page.waitForSelector('#seqOut img, #seqOut .tag.err', { timeout: 400000 });   // the preview image sits below the result row
+check('Animations GIF is verified from the file (every frame decoded, loops forever)', /^Verified: \d+ frames decoded · loops forever/.test(await page.locator('#seqVerified').innerText().catch(() => '')), await page.locator('#seqOut').innerText());
 const gif = await ev(async () => { const v = document.querySelector('#seqOut img'); const u8 = new Uint8Array(await (await fetch(v.src)).arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); });
 writeFileSync(OUT + '/anim.gif', Buffer.from(gif, 'base64'));
 const g = JSON.parse(execFileSync('python3', ['-I', '-c', `
