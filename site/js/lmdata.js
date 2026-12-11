@@ -187,17 +187,21 @@
       return { data: FC(fs), dataTime: Date.now() };
     } });
 
-  /* ---------- future radar: HRRR simulated composite reflectivity (Sentinel's AWS model frames, config modelFrames) ---------- */
+  /* ---------- future radar: HRRR / RRFS simulated composite reflectivity (Sentinel's AWS model frames, config modelFrames) ----------
+     One feed per model (feeds.hrrr, feeds.rrfs): the model's current run from the frame manifest, one 8-bit frame per forecast hour. */
   D.hrrrBase = () => { const u = NS.config && NS.config.modelFrames; return u ? String(u).replace(/\/+$/, '') + '/fields/v1' : null; };
-  feed('hrrr', { label: 'HRRR future radar', attribution: 'Model: NOAA HRRR (dynamical.org, AWS)', refreshMs: 10 * MIN, staleMs: 4 * 3600000,
+  /* staleH: when the newest run counts as delayed. HRRR runs hourly; RRFS every 3 h, and its 84-hour runs take ~3 h to publish
+     (Sentinel builds them once complete), so a current RRFS run is normally 4-7 h old. */
+  D.FUTURE_MODELS = { hrrr: { name: 'HRRR', staleH: 4 }, rrfs: { name: 'RRFS', staleH: 8 } };
+  Object.entries(D.FUTURE_MODELS).forEach(([mid, { name, staleH }]) => feed(mid, { label: name + ' future radar', attribution: 'Model: NOAA ' + name + ' (dynamical.org, AWS)', refreshMs: 10 * MIN, staleMs: staleH * 3600000,
     get unconfigured() { return !D.hrrrBase(); },
     async load() {
-      const m = await getJSON(D.hrrrBase() + '/manifest.json', 20000), md = m && m.models && m.models.hrrr, v = m && m.variables && m.variables.compositeReflectivity;
-      if (!md || !md.current || !v || !(md.variables || []).includes('compositeReflectivity')) throw new Error('HRRR reflectivity is not in the model frame manifest');
+      const m = await getJSON(D.hrrrBase() + '/manifest.json', 20000), md = m && m.models && m.models[mid], v = m && m.variables && m.variables.compositeReflectivity;
+      if (!md || !md.current || !v || !(md.variables || []).includes('compositeReflectivity')) throw new Error(name + ' reflectivity is not in the model frame manifest');
       const c = md.current, lvl = md.image.levels && md.image.levels.hi ? 'hi' : 'lo', run = Date.parse(c.runTime);
-      const frames = c.hours.map((h, i) => ({ id: 'F' + h, fhr: h, time: Date.parse(c.validTimes[i]), url: D.hrrrBase() + '/hrrr/' + c.id + '/compositeReflectivity/' + lvl + '/' + String(h).padStart(3, '0') + '.png' }));
-      return { data: { run, runId: c.id, frames, coordinates: md.image.coordinates, encoding: v.encoding }, dataTime: run };
-    } });
+      const frames = c.hours.map((h, i) => ({ id: 'F' + h, fhr: h, time: Date.parse(c.validTimes[i]), url: D.hrrrBase() + '/' + mid + '/' + c.id + '/compositeReflectivity/' + lvl + '/' + String(h).padStart(3, '0') + '.png' }));
+      return { data: { model: mid, run, runId: c.id, frames, coordinates: md.image.coordinates, encoding: v.encoding }, dataTime: run };
+    } }));
   /* Byte -> dBZ -> NEXRAD reflectivity colours as a Mapbox raster-color (byte 0 = no data; below 5 dBZ clear). */
   D.hrrrRasterColor = (enc, gate) => {
     const lo = gate && gate.min > -30 ? gate.min : -Infinity, hi = gate && gate.max < 90 ? gate.max : Infinity;
