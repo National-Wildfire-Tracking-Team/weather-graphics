@@ -1,6 +1,6 @@
 /* Crew talkback (intercom) + scanner audio for one broadcast session. OFF AIR ONLY.
    - Audio goes browser to browser (WebRTC, Opus), a full mesh of everyone connected to the session's talkback. The
-     server (migration 20261211160000_talkback) only keeps who is connected (bc_talk_join heartbeats every 10 s) and
+     server (migration 20261211013616_talkback) only keeps who is connected (bc_talk_join heartbeats every 10 s) and
      passes the WebRTC handshake (bc_talk_signal → talk_signals, read over Realtime with polling as the fallback).
    - Push-to-talk: hold the Talk button (or the push-to-talk key), or lock it on. Talk to everyone or to one person:
      each connection has its own copy of the mic track, and only the copies to the people addressed are switched on.

@@ -1,4 +1,4 @@
-/* Crew talkback: presence, WebRTC signalling and the scanner list (migration 20261211160000_talkback; local Supabase). */
+/* Crew talkback: presence, WebRTC signalling and the scanner list (migration 20261211013616_talkback; local Supabase). */
 import { users, admin, anonClient, check, summary, errOf } from './env.mjs';
 const tag = 'talk' + Date.now().toString(36);
 console.log('Talkback — users tagged', tag);
