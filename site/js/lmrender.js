@@ -93,7 +93,7 @@
       const s = this.state, L = k => s.layers[k].on, w = [];
       if (L('radar')) { w.push(['stations', D().feeds.stations]);
         if (s.radar.source === 'mosaic') this.mosaicSites().forEach(x => w.push(['msite', D().siteFeed(x.id, s.radar.product)]));
-        else if (s.radar.source === 'future') w.push(['hrrr', D().feeds.hrrr]);
+        else if (s.radar.source === 'future') w.push(['future', D().feeds[s.radar.model] || D().feeds.hrrr]);
         else { const site = this.siteId(); if (site) w.push(['site', D().siteFeed(site, s.radar.product, s.radar.tilt)]); } }
       if (L('spc')) w.push(['spc', D().spcFeed(s.spc.day, s.spc.type)]);
       if (L('windProb')) w.push(['wprob', D().windProbFeed(s.windProb.kt)]);
@@ -326,12 +326,12 @@
         return { kind: 'l3mosaic', feed: ready[0].f, frames, sites: feeds, pick, capped: this._msCapped, stale: Date.now() - latest > (hourly ? 90 : 20) * 60000 };
       }
       if (s.radar.source === 'future') {
-        const f = D().feeds.hrrr; if (f.unconfigured) return { error: 'Future radar needs modelFrames in config.json', feed: f };
+        const f = D().feeds[s.radar.model] || D().feeds.hrrr, mname = S().futureModelName(s.radar); if (f.unconfigured) return { error: 'Future radar needs modelFrames in config.json', feed: f };
         if (!f.data) return { error: f.error, loading: !f.error, feed: f };
         // From the hour before now, as many forecast hours as the loop length (frames on the hour, model valid times).
         const now = this.now(), all = f.data.frames.filter(x => x.time >= now - 3600000), frames = all.slice(0, Math.max(2, s.radar.frames));
-        if (!frames.length) return { error: 'The newest HRRR run on AWS has no forecast hours left', feed: f };
-        return { kind: 'future', feed: f, frames, run: f.data.run, coords: f.data.coordinates, encoding: f.data.encoding, stale: now - f.data.run > 4 * 3600000 };
+        if (!frames.length) return { error: 'The newest ' + mname + ' run on AWS has no forecast hours left', feed: f };
+        return { kind: 'future', model: mname, feed: f, frames, run: f.data.run, coords: f.data.coordinates, encoding: f.data.encoding, stale: now - f.data.run > ((D().FUTURE_MODELS[s.radar.model] || D().FUTURE_MODELS.hrrr).staleH) * 3600000 };
       }
       const site = this.siteId(); if (!site) return { error: D().feeds.stations.error || (D().feeds.stations.data ? 'No radar station selected' : null), loading: !D().feeds.stations.data, feed: D().feeds.stations };
       const f = D().siteFeed(site, s.radar.product, s.radar.tilt); if (!f.data) return { error: f.error, loading: !f.error, feed: f, site };
@@ -530,7 +530,7 @@
         if (!R.frames) { line = R.loading ? 'RADAR LOADING…' : 'RADAR UNAVAILABLE' + (R.error ? ' — ' + R.error : ''); warn = !R.loading; }
         else if (f && R.kind === 'future') {
           const hrs = Math.round((f.time - R.run) / 3600000), z = new Date(R.run).getUTCHours();
-          line = 'FORECAST VALID ' + fmtT(f.time) + ' · HRRR ' + String(z).padStart(2, '0') + 'Z RUN +' + hrs + ' H';
+          line = 'FORECAST VALID ' + fmtT(f.time) + ' · ' + (R.model || 'HRRR') + ' ' + String(z).padStart(2, '0') + 'Z RUN +' + hrs + ' H';
         }
         else if (f) {
           const last = R.frames[R.frames.length - 1];
@@ -550,7 +550,7 @@
       const r = this.r, s = r.state, R = r.rf; let html = null;
       if (this.on('legend') && s.layers.radar.on && R && R.frames && NS.Nexrad.LEGENDS[s.radar.product]) {
         let stops, unit, label;
-        const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = s.radar.source === 'future' ? 'Simulated reflectivity (HRRR)' : (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops;
+        const L = NS.Nexrad.LEGENDS[s.radar.product]; unit = L.unit; label = s.radar.source === 'future' ? 'Simulated reflectivity (' + S().futureModelName(s.radar) + ')' : (S().SITE_PRODUCTS.find(p => p[0] === s.radar.product) || [])[1]; stops = L.stops;
         if (L.categories) html = '<div class="lm-lg-h">' + esc((label || '').toUpperCase()) + '</div><div class="lm-lg-cats">' + L.categories.map(([n, c]) => '<span><i style="background:' + c + '"></i>' + esc(n) + '</span>').join('') + '</div>';
         else if (stops && stops.length > 1) {
           const n = stops.length, grad = stops.map((x, i) => x[1] + ' ' + (i / (n - 1) * 100).toFixed(1) + '%').join(',');
@@ -605,7 +605,7 @@
       const src = new Set([s.style === 'transparent' ? null : D().ATTRIBUTION_BASE]);
       if (s.layers.stormTracks.on) src.add('Storm tracks: NWS NEXRAD (NST)');
       if (s.layers.mesos.on) src.add('Mesocyclones: NWS NEXRAD (MDA)');
-      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'hrrr') { src.add(f.attribution); return; } if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
+      r.wanted().forEach(([k, f]) => { if (k === 'msite') return; if (k === 'future') { src.add(f.attribution); return; } if (k === 'site' || (k === 'stations' && s.layers.radar.on)) src.add(NS.Nexrad.ATTRIBUTION); else if (k === 'sat') src.add(f.data && f.data.attribution); else if (k !== 'stations') src.add(f.attribution || f.label); });
       this.put('attribution', this.pos('attribution'), this.on('attribution') ? esc([...src].filter(Boolean).join(' · ')) : null, 'lm-attr');
       this.cam();
       // standby card
