@@ -8,6 +8,7 @@
       const r = await fetch(NS.configUrl || 'config.json', { cache: 'no-store' });   // pages at deep paths (Producer Deck, OBS outputs) set NS.configUrl = '/config.json'
       if (r.ok) { const c = await r.json(); ['token', 'style'].forEach(k => { if (typeof c[k] === 'string' && !/REPLACE_ME/.test(c[k])) NS.config[k] = c[k]; }); NS.config.projection = c.projection || null;
         if (c.supabase && typeof c.supabase === 'object') NS.config.supabase = { url: c.supabase.url, anonKey: c.supabase.anonKey };   // validated in cloud.js
+        if (NS.talkIce && c.talkback && Array.isArray(c.talkback.iceServers)) NS.config.talkback = { iceServers: NS.talkIce(c.talkback.iceServers) };   // talkback.js: optional STUN/TURN servers
         // Sentinel (embedded live map panel in Live Broadcast Control): https origin, local http for development, or "off".
         // Live Map: Sentinel's MRMS radar-mosaic frames (CDN base, or "off") and GOES GLM lightning file (public bucket base).
         if (typeof c.mrmsFrames === 'string' && (c.mrmsFrames === 'off' || /^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(c.mrmsFrames))) NS.config.mrmsFrames = c.mrmsFrames;

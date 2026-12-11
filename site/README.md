@@ -92,6 +92,15 @@ The **Live Map** top tab (`#/live`) replaces Live Broadcast Control as the sessi
 - **Config (`config.json`):** `lightningUrl` (public base of Sentinel's GLM lightning bucket; without it the Lightning layer is shown as not configured). The Sentinel map panel in the graphics console now appears only when `sentinelUrl` is set.
 - **Tests:** `tests/livemap-unit.test.mjs` (state, timing, actions, macros, profiles; no browser), `tests/cloud/livemap.test.mjs` (backend), `tests/cloud/livemap.e2e.mjs` (Studio → Deck → OBS output across browser contexts).
 
+## Crew talkback and scanner audio (off air)
+
+Crew talkback for a session: producer, broadcaster, graphics and field reporters talk in their headphones, with scanner audio in the same earpiece. Nothing is sent to the OBS outputs. Docs: `docs/talkback.md` (also in-app at `#/obs/talkback`).
+- **Where:** **Talkback** button in Live Map Studio (`#lmsTalk`), the graphics console (`#consoleTalk`) and the Producer Deck (`#dkTalk`) opens a floating panel; `/talk/<session>` (`talk.html` + `js/talk.js`) is the standalone page for phones and other computers (crew link in the panel).
+- **How:** `js/talkback.js`. WebRTC audio between browsers (full mesh, Opus); push-to-talk (button, held key, lock on), talk to everyone or one person (each connection has its own copy of the mic track), per-person mute, crew and scanner volumes, scanner dips while someone talks to you, microphone and earpiece (`setSinkId`) choice. Scanner audio is either the team's list of https streams (`talk_scanners`, producers/admins edit) or a computer with a scanner radio on its line-in joining as kind `scanner` (always on, voice processing off).
+- **Server:** migration `supabase/migrations/20261211013616_talkback.sql`: `talk_peers` (who is connected, `bc_talk_join` heartbeats every 10 s, `bc_talk_leave`), `talk_signals` (WebRTC handshake via `bc_talk_signal`, readable only by the addressee, deleted after 5 min; Realtime + polling), `talk_scanners`; ending a session closes its talkback (trigger). Who: anyone who can see the session (`gs_session_visible`).
+- **Config (`config.json`):** optional `talkback.iceServers` (STUN/TURN). Default: public STUN only, so a few strict networks cannot link; add a TURN service with short-lived credentials if that happens.
+- **Tests:** `tests/cloud/talkback.test.mjs` (backend), `tests/cloud/talkback.e2e.mjs` (four browsers with fake microphones; audio checked from WebRTC stats).
+
 ## Licensing, attribution and usage restrictions
 
 - **Mapbox:** basemap tiles/styles, satellite imagery, terrain DEM and geocoding require a Mapbox token and are subject to Mapbox's Terms of Service. Mapbox requires visible attribution; map frames draw "© Mapbox © OpenStreetMap …" on the graphic by default (toggle in the map's properties — keep it on unless your Mapbox agreement allows removal). Review Mapbox terms for broadcast use and for storing/caching geocoding results.
