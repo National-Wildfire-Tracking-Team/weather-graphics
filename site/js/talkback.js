@@ -22,8 +22,24 @@
   const BEAT_MS = 10000, ALIVE_S = 30;
   const PKEY = 'nwtt.talk.prefs';
   const DEFAULT_PREFS = { crewVol: 1, scanVol: 0.6, duck: true, key: 'Backquote', mic: '', out: '', streams: {}, mute: {}, label: '', kind: 'crew' };
-  T.prefs = () => { try { return Object.assign({}, DEFAULT_PREFS, JSON.parse(localStorage.getItem(PKEY) || '{}')); } catch (e) { return Object.assign({}, DEFAULT_PREFS); } };
-  T.savePrefs = p => { try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch (e) {} };
+  const SHARE_KEY = 'nwtt.talk.scanshare';   // settings of the "Share a scanner input" sender, kept apart from this browser's own talkback
+  T.prefs = key => { try { return Object.assign({}, DEFAULT_PREFS, JSON.parse(localStorage.getItem(key || PKEY) || '{}')); } catch (e) { return Object.assign({}, DEFAULT_PREFS); } };
+  T.savePrefs = (p, key) => { try { localStorage.setItem(key || PKEY, JSON.stringify(p)); } catch (e) {} };
+  // the part of a device label that names the device ("Default - BlackHole 2ch (Virtual)" -> "blackhole 2ch")
+  const core = l => String(l || '').replace(/^(default|communications)\s*-\s*/i, '').replace(/\s*\((virtual|built-in|[0-9a-f]{4}:[0-9a-f]{4})\)\s*$/i, '').trim().toLowerCase();
+  T.shareProblem = function (input, micId, outId, list) {
+    list = list || [];
+    if (!input) return 'Pick the input that carries the scanner (for example BlackHole 2ch).';
+    if (input === (micId || 'default')) return 'That is your talkback microphone. Pick the scanner input (for example BlackHole 2ch), or change your microphone under Devices.';
+    const inp = list.find(d => d.kind === 'audioinput' && d.deviceId === input);
+    const out = list.find(d => d.kind === 'audiooutput' && d.deviceId === (outId || 'default'));
+    const mic = list.find(d => d.kind === 'audioinput' && d.deviceId === (micId || 'default'));
+    if (inp && mic && core(inp.label) && core(inp.label) === core(mic.label))
+      return 'Your talkback microphone is ' + mic.label.replace(/^default\s*-\s*/i, '') + ', the input you are sharing. Under Devices and push-to-talk key, set Microphone to your real microphone first.';
+    if (inp && out && core(inp.label) && core(inp.label) === core(out.label))
+      return 'Your earpiece plays into ' + out.label.replace(/^default\s*-\s*/i, '') + ', the input you are sharing, so the crew would hear themselves. Under Devices and push-to-talk key, set Earpiece (output) to your headphones first.';
+    return '';
+  };
   T.url = sid => location.origin + (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/talk.html?session=' + encodeURIComponent(sid) : '/talk/' + encodeURIComponent(sid));
   T.keyName = code => !code ? '—' : code === 'Backquote' ? '`' : code === 'Space' ? 'Space' : code.replace(/^Key|^Digit/, '').replace(/^(Control|Shift|Alt|Meta)(Left|Right)$/, '$2 $1');
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
@@ -62,14 +78,15 @@
 
   class Talk {
     constructor(sid, o) {
-      this.sid = sid; this.o = Object.assign({ iceServers: null }, o || {});
-      this.client = rid(); this.prefs = T.prefs(); this.kind = this.prefs.kind === 'scanner' ? 'scanner' : 'crew';
+      this.sid = sid; this.o = Object.assign({ iceServers: null, prefsKey: PKEY }, o || {});
+      this.client = rid(); this.prefs = T.prefs(this.o.prefsKey); this.kind = this.o.kind || (this.prefs.kind === 'scanner' ? 'scanner' : 'crew');
       this.peers = new Map(); this.streams = new Map(); this.scanners = [];
       this.status = 'off'; this.error = null; this.title = ''; this.talking = false; this.target = 'all'; this.latched = false;
       this.mic = null; this.micStream = null; this.level = 0; this.subs = new Set(); this.seen = new Set(); this.lastId = 0; this.rt = 'off';
       this.chain = Promise.resolve();
     }
     on(fn) { this.subs.add(fn); return () => this.subs.delete(fn); }
+    save() { T.savePrefs(this.prefs, this.o.prefsKey); }
     emit(w) { this.subs.forEach(f => { try { f(w); } catch (e) { console.error(e); } }); }
     get joined() { return this.status === 'on' || this.status === 'connecting'; }
     ice() {
@@ -80,9 +97,9 @@
     /* ---------- join / leave ---------- */
     async join(kind, label) {
       if (this.joined) return;
-      if (kind) this.kind = kind === 'scanner' ? 'scanner' : 'crew';
+      if (kind && !this.o.kind) this.kind = kind === 'scanner' ? 'scanner' : 'crew';
       if (label != null) this.prefs.label = String(label).slice(0, 60);
-      this.prefs.kind = this.kind; T.savePrefs(this.prefs);
+      this.prefs.kind = this.kind; this.save();
       this.status = 'connecting'; this.error = null; this.emit('status');
       try {
         await this.openMic();
@@ -128,7 +145,7 @@
       for (const p of this.peers.values()) if (p.sender) { const c = this.mic.clone(); if (p.track) p.track.stop(); p.track = c; p.sender.replaceTrack(c).catch(() => {}); }
       this.gateAll(); this.meter();
     }
-    async setMic(deviceId) { this.prefs.mic = deviceId || ''; T.savePrefs(this.prefs); if (this.joined) await this.openMic(); this.emit('devices'); }
+    async setMic(deviceId) { this.prefs.mic = deviceId || ''; this.save(); if (this.joined) await this.openMic(); this.emit('devices'); }
     meter() {
       try {
         if (this.actx) this.actx.close().catch(() => {});
@@ -287,10 +304,10 @@
       this.peers.forEach(p => { if (p.audio) p.audio.volume = T.volume(this.prefs, { scanner: p.kind === 'scanner', muteKey: 'p:' + p.user_id + ':' + p.kind }, d); });
       this.streams.forEach((s, id) => { s.el.volume = T.volume(this.prefs, { scanner: true, muteKey: 's:' + id }, d) * (s.gain || 1); });
     }
-    setPref(k, v) { this.prefs[k] = v; T.savePrefs(this.prefs); this.mix(); this.emit('prefs'); }
-    toggleMute(key) { this.prefs.mute[key] = !this.prefs.mute[key]; if (!this.prefs.mute[key]) delete this.prefs.mute[key]; T.savePrefs(this.prefs); this.mix(); this.emit('peers'); }
+    setPref(k, v) { this.prefs[k] = v; this.save(); this.mix(); this.emit('prefs'); }
+    toggleMute(key) { this.prefs.mute[key] = !this.prefs.mute[key]; if (!this.prefs.mute[key]) delete this.prefs.mute[key]; this.save(); this.mix(); this.emit('peers'); }
     sink(el) { if (this.prefs.out && el.setSinkId) el.setSinkId(this.prefs.out).catch(() => {}); }
-    async setOut(id) { this.prefs.out = id || ''; T.savePrefs(this.prefs); const all = [...[...this.peers.values()].map(p => p.audio), ...[...this.streams.values()].map(s => s.el)].filter(Boolean);
+    async setOut(id) { this.prefs.out = id || ''; this.save(); const all = [...[...this.peers.values()].map(p => p.audio), ...[...this.streams.values()].map(s => s.el)].filter(Boolean);
       for (const el of all) if (el.setSinkId) await el.setSinkId(this.prefs.out).catch(() => {}); this.emit('devices'); }
     resume() { this.needsTap = false; [...this.peers.values()].forEach(p => p.audio && p.audio.play().catch(() => {})); this.streams.forEach(s => s.el.play().catch(() => {})); this.emit('status'); }
 
@@ -303,7 +320,7 @@
       this.emit('scanners');
     }
     setStream(id, on) {
-      if (on) this.prefs.streams[id] = true; else delete this.prefs.streams[id]; T.savePrefs(this.prefs);
+      if (on) this.prefs.streams[id] = true; else delete this.prefs.streams[id]; this.save();
       const s = this.scanners.find(x => x.id === id);
       if (on && s && !T.isPlayerPage(s.url)) this.playStream(s); else this.stopStream(id);
       this.emit('scanners');
@@ -385,7 +402,44 @@
     const settings = h('details', { class: 'tb-sec', id: 'tbSettings' }, h('summary', {}, 'Devices and push-to-talk key'),
       h('label', {}, 'Microphone / line-in ', micSel), h('label', {}, 'Earpiece (output) ', outSel),
       h('p', { class: 'hint', id: 'tbOutHint' }), h('label', {}, 'Push-to-talk key (hold) ', keyBtn));
-    const el = h('div', { class: 'tb' + (opts.compact ? ' compact' : ''), id: 'talkback' }, head, err, pre, ptt, scanNote, crewBox, scanBox, settings);
+    /* Share a scanner input (e.g. BlackHole 2ch) from this computer while you talk as crew: a second, send-only
+       connection of kind 'scanner' with its own settings, so one computer can be both crew and the scanner. */
+    const share = new Talk(sid, { iceServers: tb.o.iceServers, prefsKey: SHARE_KEY, kind: 'scanner' });
+    const shareDev = h('select', { id: 'tbShareDev', 'aria-label': 'Scanner input to share' });
+    const shareName = h('input', { id: 'tbShareName', maxlength: '60', placeholder: 'Scanner – fire dispatch', 'aria-label': 'Scanner name' });
+    const shareBtn = h('button', { class: 'btn sm primary', id: 'tbShareBtn' }, 'Start sharing');
+    const shareStatus = h('span', { class: 'tag', id: 'tbShareStatus' });
+    const shareErr = h('p', { class: 'tb-err', id: 'tbShareError', hidden: true });
+    const shareBox = h('details', { class: 'tb-sec', id: 'tbShare' }, h('summary', {}, 'Share a scanner input from this computer ', shareStatus),
+      h('p', { class: 'hint' }, 'Send a scanner app or player to the crew from this computer, e.g. through BlackHole (Mac) or VB-Cable (Windows). Always on, to everyone.'),
+      h('label', {}, 'Input ', shareDev), h('label', {}, 'Name ', shareName),
+      h('div', { class: 'tb-row' }, shareBtn), shareErr);
+    const el = h('div', { class: 'tb' + (opts.compact ? ' compact' : ''), id: 'talkback' }, head, err, pre, ptt, scanNote, crewBox, scanBox, shareBox, settings);
+    let devs = [];
+    shareBtn.onclick = async () => {
+      if (share.joined) { await share.leave(); drawShare(); return; }
+      const problem = T.shareProblem(shareDev.value, tb.prefs.mic, tb.prefs.out, devs);
+      if (problem) { shareErr.hidden = false; shareErr.textContent = problem; return; }
+      shareBtn.disabled = true;
+      try {
+        share.prefs.mic = shareDev.value;
+        await share.join('scanner', shareName.value.trim() || 'Scanner – ' + ((tb.prefs.label || '').trim() || 'shared'));
+      } catch (e) { shareErr.hidden = false; shareErr.textContent = msg(e); }
+      shareBtn.disabled = false; drawShare();
+    };
+    function drawShare() {
+      shareBox.hidden = !(tb.joined && tb.kind === 'crew');
+      if (shareBox.hidden && share.joined) share.leave();
+      const n = [...share.peers.values()].filter(p => p.state === 'connected').length;
+      const st = share.joined ? (share.status === 'on' ? ['Sharing · ' + n + ' linked', 'ok'] : ['Starting…', 'warn']) : share.status === 'error' ? ['Error', 'err'] : ['Off', ''];
+      shareStatus.className = 'tag ' + st[1]; shareStatus.textContent = st[0];
+      shareBtn.textContent = share.joined ? 'Stop sharing' : 'Start sharing'; shareBtn.className = 'btn sm ' + (share.joined ? '' : 'primary');
+      shareDev.disabled = shareName.disabled = share.joined;
+      if (share.joined) shareErr.hidden = true;
+      else if (share.error) { shareErr.hidden = false; shareErr.textContent = share.error; }
+      if (!shareName.value) shareName.value = share.prefs.label || '';
+    }
+    const offShare = share.on(w => { if (w !== 'level') drawShare(); });
 
     joinBtn.onclick = async () => {
       if (tb.joined) { await tb.leave(); return; }
@@ -397,7 +451,9 @@
     async function devices() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
       const d = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-      const ins = d.filter(x => x.kind === 'audioinput'), outs = d.filter(x => x.kind === 'audiooutput');
+      const ins = d.filter(x => x.kind === 'audioinput'), outs = d.filter(x => x.kind === 'audiooutput'); devs = d;
+      const want = shareDev.value || share.prefs.mic;
+      put(shareDev, h('option', { value: '' }, 'Choose…'), ins.filter(x => x.deviceId && x.deviceId !== 'default').map((x, i) => h('option', { value: x.deviceId, selected: x.deviceId === want }, x.label || 'Input ' + (i + 1))));
       put(micSel, h('option', { value: '' }, 'Default'), ins.filter(x => x.deviceId && x.deviceId !== 'default').map((x, i) => h('option', { value: x.deviceId, selected: x.deviceId === tb.prefs.mic }, x.label || 'Input ' + (i + 1))));
       const canOut = 'setSinkId' in HTMLMediaElement.prototype;
       put(outSel, h('option', { value: '' }, 'Default'), canOut ? outs.filter(x => x.deviceId && x.deviceId !== 'default').map((x, i) => h('option', { value: x.deviceId, selected: x.deviceId === tb.prefs.out }, x.label || 'Output ' + (i + 1))) : null);
@@ -415,6 +471,7 @@
       tap.hidden = !tb.needsTap;
       pre.hidden = tb.joined; ptt.hidden = !tb.joined || tb.kind === 'scanner'; scanNote.hidden = !(tb.joined && tb.kind === 'scanner');
       crewBox.hidden = scanBox.hidden = tb.kind === 'scanner' && tb.joined;
+      drawShare();
       kindSel.value = tb.kind; if (!labelIn.value) labelIn.value = tb.prefs.label || '';
       keyBtn.textContent = T.keyName(tb.prefs.key); keyHint.textContent = 'or hold ' + T.keyName(tb.prefs.key);
     }
@@ -506,8 +563,8 @@
     let lastSig = sig();
     const tick = setInterval(() => { const g = sig(); if (g !== lastSig) { lastSig = g; drawScanners(); } }, 2000);
     const destroy = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); removeEventListener('keyup', onKey, true); removeEventListener('blur', onBlur);
-      navigator.mediaDevices && navigator.mediaDevices.removeEventListener && navigator.mediaDevices.removeEventListener('devicechange', devices); off(); tb.destroy(); el.remove(); };
-    return { el, talk: tb, destroy };
+      navigator.mediaDevices && navigator.mediaDevices.removeEventListener && navigator.mediaDevices.removeEventListener('devicechange', devices); off(); offShare(); share.destroy(); tb.destroy(); el.remove(); };
+    return { el, talk: tb, share, destroy };
   };
 
   /* Floating talkback panel (one per page). Toggling it again closes it and leaves the talkback. */

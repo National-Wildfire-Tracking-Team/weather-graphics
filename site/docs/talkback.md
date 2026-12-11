@@ -27,8 +27,26 @@ The crew list shows who is linked, who is talking, and whether they are talking 
 - **Stream scanners**: a list of https audio streams shared by the team (any stream a browser can play, for example your own Icecast, rdio-scanner or SDRTrunk stream). Producers and administrators add them with **+ Add scanner stream**. Each person switches the streams they want **On**. Only add feeds NWTT is allowed to listen to under the provider's terms. Plain `http://` streams cannot play on this site.
 - **Web player pages**: a provider's listen page (for example a Broadcastify feed's pop-out page, `https://www.broadcastify.com/listen/feed/popout.php?feedId=…`) is not an audio stream. Add it the same way; it shows as **web player** with an **Open player** button that opens it in its own window. It plays through the computer's default output, so the talkback's scanner volume, dipping and earpiece choice do not apply to it; set the system output to your headphones.
 - **Scanner radios**: plug a scanner radio (or a USB audio interface) into a computer, open the talkback, choose **A scanner radio plugged into this computer**, pick that input under **Microphone / line-in**, and join. It sends that input to everyone, always on, with the browser's voice processing turned off. It does not play crew audio.
+- **Share a scanner input from your own computer**: while you are on the talkback as crew, open **Share a scanner input from this computer**, pick the input that carries the scanner (for example **BlackHole 2ch** on a Mac, **CABLE Output** for VB-Cable on Windows), give it a name and press **Start sharing**. Your computer then sends your mic as crew *and* that input as an always-on scanner, so one computer can do both. The talkback refuses to start if the input is your talkback microphone, or if your earpiece plays into that same input (the crew would hear themselves): pick your headphones under **Earpiece (output)** first. See *One computer, Mac + BlackHole* below.
 - **Connection status**: each scanner shows its state. A stream: **Connected · 12 min** (audio is arriving), **Connecting…**, **Buffering…**, **Reconnecting…** (it dropped; the talkback reconnects on its own, also when no audio has arrived for 20 s) or **No audio, retrying** (nothing playable at that address). A scanner radio: **Connected** or **Connecting…**. A web player: **Player open** or **Player closed** (whether it is actually playing shows in its own window). The **Scanner audio** heading counts the sources connected for you.
 - **Scanner volume** is separate from crew volume. **Dip while crew talks to me** lowers the scanner while someone is talking to you.
+
+## One computer, Mac + BlackHole
+
+Play a scanner (Broadcastify, an app) on your Mac and send it to the crew, while you talk on the same Mac. Use Chrome or Edge.
+
+1. **Send the Mac's sound into BlackHole.** System Settings → Sound → Output: **BlackHole 2ch**. Turn **Alert volume** all the way down, so notification dings don't go to the crew.
+2. **Play the scanner** in a browser tab or app. You won't hear it from the Mac anymore; you'll hear it through the talkback in step 6.
+3. **Open the talkback**: **Talkback** in Live Map Studio, the graphics console or the Producer Deck, or the crew link `/talk/<session>`. Choose **My microphone (crew talkback)**, enter your name and press **Join talkback**. Allow the microphone.
+4. **Pick your headphones**: open **Devices and push-to-talk key**. **Microphone / line-in**: your real microphone (not BlackHole). **Earpiece (output)**: your headphones (not Default, which is now BlackHole).
+5. **Share the scanner**: open **Share a scanner input from this computer**. Input: **BlackHole 2ch**. Name: e.g. `Scanner – Sonoma dispatch`. Press **Start sharing**. It shows **Sharing · N linked**.
+6. **Listen**: your scanner appears under **Scanner audio** like everyone else's. Set its volume there; it dips while someone talks to you.
+
+When you're done: **Stop sharing**, leave the talkback, and set System Settings → Sound → Output back to your speakers or headphones.
+
+**If this Mac also runs OBS:** set OBS's **Desktop Audio** to a specific device, never **Default** (Default is now BlackHole, so the scanner would go on air), and never to the device you picked as the talkback earpiece. If your talkback microphone is also your on-air microphone, whatever you say on push-to-talk is on the stream unless you mute it in OBS.
+
+Keep the Mac awake (System Settings → Lock Screen, or `caffeinate -d` in Terminal) and keep the talkback page open: closing it stops the scanner for everyone. Only share feeds NWTT is allowed to pass on under the provider's terms (Broadcastify has rules about rebroadcasting its feeds).
 
 ## Keep it off air
 - Wear headphones.

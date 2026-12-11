@@ -144,6 +144,29 @@ await pop.close();
 check('closing the player window shows "Player closed"', await desk.waitForFunction(id => /Player closed/.test(document.querySelector(`[data-stream="${id}"] [data-stream-status]`)?.textContent || ''), pgId, { timeout: 6000 }).then(() => true, () => false));
 await admin.from('talk_scanners').delete().eq('id', pgId);
 
+// Share a scanner input: one computer is both crew and the scanner (e.g. BlackHole on a Mac)
+check('share guard: refuses the talkback microphone itself', /your talkback microphone/.test(await crew.evaluate(() => NS.Talkback.shareProblem('default', '', '', []))));
+check('share guard: refuses when the earpiece plays into the shared input (loop)', await crew.evaluate(() => {
+  const list = [{ kind: 'audioinput', deviceId: 'bh', label: 'BlackHole 2ch (Virtual)' }, { kind: 'audiooutput', deviceId: 'default', label: 'Default - BlackHole 2ch (Virtual)' }, { kind: 'audiooutput', deviceId: 'hp', label: 'AirPods' }];
+  return /hear themselves/.test(NS.Talkback.shareProblem('bh', 'mic1', '', list)) && NS.Talkback.shareProblem('bh', 'mic1', 'hp', list) === '';
+}));
+check('crew panel shows "Share a scanner input" (not on the scanner radio page)', await crew.isVisible('#tbShare') && await radio.isHidden('#tbShare'));
+await crew.click('#tbShare summary');
+await crew.click('#tbShareBtn');
+check('Start without an input explains what to pick', /Pick the input/.test(await crew.textContent('#tbShareError')));
+const shareIn = await crew.evaluate(() => [...document.querySelectorAll('#tbShareDev option')].map(o => o.value).find(v => v));
+check('the input list offers this computer\'s inputs', !!shareIn, String(shareIn));
+await crew.selectOption('#tbShareDev', shareIn); await crew.fill('#tbShareName', 'Scanner – Graphics PC'); await crew.click('#tbShareBtn');
+check('sharing starts as a scanner connection', await crew.waitForFunction(() => window.__nwttTalkShare.status === 'on' && window.__nwttTalkShare.kind === 'scanner', null, { timeout: 15000 }).then(() => true, () => false));
+check('desk lists it under Scanner audio as Connected', await desk.waitForFunction(() => [...document.querySelectorAll('#tbScanners [data-radio]')].some(r => /Scanner – Graphics PC/.test(r.textContent) && /Connected/.test(r.textContent)), null, { timeout: 40000 }).then(() => true, () => false));
+check('desk receives the shared scanner audio', (await energy(desk, 'Scanner – Graphics PC')) > 1e-4);
+check('the sharer hears their own scanner in their earpiece', await crew.waitForFunction(() => [...window.__nwttTalk.peers.values()].some(p => p.kind === 'scanner' && window.__nwttTalk.displayName(p) === 'Scanner – Graphics PC' && p.state === 'connected'), null, { timeout: 40000 }).then(() => true, () => false) && (await energy(crew, 'Scanner – Graphics PC')) > 1e-4);
+check('the sharer can still talk as crew (desk hears Graphics)', await (async () => { await hold(crew, true); await crew.waitForTimeout(800); const e = await energy(desk, 'Graphics'); await hold(crew, false); return e > 1e-4; })());
+check('status shows "Sharing"', /^Sharing · \d+ linked/.test(await crew.textContent('#tbShareStatus')));
+check('the shared input keeps its own settings (crew mic unchanged)', await crew.evaluate(id => window.__nwttTalk.prefs.mic === '' && JSON.parse(localStorage.getItem('nwtt.talk.scanshare')).mic === id, shareIn));
+await crew.click('#tbShareBtn');
+check('Stop sharing removes it for the crew', await desk.waitForFunction(() => ![...window.__nwttTalk.peers.values()].some(p => window.__nwttTalk.displayName(p) === 'Scanner – Graphics PC'), null, { timeout: 40000 }).then(() => true, () => false));
+
 // Studio integration: Talkback button in Live Map Studio opens the floating panel
 const sctx = desk.context(); const st = await sctx.newPage();
 await st.goto(SITE + 'index.html#/live/' + S.id); await st.waitForSelector('#lmsTalk', { timeout: 30000 }).catch(() => {});

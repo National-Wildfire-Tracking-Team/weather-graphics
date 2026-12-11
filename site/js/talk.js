@@ -35,7 +35,7 @@
     put(h('header', { class: 'tk-head' }, h('h1', {}, s.data.title), h('span', { class: 'tag' }, String(s.data.status).toUpperCase()), h('span', { class: 'sp' }),
       h('span', { class: 'hint' }, (C.me.display_name || C.me.email)), h('button', { class: 'btn sm', onclick: () => { p.destroy(); C.signOut().then(signIn); } }, 'Sign out')), p.el,
       h('p', { class: 'hint tk-foot' }, 'Keep this page open and the screen on while you are on the talkback. On phones, audio may stop when the screen locks.'));
-    window.__nwttTalk = p.talk;
+    window.__nwttTalk = p.talk; window.__nwttTalkShare = p.share;
   }
   boot();
 })();
