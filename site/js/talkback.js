@@ -35,6 +35,14 @@
     if (me.kind === 'scanner') return true;                            // a scanner radio is always on, to everyone
     return !!me.talking && (me.target === 'all' || me.target === peer.client_id);
   };
+  /* A scanner address that is a web player page (Broadcastify's listen/popout pages, OpenMHz, any .php/.html page), not
+     an audio stream: it opens in its own window instead of playing in the talkback mixer. Pure; exported for tests. */
+  T.isPlayerPage = function (url) {
+    let u; try { u = new URL(url); } catch (e) { return false; }
+    if (/(^|\.)(broadcastify|openmhz)\.com$/i.test(u.hostname) && !/(^|\.)cdnstream\d*\./i.test(u.hostname)) return true;
+    return /\.(php|html?|aspx?)$/i.test(u.pathname);
+  };
+  T.openPlayer = s => window.open(s.url, 'nwtt-scanner-' + s.id, 'popup,width=460,height=720');
   /* Volume for one remote source. Pure; exported for tests. */
   T.volume = function (prefs, src, ducked) {
     if (prefs.mute[src.muteKey]) return 0;
@@ -281,13 +289,13 @@
       const r = await C().client.from('talk_scanners').select('*').order('name');
       if (r.error) throw r.error; this.scanners = r.data;
       for (const id of [...this.streams.keys()]) if (!this.scanners.some(s => s.id === id)) this.stopStream(id);
-      this.scanners.forEach(s => { if (this.prefs.streams[s.id] && !this.streams.has(s.id)) this.playStream(s); });
+      this.scanners.forEach(s => { if (this.prefs.streams[s.id] && !this.streams.has(s.id) && !T.isPlayerPage(s.url)) this.playStream(s); });
       this.emit('scanners');
     }
     setStream(id, on) {
       if (on) this.prefs.streams[id] = true; else delete this.prefs.streams[id]; T.savePrefs(this.prefs);
       const s = this.scanners.find(x => x.id === id);
-      if (on && s) this.playStream(s); else this.stopStream(id);
+      if (on && s && !T.isPlayerPage(s.url)) this.playStream(s); else this.stopStream(id);
       this.emit('scanners');
     }
     playStream(s) {
@@ -422,8 +430,15 @@
         rows.push(h('div', { class: 'tb-item', 'data-radio': p.id }, h('span', { class: 'tb-dot ' + (p.state === 'connected' ? 'ok' : 'warn') }), h('span', { class: 'tb-name' }, tb.displayName(p)), h('span', { class: 'tag' }, 'radio'),
           h('span', { class: 'sp' }), h('button', { class: 'btn sm' + (muted ? ' warn' : ''), onclick: () => tb.toggleMute(key) }, muted ? 'Off' : 'On'))); });
       tb.scanners.forEach(s => { const st = tb.streams.get(s.id), on = !!tb.prefs.streams[s.id];
+        if (T.isPlayerPage(s.url)) {   // a provider's web player: its own window, outside the talkback mixer
+          rows.push(h('div', { class: 'tb-item', 'data-stream': s.id, 'data-player': '' }, h('span', { class: 'tb-dot' }),
+            h('span', { class: 'tb-name', title: s.note || s.url }, s.name), h('span', { class: 'hint', title: 'Plays in its own window through this computer\'s default output: talkback volume, dipping and earpiece choice do not apply.' }, 'web player'),
+            h('span', { class: 'sp' }), h('button', { class: 'btn sm', 'data-player-open': s.id, onclick: () => { if (!T.openPlayer(s)) toast('The browser blocked the player window; allow pop-ups for this site.', 'err'); } }, 'Open player'),
+            canEdit ? h('button', { class: 'btn sm', title: 'Edit', onclick: () => editScanner(s) }, '✎') : null));
+          return;
+        }
         rows.push(h('div', { class: 'tb-item', 'data-stream': s.id }, h('span', { class: 'tb-dot ' + (!on ? '' : st && st.state === 'playing' ? 'ok' : st && st.state === 'error' ? 'err' : 'warn') }),
-          h('span', { class: 'tb-name', title: s.note || s.url }, s.name), h('span', { class: 'hint' }, !on ? '' : st && st.state === 'error' ? 'stream not reachable, retrying' : st && st.state !== 'playing' ? 'loading…' : ''),
+          h('span', { class: 'tb-name', title: s.note || s.url }, s.name), h('span', { class: 'hint' }, !on ? '' : st && st.state === 'error' ? 'no audio at this address, retrying' : st && st.state !== 'playing' ? 'loading…' : ''),
           h('span', { class: 'sp' }), h('button', { class: 'btn sm' + (on ? ' primary' : ''), 'data-stream-toggle': s.id, onclick: () => tb.setStream(s.id, !on) }, on ? 'On' : 'Off'),
           canEdit ? h('button', { class: 'btn sm', title: 'Edit', onclick: () => editScanner(s) }, '✎') : null)); });
       put(scanList, rows.length ? rows : h('p', { class: 'hint' }, 'No scanner feeds yet.' + (canEdit ? ' Add a stream below, or join a computer with a scanner radio as "A scanner radio".' : ' A producer can add stream feeds; a computer with a scanner radio can join as "A scanner radio".')),
@@ -434,8 +449,8 @@
       const url = h('input', { type: 'url', value: s.url || '', id: 'tbScUrl', placeholder: 'https://…', style: 'width:100%' });
       const note = h('input', { type: 'text', value: s.note || '', maxlength: '200', id: 'tbScNote', placeholder: 'optional note' });
       const m = h('p', { class: 'hint' });
-      const body = h('div', { class: 'tb-form' }, h('label', {}, 'Name'), name, h('label', {}, 'Stream address (https)'), url, h('label', {}, 'Note'), note,
-        h('p', { class: 'hint' }, 'Any https audio stream a browser can play (MP3/AAC, e.g. your own Icecast, rdio-scanner or SDRTrunk stream). Only add feeds NWTT is allowed to listen to under the provider\'s terms. Everyone on the team sees this list; it is never put on air.'), m);
+      const body = h('div', { class: 'tb-form' }, h('label', {}, 'Name'), name, h('label', {}, 'Address (https): an audio stream, or a web player page'), url, h('label', {}, 'Note'), note,
+        h('p', { class: 'hint' }, 'An audio stream a browser can play (MP3/AAC, e.g. your own Icecast, rdio-scanner or SDRTrunk stream) plays in the talkback mixer, with scanner volume and dipping. A web player page (e.g. a Broadcastify feed\'s listen or pop-out page) opens in its own window instead and plays through the computer\'s default output. Only add feeds NWTT is allowed to listen to under the provider\'s terms. Everyone on the team sees this list; it is never put on air.'), m);
       const btns = [{ label: 'Cancel', value: null }];
       if (s.id) btns.push({ label: 'Remove', danger: true, onclick: async () => { try { await tb.removeScanner(s.id); return true; } catch (e) { m.textContent = msg(e); return false; } } });
       btns.push({ label: 'Save', primary: true, onclick: async () => { try { await tb.saveScanner({ id: s.id, name: name.value, url: url.value, note: note.value }); return true; } catch (e) { m.textContent = msg(e); return false; } } });

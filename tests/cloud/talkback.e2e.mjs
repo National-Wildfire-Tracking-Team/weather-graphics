@@ -26,6 +26,7 @@ const wav = (() => { const sr = 8000, n = sr * 3, d = Buffer.alloc(44 + n * 2); 
 async function person(u, label, kind) {
   const ctx = await b.newContext({ viewport: { width: 700, height: 1000 }, permissions: ['microphone'] });
   await ctx.route('**/config.json', async rt => { const res = await rt.fetch(); const j = await res.json(); j.supabase = { url: URL_, anonKey: ANON }; rt.fulfill({ response: res, json: j }); });
+  await ctx.route('https://www.broadcastify.com/**', rt => rt.fulfill({ status: 200, body: '<title>Broadcastify player (test stub)</title>', headers: { 'content-type': 'text/html' } }));
   await ctx.route('https://scanner.test/**', rt => rt.fulfill({ status: 200, body: wav, headers: { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' } }));
   const p = await ctx.newPage(); p.on('pageerror', e => console.log('  [' + u + ' pageerror]', e.message));
   await p.goto(SITE + 'talk.html?session=' + S.id);
@@ -113,6 +114,17 @@ await field.click(`[data-stream-toggle="${scId}"]`);
 check('turning it on plays the stream', await field.waitForFunction(id => { const s = window.__nwttTalk.streams.get(id); return s && s.state === 'playing'; }, scId, { timeout: 10000 }).then(() => true, () => false));
 check('stream plays at the scanner volume', await field.evaluate(id => Math.abs(window.__nwttTalk.streams.get(id).el.volume - 0.6) < 0.01, scId));
 check('viewer has no edit button on the list', await field.locator('#tbAddScanner').count() === 0);
+
+// a web player page (Broadcastify pop-out) opens in its own window instead of the mixer
+await desk.click('#tbAddScanner'); await desk.fill('#tbScName', 'Bcfy ' + tag); await desk.fill('#tbScUrl', 'https://www.broadcastify.com/listen/feed/popout.php?feedId=1541');
+await desk.click('dialog .btn.primary'); await desk.waitForSelector('#tbScanners [data-player]', { timeout: 10000 });
+const pgId = await desk.getAttribute('#tbScanners [data-player]', 'data-stream');
+check('player page is listed as "web player" with Open player (no On/Off)', /web player/.test(await desk.textContent(`[data-stream="${pgId}"]`)) && await desk.locator(`[data-stream="${pgId}"] [data-stream-toggle]`).count() === 0);
+const [pop] = await Promise.all([desk.context().waitForEvent('page', { timeout: 10000 }), desk.click(`[data-player-open="${pgId}"]`)]);
+await pop.waitForLoadState().catch(() => {});
+check('Open player opens the page in its own window', /popout\.php\?feedId=1541/.test(pop.url()), pop.url());
+check('nothing is played in the mixer for it', await desk.evaluate(id => !window.__nwttTalk.streams.has(id), pgId));
+await pop.close(); await admin.from('talk_scanners').delete().eq('id', pgId);
 
 // Studio integration: Talkback button in Live Map Studio opens the floating panel
 const sctx = desk.context(); const st = await sctx.newPage();

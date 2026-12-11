@@ -25,6 +25,7 @@ The crew list shows who is linked, who is talking, and whether they are talking 
 
 ## Scanner audio
 - **Stream scanners**: a list of https audio streams shared by the team (any stream a browser can play, for example your own Icecast, rdio-scanner or SDRTrunk stream). Producers and administrators add them with **+ Add scanner stream**. Each person switches the streams they want **On**. Only add feeds NWTT is allowed to listen to under the provider's terms. Plain `http://` streams cannot play on this site.
+- **Web player pages**: a provider's listen page (for example a Broadcastify feed's pop-out page, `https://www.broadcastify.com/listen/feed/popout.php?feedId=…`) is not an audio stream. Add it the same way; it shows as **web player** with an **Open player** button that opens it in its own window. It plays through the computer's default output, so the talkback's scanner volume, dipping and earpiece choice do not apply to it; set the system output to your headphones.
 - **Scanner radios**: plug a scanner radio (or a USB audio interface) into a computer, open the talkback, choose **A scanner radio plugged into this computer**, pick that input under **Microphone / line-in**, and join. It sends that input to everyone, always on, with the browser's voice processing turned off. It does not play crew audio.
 - **Scanner volume** is separate from crew volume. **Dip while crew talks to me** lowers the scanner while someone is talking to you.
 
