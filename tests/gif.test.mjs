@@ -66,6 +66,13 @@ from PIL import Image, ImageSequence, ImageChops
 fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
 print(ImageChops.difference(fr[0], fr[2]).getbbox() is not None)`, f2]).toString().trim();
 check('first and last frames are different images', cmp === 'True', cmp);
+const mapDiff = +execFileSync('python3', ['-I', '-c', `
+import sys
+from PIL import Image, ImageSequence, ImageChops, ImageStat
+fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
+box = (fr[0].width // 8, fr[0].height // 6, fr[0].width // 2, fr[0].height * 2 // 3)   # inside the map, away from the legend and captions
+print(round(sum(ImageStat.Stat(ImageChops.difference(fr[0].crop(box), fr[2].crop(box))).mean), 2))`, f2]).toString().trim();
+check('the map itself changes from hour to hour (each frame renders its own hour, not a cached map)', mapDiff > 1, mapDiff);
 console.log('Crossfade between hours');
 await page.selectOption('select[aria-label=Transition]', '2'); await page.click('#renderPreview'); await page.waitForSelector('#gifFrames:has-text("crossfades")', { timeout: 300000 });
 check('crossfade adds 2 blended frames between hours (3 hours → 7 frames)', /^3 hours, loops \(7 frames with crossfades\)/.test(await page.locator('#gifFrames').innerText()), await page.locator('#gifFrames').innerText());
@@ -79,6 +86,34 @@ fr = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(sys.argv[1]))]
 d = lambda a, b: sum(ImageStat.Stat(ImageChops.difference(a, b)).mean)
 print(round(d(fr[0], fr[3]), 2), round(d(fr[0], fr[1]), 2), round(d(fr[1], fr[3]), 2))`, f3]).toString().trim().split(' ').map(Number);
 check('in-between frame sits between the two hours (closer to each than they are to each other)', mid[1] < mid[0] && mid[2] < mid[0], mid);
+console.log('Create GIF dialog');
+await page.keyboard.press('Escape'); await page.waitForSelector('dialog[aria-label=Export]', { state: 'detached' });
+await page.click('#gifBtn'); await page.waitForSelector('#gcFrom', { timeout: 30000 });
+await page.waitForFunction(() => /^F\d\d · valid /.test(document.getElementById('gcCaption').textContent), null, { timeout: 60000 });
+check('opens with a real preview of the first hour and its valid time', /^F01 · valid /.test(await page.textContent('#gcCaption')) && /^data:image\/jpeg/.test(await page.getAttribute('#gcPreview', 'src')), await page.textContent('#gcCaption'));
+check('frame range shows both ends with valid times', /^Frame range: F01 · .+ → F\d\d · /.test(await page.textContent('#gcRange')), await page.textContent('#gcRange'));
+const hrIdx = await ev(() => { const r = document.getElementById('gcFrom'); return +r.value; });
+await page.fill('#gcTo', String(hrIdx + 2)); await page.dispatchEvent('#gcTo', 'input');
+check('dragging the end handle updates the count (Generate GIF (3 frames))', (await page.textContent('#gcGenerate')) === 'Generate GIF (3 frames)', await page.textContent('#gcGenerate'));
+check('preview follows the handle you moved (F03)', await page.waitForFunction(() => /^F03 · valid /.test(document.getElementById('gcCaption').textContent), null, { timeout: 60000 }).then(() => true, () => false));
+await page.selectOption('#gcSpeed', '250'); await page.selectOption('#gcHold', '0'); await page.selectOption('#gcSize', '640');
+check('speed, pause and size are reflected before rendering (640×360, about 0.8 s per loop)', /^640×360 · about 0\.8 s per loop/.test(await page.textContent('#gcNote')), await page.textContent('#gcNote'));
+await page.selectOption('#gcStep', '2');
+check('every 2nd frame keeps both ends (F01, F03 → 2 frames)', (await page.textContent('#gcGenerate')) === 'Generate GIF (2 frames)', await page.textContent('#gcGenerate'));
+await page.selectOption('#gcStep', '1');
+await page.click('#gcGenerate'); await page.waitForSelector('#gcVerified, #gcError', { timeout: 300000 });
+check('generates and verifies the GIF from the file (3 frames decoded, loops forever)', /^Verified: 3 frames decoded · loops forever/.test(await page.textContent('#gcVerified').catch(() => '')), await page.locator('#gcResult').innerText());
+check('the preview now plays the GIF itself', /^blob:/.test(await page.getAttribute('#gcPreview', 'src')) && /^Playing the GIF: F01 → F03/.test(await page.textContent('#gcCaption')));
+const f4 = await save('creator.gif', `(async () => (${toB64})(await (await fetch(document.getElementById('gcPreview').src)).blob()))()`);
+const C4 = pil(f4);
+check('Pillow: 640x360, 3 frames at the chosen speed (250/250/250 ms, no pause), loops forever', C4.n === 3 && C4.size.join() === '640,360' && C4.frames.map(f => f.d).join() === '250,250,250' && C4.loop === 0, { n: C4.n, size: C4.size, d: C4.frames.map(f => f.d), loop: C4.loop });
+const dl4 = page.waitForEvent('download'); await page.click('#gcDownload'); const d4 = await dl4;
+check('downloads as a .gif named with the hours', /_F01-F03\.gif$/.test(d4.suggestedFilename()), d4.suggestedFilename());
+await page.click('#gcEdit'); await page.fill('#gcTo', String(hrIdx + 8)); await page.dispatchEvent('#gcTo', 'input');
+await page.click('#gcGenerate'); await page.waitForSelector('#gcCancel:not([hidden])'); await page.click('#gcCancel');
+check('Cancel stops a GIF being made', await page.waitForSelector('#gcError', { timeout: 120000 }).then(async () => /Cancelled/.test(await page.textContent('#gcError')), () => false));
+check('settings are remembered for next time', await ev(() => JSON.parse(localStorage.getItem('nwtt.gifcreator')).speed === 250));
+await page.keyboard.press('Escape');
 const bad = errs.filter(x => !/Failed to load resource|net::/.test(x));
 check('no unexpected page errors', !bad.length, bad);
 await b.close(); process.exit(summary() ? 1 : 0);

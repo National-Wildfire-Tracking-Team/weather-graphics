@@ -28,8 +28,8 @@
   /* ---------- timeline ---------- */
   async function loadProject(id) { const p = await NS.Store.get('projects', id); if (!p) throw new Error('A graphic used in this animation was deleted. Remove that scene.'); return p; }
   /* Render a project into a W x H canvas (letterboxed on black if its shape differs). */
-  async function frameOf(p, W, H) {
-    const k = Math.min(W / p.canvas.w, H / p.canvas.h), r = await NS.Export.render(p, { raw: true, format: 'png', scale: k });
+  async function frameOf(p, W, H, maps) {
+    const k = Math.min(W / p.canvas.w, H / p.canvas.h), r = await NS.Export.render(p, { raw: true, format: 'png', scale: k, maps });
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
     x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.drawImage(r.canvas, Math.round((W - r.w) / 2), Math.round((H - r.h) / 2)); return { canvas: c, warnings: r.warnings };
   }
@@ -45,7 +45,8 @@
   /* Walks the scenes and feeds the sink: sink.fade(from, to, ms) then sink.hold(canvas, ms) for every key frame. */
   async function run(seq, W, H, sink, say) {
     if (!seq.scenes.length) throw new Error('Add at least one graphic.');
-    let prev = null; const warnings = [];
+    let prev = null; const warnings = [], maps = new NS.MapRenderSession();   // a loop's frames reuse one off-screen map
+    try {
     for (let i = 0; i < seq.scenes.length; i++) {
       const sc = seq.scenes[i], p = await loadProject(sc.projectId), sceneFade = i && sc.transition === 'fade' ? 500 : 0;
       if (sc.kind === 'loop') {
@@ -56,7 +57,7 @@
         for (let j = 0; j < steps.length; j++) {
           const s0 = steps[j];
           say('Scene ' + (i + 1) + ' · ' + src.provider.name + ' ' + NS.Models.stepLabel(s0.fhr, s0.min) + ' (' + (j + 1) + '/' + steps.length + ')…');
-          const f = await frameOf(await NS.Export.modelHour(p, src, s0.fhr, s0.min, { quarter }), W, H); if (!j && !i) warnings.push(...f.warnings);
+          const f = await frameOf(await NS.Export.modelHour(p, src, s0.fhr, s0.min, { quarter }), W, H, maps); if (!j && !i) warnings.push(...f.warnings);
           const T = sc.frame * 1000 / (quarter ? 4 : 1), fade = j ? (sc.blend ? Math.round(T * 0.6) : 0) : sceneFade;   // same time per hour either way
           if (prev && fade) await sink.fade(prev, f.canvas, fade);
           await sink.hold(f.canvas, j === steps.length - 1 ? sc.holdLast * 1000 : Math.max(40, T - (j && sc.blend ? fade : 0)));
@@ -69,6 +70,7 @@
         await sink.hold(f.canvas, sc.hold * 1000); prev = f.canvas;
       }
     }
+    } finally { maps.close(); }
     return warnings;
   }
   const blend = (W, H) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); return (a, b, w) => { x.globalAlpha = 1; x.drawImage(a, 0, 0); x.globalAlpha = w; x.drawImage(b, 0, 0); x.globalAlpha = 1; return c; }; };

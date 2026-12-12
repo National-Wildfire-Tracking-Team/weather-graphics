@@ -74,7 +74,9 @@
       let warnings = await loadInto(sc, project);
       warnings = warnings.concat(boundsWarnings(sc, W, H));
       for (const m of sc.getObjects().filter(x => x.type === 'MapFrame')) {
-        const r = await NS.renderMapCanvas(m.mapState, Math.round(m.width * (m.scaleX || 1)), Math.round(m.height * (m.scaleY || 1)), scale); sc.__exportImages[m.id] = r.canvas; warnings.push(...r.warnings);
+        const mw = Math.round(m.width * (m.scaleX || 1)), mh = Math.round(m.height * (m.scaleY || 1));
+        // o.maps: a NS.MapRenderSession kept across frames (GIF / animation export)
+        const r = o.maps ? await o.maps.render(m.id, m.mapState, mw, mh, scale) : await NS.renderMapCanvas(m.mapState, mw, mh, scale); sc.__exportImages[m.id] = r.canvas; warnings.push(...r.warnings);
       }
       const bg = project.canvas.bg, wantAlpha = !!(o.transparent && bg.transparent && o.format !== 'jpeg');
       const fill = /^#[0-9a-f]{6}$/i.test(bg.color) ? bg.color : '#0C1119';
@@ -155,18 +157,23 @@
       const maxF = E.gifMaxFrames(W, H);
       if (hours && hours.length > maxF) throw new Error('This loop is ' + hours.length + ' frames, but at ' + W + '×' + H + ' a GIF can hold up to ' + maxF + '. Pick a bigger hour step, fewer hours or a smaller scale.');
       const transparent = !!(o.transparent && project.canvas.bg.transparent), frames = [];
-      const steps = hours || [null];
+      const steps = hours || [null], maps = new NS.MapRenderSession();   // one off-screen map for every frame: only the model field changes
+      const ahead = new Map(), want = k => { if (hours && k < steps.length && !ahead.has(k)) { const pr = E.modelHour(project, src, steps[k]); pr.catch(() => {}); ahead.set(k, pr); } return ahead.get(k); };   // read the next hours while this one renders
+      try {
       for (let i = 0; i < steps.length; i++) {
+        if (o.signal && o.signal.aborted) throw new Error('Cancelled.');
         let p = project;
         if (hours) {
           say('Reading ' + src.provider.name + ' F' + String(steps[i]).padStart(2, '0') + ' (' + (i + 1) + '/' + steps.length + ')…');
-          p = await E.modelHour(project, src, steps[i]);
+          p = await want(i); ahead.delete(i); want(i + 1); want(i + 2);
         }
         say('Rendering frame ' + (i + 1) + ' of ' + steps.length + '…');
-        const r = await E.render(p, { raw: true, format: 'png', scale: o.scale, transparent });
+        if (o.onFrame) o.onFrame(i, steps.length);
+        const r = await E.render(p, { raw: true, format: 'png', scale: o.scale, transparent, maps });
         if (i === 0) warnings.push(...r.warnings);
         frames.push({ data: r.canvas.getContext('2d').getImageData(0, 0, r.w, r.h).data, delay: i === steps.length - 1 && steps.length > 1 ? o.hold : o.delay });
       }
+      } finally { maps.close(); ahead.forEach(pr => pr.catch(() => {})); }
       /* Transition: o.tween blended in-between frames between consecutive hours (a visual crossfade; every key frame is a real
          model hour, the in-between frames are mixes of the two hours around them, not model output). */
       let out = frames, nT = Math.max(0, Math.min(6, +o.tween || 0));
