@@ -21,7 +21,7 @@
           gCount.textContent = n + ' frame' + (n === 1 ? '' : 's') + (n > max ? ', more than the ' + max + ' a GIF can hold at ' + w + '×' + h + ': pick a bigger hour step, fewer hours or a smaller scale.' : ' (up to ' + max + ' at ' + w + '×' + h + ')');
           gCount.className = 'hint' + (n > max ? ' err' : ''); };
         if (gsrc) [gFrom, gTo, gStep].forEach(x => x.addEventListener('change', countGif));
-        gifBox.append(...(gsrc ? [row('Forecast hours', $('span', { class: 'row' }, gFrom, ' to ', gTo, gStep)), gCount, $('div', { class: 'hint' }, 'Loops ' + gsrc.provider.name + ' from the ' + NS.Models.fmtRun(gsrc.meta.model, gsrc.meta.run) + ' run (the run on the graphic). Each frame is that hour\'s real model field; the color bar, valid time and run line update per frame. One frame is read from AWS and rendered per hour, so long loops take a while.')]
+        gifBox.append(...(gsrc ? [$('div', { class: 'hint' }, $('button', { class: 'btn sm', id: 'gifCreatorOpen', onclick: () => NS.GifCreator.open(p) }, 'Open the GIF creator'), ' Preview hours, drag a frame range and pick the speed in one place.'), row('Forecast hours', $('span', { class: 'row' }, gFrom, ' to ', gTo, gStep)), gCount, $('div', { class: 'hint' }, 'Loops ' + gsrc.provider.name + ' from the ' + NS.Models.fmtRun(gsrc.meta.model, gsrc.meta.run) + ' run (the run on the graphic). Each frame is that hour\'s real model field; the color bar, valid time and run line update per frame. One frame is read from AWS and rendered per hour, so long loops take a while.')]
           : [$('div', { class: 'hint' }, 'This graphic has no HRRR / RRFS / GFS layer, so the GIF has one frame. To animate, add a model layer to a map (Add → Weather data → HRRR / RRFS / GFS model data) and the GIF loops its forecast hours.')]),
           ...(gsrc ? [row('Transition', gTween), $('div', { class: 'hint' }, 'Blended frames are a visual crossfade between two real hours, not extra model output; the color bar and valid time also crossfade.')] : []),
           row('Frame time', gDelay), row('Hold last frame', gHold));
@@ -37,6 +37,24 @@
         }, 'Destination');
         const out = $('div', { style: 'margin-top:10px;min-height:60px' }), prevBg = sel([['checker', 'Checkerboard'], ['dark', 'Dark'], ['light', 'Light']], 'checker', v => setBg(v), 'Preview background');
         const img = $('img', { alt: 'Export preview', style: 'max-width:100%;max-height:46vh;display:block;margin:auto' }), frame = $('div', { class: 'checker', style: 'padding:8px;border:1px solid var(--border);margin-top:8px', hidden: true }, img);
+        /* GIF: the preview <img> plays the exported file itself, as viewers will see it; "Frame by frame" steps through every decoded frame. */
+        const playNote = $('div', { class: 'hint', id: 'gifPlayNote', style: 'text-align:center;margin-top:6px', hidden: true });
+        const fCanvas = $('canvas', { id: 'gifFrameCanvas', style: 'max-width:100%;max-height:40vh;display:block;margin:6px auto 0' });
+        const fSlider = $('input', { type: 'range', id: 'gifFrameSlider', min: '0', max: '0', value: '0', step: '1', 'aria-label': 'Frame', style: 'width:100%' }), fLabel = $('span', { id: 'gifFrameLabel' });
+        const fBox = $('details', { id: 'gifFrameBox', hidden: true, style: 'margin-top:6px' }, $('summary', {}, 'Frame by frame'), $('div', { class: 'row', style: 'gap:10px;align-items:center' }, fSlider, fLabel), fCanvas);
+        let fDec = null;
+        const showFrame = async k => { if (!fDec) return; try { const { image } = await fDec.decode({ frameIndex: k }); fCanvas.width = image.displayWidth; fCanvas.height = image.displayHeight; fCanvas.getContext('2d').drawImage(image, 0, 0); image.close();
+          const n = fDec.tracks.selectedTrack.frameCount; fLabel.textContent = 'Frame ' + (k + 1) + ' / ' + n; } catch (e) { fLabel.textContent = 'Frame ' + (k + 1) + ': ' + e.message; } };
+        fSlider.oninput = () => showFrame(+fSlider.value);
+        const setupFrames = async r => {
+          if (fDec) { fDec.close(); fDec = null; } fBox.hidden = playNote.hidden = true; if (!r || r.format !== 'gif') return;
+          const v = r.info.verified || {}; playNote.hidden = false;
+          playNote.textContent = v.frames > 1 ? 'Playing the exported GIF: ' + v.frames + ' frames, ' + (v.duration / 1000).toFixed(1) + ' s per loop, loops forever.' : 'One-frame GIF (no model layer to animate).';
+          if (typeof ImageDecoder !== 'function' || v.frames < 2) return;
+          fDec = new ImageDecoder({ data: new Uint8Array(await r.blob.arrayBuffer()), type: 'image/gif' }); await fDec.tracks.ready;
+          fSlider.max = String(v.frames - 1); fSlider.value = '0'; fBox.hidden = false; showFrame(0);
+        };
+        frame.append(playNote, fBox);
         const setBg = v => { frame.className = v === 'checker' ? 'checker' : ''; frame.style.background = v === 'dark' ? '#0C1119' : v === 'light' ? '#f3f3f3' : ''; };
         const issues = NS.Export.readiness(p); let last = null, objUrl = null, acked = false;
         const info = $('div', { class: 'hint' });
@@ -60,13 +78,15 @@
         const save = $('button', { class: 'btn', id: 'exportSaveAs', disabled: true, hidden: !canSave, title: 'Choose a folder and file name; pick the existing file to replace it', onclick: () => saveTo(false) }, 'Save to folder…');
         const upd = $('button', { class: 'btn', id: 'exportOverwrite', disabled: true, hidden: true, onclick: () => saveTo(true) }, 'Overwrite');
         const render = async () => {
-          out.textContent = 'Rendering…'; dl.disabled = true; info.textContent = ''; frame.hidden = true; last = null;
+          out.textContent = 'Rendering…'; dl.disabled = true; info.textContent = ''; frame.hidden = true; last = null; setupFrames(null);
           try {
             const gif = dest.value === 'custom' && fmt.value === 'gif';
             const r = gif ? await NS.Export.renderGif(p, { scale: Math.min(1, +scale.value), hours: gifHours(), delay: +gDelay.value, hold: +gHold.value, tween: +gTween.value, transparent: tr.checked && isTransp, onProgress: t => { out.textContent = t; } })
               : await NS.Export.render(p, NS.Export.targetOptions(p, dest.value) || { format: fmt.value, scale: +scale.value, transparent: tr.checked && isTransp, quality: +q.value }); last = r;
             if (objUrl) URL.revokeObjectURL(objUrl); objUrl = URL.createObjectURL(r.blob); img.src = objUrl; frame.hidden = false;
-            out.replaceChildren($('div', {}, $('span', { class: 'tag ok' }, r.w + ' × ' + r.h + ' px'), ' ', $('span', { class: 'tag' }, r.format.toUpperCase() + ' · ' + NS.ui.fmtBytes(r.blob.size)), ' ', r.format === 'gif' ? $('span', { class: 'tag ok', id: 'gifFrames' }, r.frames + (r.frames === 1 ? ' frame' : ' hours, loops') + (r.gifFrames > r.frames ? ' (' + r.gifFrames + ' frames with crossfades)' : '') + (r.hours ? ' · F' + String(r.hours[0]).padStart(2, '0') + '–F' + String(r.hours[r.hours.length - 1]).padStart(2, '0') : '')) : null, ' ', r.format === 'png' ? $('span', { class: 'tag' + (r.info.hasAlpha ? ' ok' : '') }, r.info.hasAlpha ? 'transparent pixels present' : 'opaque') : null, ' ', tagLine()), ...r.warnings.map(w => $('div', { class: 'tag warn', style: 'display:block;margin-top:4px;white-space:normal' }, w)));
+            out.replaceChildren($('div', {}, $('span', { class: 'tag ok' }, r.w + ' × ' + r.h + ' px'), ' ', $('span', { class: 'tag' }, r.format.toUpperCase() + ' · ' + NS.ui.fmtBytes(r.blob.size)), ' ', r.format === 'gif' ? $('span', { class: 'tag ok', id: 'gifFrames' }, r.frames + (r.frames === 1 ? ' frame' : ' hours, loops') + (r.gifFrames > r.frames ? ' (' + r.gifFrames + ' frames with crossfades)' : '') + (r.hours ? ' · F' + String(r.hours[0]).padStart(2, '0') + '–F' + String(r.hours[r.hours.length - 1]).padStart(2, '0') : '')) : null, ' ', r.format === 'gif' && r.info.verified ? $('span', { class: 'tag ok', id: 'gifVerified', title: 'Read back from the file: GIF89a, size, loop, every frame and its time' + (r.info.verified.decoded != null ? '; every frame decoded by the browser' : '') },
+              'Verified: ' + r.info.verified.frames + ' frame' + (r.info.verified.frames === 1 ? '' : 's') + (r.info.verified.decoded != null ? ' decoded' : '') + (r.info.verified.frames > 1 ? ' · ' + (r.info.verified.duration / 1000).toFixed(1) + ' s loop · loops forever' : '')) : null, ' ', r.format === 'png' ? $('span', { class: 'tag' + (r.info.hasAlpha ? ' ok' : '') }, r.info.hasAlpha ? 'transparent pixels present' : 'opaque') : null, ' ', tagLine()), ...r.warnings.map(w => $('div', { class: 'tag warn', style: 'display:block;margin-top:4px;white-space:normal' }, w)));
+            setupFrames(r).catch(() => {});
             dl.disabled = save.disabled = upd.disabled = false; const hd = handles.get(p.id + '|' + (r.target || 'custom')); upd.hidden = !hd; if (hd) upd.textContent = 'Overwrite ' + hd.name;
           } catch (e) { out.replaceChildren($('div', { class: 'tag err', style: 'display:block;white-space:normal' }, 'Export failed: ' + e.message)); dl.disabled = save.disabled = upd.disabled = true; }
         };
@@ -75,6 +95,6 @@
           row('Destination', dest), how, row('Format', fmt), gifBox, row('Scale', scale), row('Transparent', $('label', {}, tr, ' ' + (isTransp ? 'Keep transparent background' : 'Design background is opaque'))), row('JPEG quality', q), $('div', { class: 'btnrow' }, $('button', { class: 'btn', id: 'renderPreview', onclick: render }, previewOnly ? 'Render preview' : 'Render and verify'), dl, save, upd), out, row('View on', prevBg), frame, info);
         if (previewOnly) setTimeout(render, 30);
         await NS.ui.dialog(previewOnly ? 'Preview' : 'Export', body, [{ label: 'Close' }], { focus: false });
-        if (objUrl) URL.revokeObjectURL(objUrl);
+        if (objUrl) URL.revokeObjectURL(objUrl); if (fDec) fDec.close();
       } };
 })();

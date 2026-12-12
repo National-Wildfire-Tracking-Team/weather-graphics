@@ -50,6 +50,7 @@
         $('button', { class: 'btn sm', id: 'safeBtn', title: 'Toggle title-safe / action-safe guides', onclick: e => { ed.showSafe = !ed.showSafe; e.currentTarget.classList.toggle('on', ed.showSafe); ed.canvas.requestRenderAll(); } }, 'Safe areas'),
         $('button', { class: 'btn sm on', id: 'snapBtn', title: 'Toggle snapping', onclick: e => { ed.snap = !ed.snap; e.currentTarget.classList.toggle('on', ed.snap); } }, 'Snap'),
         $('span', { class: 'sp' }), statusEl, cloudEl,
+        btn('Create GIF', 'Loop this graphic\'s HRRR / RRFS / GFS layer through its forecast hours as an animated GIF', () => NS.GifCreator.open(ed.syncProject()), 'gifBtn'),
         btn('Animate', 'Add this graphic to an animation (MP4 / GIF with other graphics and model loops)', async () => { if (await V.save(true)) NS.Sequence.addProject(ed.p); }, 'animateBtn'),
         btn('Versions', 'Saved versions', () => versionsDialog(), 'versionsBtn'), btn('Save template', 'Save as reusable template', () => saveTemplate(), 'saveTplBtn'),
         $('button', { class: 'btn', id: 'saveBtn', onclick: () => V.save(true) }, 'Save'),

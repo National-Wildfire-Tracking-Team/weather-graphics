@@ -611,13 +611,7 @@
   };
   NS.renderMapCanvas = async function (state, w, h, ratio) {
     const warnings = [];
-    for (const p of NS.Providers) {
-      const cfg = state.layers[p.id]; if (!(cfg && cfg.on) || p.mode === 'none' || p.mode === 'raster') continue;
-      if (p.mode === 'geojson-static') { await NS.ensureStatic(state); if (!NS.staticCache[p.id]) throw new Error('Layer "' + p.name + '" could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + ').'); continue; }
-      if (!state.layerData[p.id]) { await NS.fetchLayer(state, p.id); }
-      if (!state.layerData[p.id]) throw new Error('Layer "' + p.name + '" is enabled but its data could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + '). Disable the layer or try again.');
-    }
-    if (NS.Focus && NS.Focus.active(state.focus)) await NS.Focus.load();   // "Show only" shapes ready before the off-screen map installs
+    await NS.renderMapCanvas.prepare(state);
     const holder = document.createElement('div');
     holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + w + 'px;height:' + h + 'px;pointer-events:none';
     document.body.appendChild(holder);
@@ -643,6 +637,70 @@
       holder.remove();
       if (desc) Object.defineProperty(window, 'devicePixelRatio', desc); else delete window.devicePixelRatio;
     }
+  };
+  /* Data every enabled layer needs before an off-screen render (shared by renderMapCanvas and MapRenderSession). */
+  NS.renderMapCanvas.prepare = async function (state) {
+    for (const p of NS.Providers) {
+      const cfg = state.layers[p.id]; if (!(cfg && cfg.on) || p.mode === 'none' || p.mode === 'raster') continue;
+      if (p.mode === 'geojson-static') { await NS.ensureStatic(state); if (!NS.staticCache[p.id]) throw new Error('Layer "' + p.name + '" could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + ').'); continue; }
+      if (!state.layerData[p.id]) { await NS.fetchLayer(state, p.id); }
+      if (!state.layerData[p.id]) throw new Error('Layer "' + p.name + '" is enabled but its data could not be loaded (' + ((NS.layerStatus[p.id] || {}).error || 'unknown error') + '). Disable the layer or try again.');
+    }
+    if (NS.Focus && NS.Focus.active(state.focus)) await NS.Focus.load();   // "Show only" shapes ready before the off-screen map installs
+  };
+  /* Render many frames of the same map quickly (GIF / animation export): the first render builds the off-screen map as
+     renderMapCanvas does; later renders with the same map (style, view, layers, size: everything but the model layers' data,
+     run/hour and the value labels) keep that map and only swap the data, instead of loading the style and tiles again for
+     every frame. A different map gets a fresh scene. close() when done. */
+  NS.MapRenderSession = class {
+    constructor() { this.maps = new Map(); }
+    static key(state, w, h, ratio) {
+      const s = Object.assign({}, state, { layerData: null, features: null }), layers = {};
+      Object.keys(state.layers || {}).forEach(k => { const c = Object.assign({}, state.layers[k]); delete c.run; delete c.fhr; delete c.min; layers[k] = c; });
+      s.layers = layers; return JSON.stringify([s, w, h, ratio]);
+    }
+    async render(id, state, w, h, ratio) {
+      const key = NS.MapRenderSession.key(state, w, h, ratio), e = this.maps.get(id);
+      if (!e || e.key !== key || !e.scene.map) { if (e) this.drop(id); return this.fresh(id, key, state, w, h, ratio); }
+      const desc = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+      Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true, writable: true });
+      try {
+        const warnings = [], st = JSON.parse(JSON.stringify(state)), sc = e.scene; sc.lastError = null;
+        await NS.renderMapCanvas.prepare(st);
+        sc.state = st; sc.installOverlays(); sc.refreshFeatures();
+        await sc.whenIdle(25000);
+        return { canvas: NS.MapRenderSession.grab(sc, w, h, ratio, warnings), warnings };
+      } finally { if (desc) Object.defineProperty(window, 'devicePixelRatio', desc); else delete window.devicePixelRatio; }
+    }
+    static grab(sc, w, h, ratio, warnings) {
+      const src = sc.map.getCanvas(), c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0);
+      if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) warnings.push('Map rendered at ' + c.width + '×' + c.height + ' instead of ' + Math.round(w * ratio) + '×' + Math.round(h * ratio) + '.');
+      if (sc.lastError) warnings.push('Map warning: ' + sc.lastError);
+      return c;
+    }
+    async fresh(id, key, state, w, h, ratio) {
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + w + 'px;height:' + h + 'px;pointer-events:none';
+      document.body.appendChild(holder);
+      const desc = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+      Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true, writable: true });
+      let scene;
+      try {
+        await NS.renderMapCanvas.prepare(state);
+        const st = JSON.parse(JSON.stringify(state)), warnings = [];
+        scene = new MapScene(holder, { interactive: false }); await scene.init(st);
+        if (!st.fit && st.size && (Math.abs(st.size[0] / st.size[1] - w / h) > 0.01 || st.size[0] !== w) && st.extent) scene.fit(st.extent, 0);
+        await scene.whenIdle(25000); scene.refreshFeatures(); await scene.whenIdle(8000);
+        const canvas = NS.MapRenderSession.grab(scene, w, h, ratio, warnings);
+        this.maps.set(id, { key, scene, holder }); scene = null;
+        return { canvas, warnings };
+      } finally {
+        if (scene) { scene.destroy(); holder.remove(); }
+        if (desc) Object.defineProperty(window, 'devicePixelRatio', desc); else delete window.devicePixelRatio;
+      }
+    }
+    drop(id) { const e = this.maps.get(id); if (e) { e.scene.destroy(); e.holder.remove(); this.maps.delete(id); } }
+    close() { [...this.maps.keys()].forEach(id => this.drop(id)); }
   };
   // Attribution text required by the providers behind the enabled layers/styles.
   NS.attributionFor = function (state) {
