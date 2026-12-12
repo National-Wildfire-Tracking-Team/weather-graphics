@@ -24,13 +24,28 @@ console.log('   ', JSON.stringify(rr));
 check('latest RRFS run found on AWS (noaa-rrfs-ops-pds, within 12 h, 18 or 84 hours)', rr.age > 0 && rr.age < 12 && [18, 84].includes(rr.hrs), rr);
 check('RRFS composite reflectivity decoded on the 3 km Lambert grid', rr.grid.join() === 'lambert,1799,1059' && /^REFC:entire atmosphere/.test(rr.inv), rr);
 check('RRFS 2 m temperature plausible and total precipitation F06 renders', rr.okc > -40 && rr.okc < 120 && rr.fhr === 6 && rr.n >= 1, rr);
-check('GFS has no snowfall field (not invented from a snow ratio)', await ev(() => !NS.Providers.some(p => p.id === 'model-gfs-snow')));
+
+console.log('Total snowfall: GFS (10:1) and RRFS');
+const sn = await ev(async () => {
+  const pts = []; for (let lat = 30; lat <= 50; lat += 1) for (let lon = -124; lon <= -68; lon += 1) pts.push([lon, lat]);
+  const gp = NS.Providers.find(x => x.id === 'model-gfs-snow'), grun = await NS.Models.latestRun('gfs');
+  const g = await NS.Models.loadField('gfs', 'snow', grun, 24), g2 = await NS.Models.loadField('gfs', 'snow', grun, 30), gd = await gp.fetch({ fhr: 24, run: grun, noAws: true });
+  let mono = true, neg = 0, nan = 0, mx = 0; for (const [lo, la] of pts) { const a = NS.Models.value(g, lo, la), b = NS.Models.value(g2, lo, la); if (isNaN(a)) { nan++; continue; } if (a < 0) neg++; if (b + 1e-6 < a) mono = false; mx = Math.max(mx, a); }
+  let aws = null; try { const a = await gp.fetch({ fhr: 24, run: grun }); if (a.meta.source === 'aws') { let d = []; for (const [lo, la] of pts) { const x = a.sample(lo, la), y = NS.Models.value(g, lo, la); if (!isNaN(x) && !isNaN(y) && (x > 1 || y > 1)) d.push(Math.abs(x - y)); } d.sort((p, q) => p - q); aws = { n: d.length, med: d[d.length >> 1] || 0 }; } } catch (e) { aws = { error: e.message }; }
+  const rrun = await NS.Models.latestRun('rrfs'), rp = NS.Providers.find(x => x.id === 'model-rrfs-snow'), rf = await NS.Models.loadField('rrfs', 'snow', rrun, 12), rd = await rp.fetch({ fhr: 12, run: rrun });
+  return { name: gp.name, lim: /10:1/.test(gp.limitations), inv: g.meta.inv, neg, nan, mono, mx, tiles: gd.tiles.length, src: gd.meta.source || 'browser', aws,
+    rinv: rf.meta.inv, rsrc: rd.meta.source || 'browser', rtiles: (rd.tiles || []).length, rraster: !!rd.raster, rframeBlank: rd.frame ? !rd.frame.bytes.some(x => x) : null };
+});
+check('GFS total snowfall is offered as a 10:1 field and says so', /GFS total snowfall.*10:1/.test(sn.name) && sn.lim, sn.name);
+check('GFS snowfall F24 = 10:1 from APCP x CSNOW buckets: no negatives, grows with time, drawn in the browser', /APCP x CSNOW/.test(sn.inv) && sn.neg === 0 && sn.mono && sn.mx < 120 && sn.tiles >= 1 && sn.src === 'browser', sn);
+check('GFS snowfall agrees with Sentinel\'s GFS snowfall frames (when the run is on AWS)', !sn.aws || sn.aws.error === undefined && sn.aws.med < 1, sn.aws);
+check('RRFS total snowfall reads ASNOW and never shows a blank AWS frame', /^ASNOW:surface/.test(sn.rinv) && (sn.rtiles >= 0) && sn.rframeBlank !== true, { rinv: sn.rinv, rsrc: sn.rsrc, blank: sn.rframeBlank });
 const rot = await ev(async () => { const run = await NS.Models.latestRun('hrrr'), a = await NS.Models.loadField('hrrr', 'rot', run, 2), c = await NS.Models.loadField('hrrr', 'rot', run, 5);
   let mono = true; for (let i = 0; i < c.values.length; i++) if (c.values[i] < a.values[i]) { mono = false; break; }
   return { mono, inv: c.meta.inv, grid: c.grid.ni + 'x' + c.grid.nj, gfs: NS.Providers.some(p => p.id === 'model-gfs-rot'), f0: await NS.Models.loadField('hrrr', 'rot', run, 0).then(() => 'loaded', e => e.message) }; });
 check('HRRR rotation tracks = running max of 2-5 km updraft helicity from F01 (never less at a later hour)', rot.mono && /^MXUPHL 2-5 km: highest of the hourly maxima F01–F05$/.test(rot.inv) && rot.grid === '1799x1059', rot);
 check('rotation tracks are not offered for GFS and start at F01', !rot.gfs && /starts at forecast hour 1/.test(rot.f0), rot.f0);
-check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,HRRR,RRFS,RRFS,RRFS,RRFS,RRFS,RRFS,GFS,GFS,GFS,GFS'));
+check('model layers sit in their own family', await ev(() => NS.Providers.filter(p => p.group === 'NOAA Models (AWS)').map(p => p.product).join() === 'HRRR,HRRR,HRRR,HRRR,HRRR,HRRR,RRFS,RRFS,RRFS,RRFS,RRFS,RRFS,GFS,GFS,GFS,GFS,GFS'));
 
 console.log('Weather data › Model Forecasts page');
 await page.click('#nav a[data-r=data]'); await page.click('.subtabs a[data-sub=models]'); await page.waitForSelector('#mdlCreate:not([disabled])', { timeout: 60000 });
