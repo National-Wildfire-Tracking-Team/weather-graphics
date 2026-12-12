@@ -57,7 +57,11 @@ const module = { exports: {} };
     /* Rotation tracks: HRRR's hourly-maximum 2-5 km updraft helicity (MXUPHL), and at forecast hour N the highest value of
        every hour from F01 to N ("track": swaths of the model's rotating storms, like the UH tracks on model sites). */
     rot: { name: 'Rotation tracks (since run start)', title: 'ROTATION TRACKS · 2–5 KM UPDRAFT HELICITY (M²/S²)', units: 'm²/s²', idx: /:MXUPHL:5000-2000 m above ground:\d+-\d+ hour max/, conv: v => v, scale: 'uh', models: ['hrrr', 'rrfs'], noF0: true, track: true },
-    snow: { name: 'Total snowfall (since run start)', title: 'TOTAL SNOWFALL (IN)', units: 'in', idx: /:ASNOW:surface:0-\d+ (hour|day) acc/, conv: v => v * 39.3701, scale: 'snow', models: ['hrrr', 'rrfs'], noF0: true }
+    /* Total snowfall: HRRR's and RRFS's own snowfall (ASNOW, m). GFS has no snowfall field, so it is derived (derive.gfs, drawn in
+       the browser by js/models.js, like Sentinel's GFS snowfall frames): precipitation that fell while GFS's snow flag was set, at
+       10:1 — for each 6-hour precipitation bucket, APCP (mm of water) x the CSNOW average (fraction of the bucket with snow) x 10. */
+    snow: { name: 'Total snowfall (since run start)', title: 'TOTAL SNOWFALL (IN)', units: 'in', idx: /:ASNOW:surface:0-\d+ (hour|day) acc/, conv: v => v * 39.3701, scale: 'snow', models: ['hrrr', 'rrfs', 'gfs'], noF0: true,
+      derive: { gfs: 'snow10' }, note: { gfs: '10:1 ratio' } }
   };
 
   const hex2 = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
@@ -155,7 +159,8 @@ const module = { exports: {} };
     return { file: '/hrrr.' + ymd(run) + '/conus/hrrr.t' + hh(run) + 'z.wrfsubhf' + pad(fhr + 1, 2) + '.grib2', match: l => F.idx.test(l) && l.includes(tot) };
   }
   const stepLabel = (fhr, min) => 'F' + pad(fhr, 2) + (min ? ':' + pad(min, 2) : '');
-  const api = { subhOk, source, stepLabel, HOUR, pad, ymd, hh, MODELS, SCALES, FIELDS, lut, smoothed, layout, renderRow };
+  const derived = (mid, fid) => !!(FIELDS[fid] && FIELDS[fid].derive && FIELDS[fid].derive[mid]);   // combined from several messages: drawn in the browser
+  const api = { derived, subhOk, source, stepLabel, HOUR, pad, ymd, hh, MODELS, SCALES, FIELDS, lut, smoothed, layout, renderRow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root && root.NS) root.NS.ModelCore = api;
 })(typeof window !== 'undefined' ? window : null);

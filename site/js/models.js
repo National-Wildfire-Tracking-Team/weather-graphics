@@ -45,7 +45,9 @@
      Byte 0 = no data, 1..255 = the variable's range (linear or sqrt), units SI (°C, m/s, dBZ, mm). Frames exist for the runs the
      builder made (its "current" run in the manifest, older ones kept 3 days); anything else falls back to the Supabase cache,
      then to drawing in the browser. */
-  const AWS_VAR = { temp: 'temperature', gust: 'windGust', refc: 'compositeReflectivity', qpf: 'precipitationTotal' };
+  const AWS_VAR = { temp: 'temperature', gust: 'windGust', refc: 'compositeReflectivity', qpf: 'precipitationTotal', snow: 'snowfall' };
+  /* AWS frame units (SI: °C, m/s, dBZ, mm) -> the GRIB units our FIELDS[].conv expects (K for temperature, m for snowfall). */
+  const NATIVE = { temp: x => x + 273.15, snow: x => x / 1000 }, native = fid => NATIVE[fid] || (x => x);
   const awsBase = () => { const u = NS.config && NS.config.modelFrames; return u ? String(u).replace(/\/+$/, '') + '/fields/v1' : null; };
   let awsMan = null;
   function awsManifest() {
@@ -58,10 +60,10 @@
   async function awsCurrent(mid) { const m = await awsManifest(), c = m && m.models && m.models[mid] && m.models[mid].current; return c && c.complete !== false ? Date.parse(c.runTime) : null; }
   /* Our colour scale as a Mapbox raster-color for an 8-bit frame: byte -> SI value -> display units -> LUT colour (with clear-below / fade). */
   function rasterColor(fid, enc) {
-    const F = FIELDS[fid], S = SCALES[F.scale], L = lut(F.scale), native = fid === 'temp' ? x => x + 273.15 : x => x;
+    const F = FIELDS[fid], S = SCALES[F.scale], L = lut(F.scale), nat = native(fid);
     const out = ['interpolate', ['linear'], ['raster-value'], 0, 'rgba(0,0,0,0)', 0.5, 'rgba(0,0,0,0)'];
     for (let b = 1; b <= 255; b++) {
-      const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo), v = F.conv(native(si));
+      const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo), v = F.conv(nat(si));
       let a = 1, k; if (S.min != null && v < S.min) { a = S.fade ? Math.max(0, 1 - (S.min - v) / S.fade) : 0; k = L.pos(S.min) * 4; } else k = L.pos(v) * 4;
       out.push(b, 'rgba(' + L.t[k] + ',' + L.t[k + 1] + ',' + L.t[k + 2] + ',' + a.toFixed(3) + ')');
     }
@@ -79,7 +81,10 @@
     // Values straight from the frame (8-bit, so ~1/255 of the range: fine for labels that change every frame while playing;
     // a picked hour is re-read from the exact GRIB2 grid). Kept off the JSON (non-enumerable), so projects stay small.
     const all = fx.getImageData(0, 0, W, H).data, bytes = new Uint8Array(W * H); for (let i = 0; i < bytes.length; i++) bytes[i] = all[i * 4];
-    const enc = m.variables[v].encoding, F = FIELDS[fid], nat = fid === 'temp' ? x => x + 273.15 : x => x;
+    // A snowfall frame with no data at all is a builder fault, not "no snow" (no-snow cells are byte 1): seen for every RRFS hour
+    // on 2026-12-12 while NOAA's RRFS files had up to 18.8" by F60. Skip it and read the field from NOAA instead.
+    if (fid === 'snow' && !bytes.some(x => x)) return null;
+    const enc = m.variables[v].encoding, F = FIELDS[fid], nat = native(fid);
     const val = b => { const t = (b - 1) / 254, si = enc.transform === 'sqrt' ? enc.lo + (t * Math.sqrt(enc.hi - enc.lo)) ** 2 : enc.lo + t * (enc.hi - enc.lo); return F.conv(nat(si)); };
     const out = { coordinates: [[w, n], [e, n], [e, s], [w, s]], raster: rasterColor(fid, enc), meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'AWS frame ' + v + ' (' + lvl + ')', source: 'aws' } };
     Object.defineProperty(out, 'frame', { value: { bytes, W, H }, enumerable: false, configurable: true });   // raw values for the map's instant frame swap (mapscene canvas path)
@@ -142,6 +147,7 @@
     if (!F.models.includes(mid)) throw new Error(F.name + ' is not available from ' + M.name + '.');
     if (F.noF0 && fhr === 0) throw new Error(F.name + ' starts at forecast hour 1.');
     if (F.track) return loadTrack(mid, fid, run, fhr);
+    if (C.derived(mid, fid)) return loadSnow10(mid, fid, run, fhr);
     const key = [mid, fid, run, fhr, min].join('|'); if (fieldCache.has(key)) return fieldCache.get(key);
     const fld = await readMessage(mid, fid, run, fhr, min);
     fieldCache.set(key, fld); while (fieldCache.size > 6) fieldCache.delete(fieldCache.keys().next().value);
@@ -198,6 +204,50 @@
     T.out.set(fhr, fld); while (T.out.size > 3) T.out.delete(T.out.keys().next().value);
     return fld;
   }
+  /* GFS total snowfall (FIELDS.snow.derive.gfs), the way Sentinel builds its GFS snowfall frames: precipitation that fell while
+     GFS's snow flag was set, at 10:1. GFS precipitation comes in 6-hour buckets (APCP "b-e hour acc", e = b+1..b+6) with a
+     matching CSNOW "b-e hour ave" (the fraction of that time with snow), so hour N = the full buckets 0-6, 6-12, ... up to N plus
+     the bucket in progress: at most N/6 + 1 files (F72 = 12, F120 = 20). Complete buckets are read once per run and shared by
+     every hour, loop and GIF. Values in m of snow (mm of water x 10 / 1000), so FIELDS.snow.conv applies unchanged. */
+  const snowRuns = new Map();   // mid|run -> Map(bucket 'b-e' -> Promise<Float32Array of snow in m>), base grid
+  function snowBucket(mid, run, b, e) {
+    const rk = mid + '|' + run; let R = snowRuns.get(rk);
+    if (!R) { R = { buckets: new Map(), base: null }; snowRuns.set(rk, R); while (snowRuns.size > 2) snowRuns.delete(snowRuns.keys().next().value); }
+    const k = b + '-' + e;
+    if (!R.buckets.has(k)) {
+      const M = MODELS[mid], url = M.bucket + M.file(run, e);
+      const p = slot(async () => {
+        const idxR = await get(url + '.idx');
+        if (!idxR) throw new Error(M.name + ' ' + hh(run) + 'Z F' + pad(e, 3) + ' is not on AWS yet. Pick an earlier hour or the "Latest" run.');
+        const lines = (await idxR.text()).trim().split('\n');
+        const msg = async (re, what) => {
+          const i = lines.findIndex(l => re.test(l)); if (i < 0) throw new Error('GFS ' + what + ' ' + k + ' h is not in the F' + pad(e, 3) + ' file.');
+          const a = +lines[i].split(':')[1], z = i + 1 < lines.length ? +lines[i + 1].split(':')[1] - 1 : '';
+          const r = await get(url, 'bytes=' + a + '-' + z, 90000); if (!r) throw new Error('Could not read the GFS file.');
+          return NS.Grib2.decode(new Uint8Array(await r.arrayBuffer()));
+        };
+        const [ap, cs] = await Promise.all([msg(new RegExp(':APCP:surface:' + b + '-' + e + ' hour acc'), 'precipitation'), msg(new RegExp(':CSNOW:surface:' + b + '-' + e + ' hour ave'), 'snow flag')]);
+        if (ap.values.length !== cs.values.length) throw new Error('GFS precipitation and snow-flag grids differ.');
+        if (!R.base) R.base = { grid: ap.grid, refTime: ap.refTime, discipline: ap.discipline, n: ap.values.length };
+        const out = new Float32Array(ap.values.length);
+        for (let i = 0; i < out.length; i++) { const w = ap.values[i], f = cs.values[i]; out[i] = w !== w ? NaN : w > 0 && f > 0 ? w * Math.min(1, f) * 10 / 1000 : 0; }
+        return out;
+      });
+      p.catch(() => R.buckets.delete(k)); R.buckets.set(k, p);   // a failed bucket (hour not out yet) is tried again next time
+    }
+    return { R, p: R.buckets.get(k) };
+  }
+  async function loadSnow10(mid, fid, run, fhr) {
+    const key = [mid, fid, run, fhr, 0].join('|'); if (fieldCache.has(key)) return fieldCache.get(key);
+    const parts = []; let R = null;
+    for (let b = 0; b < fhr; b += 6) { const s = snowBucket(mid, run, b, Math.min(b + 6, fhr)); R = s.R; parts.push(s.p); }
+    const got = await Promise.all(parts), B = R.base, acc = new Float32Array(B.n);
+    for (const g of got) { if (g.length !== B.n) throw new Error('GFS grid changed between hours.'); for (let i = 0; i < acc.length; i++) acc[i] += g[i]; }
+    const fld = { grid: B.grid, values: acc, refTime: B.refTime, discipline: B.discipline,
+      meta: { model: mid, field: fid, run, fhr, min: 0, valid: run + fhr * HOUR, inv: 'Snowfall 10:1: APCP x CSNOW (6-hour buckets) F00–F' + pad(fhr, 2), derived: 'snow10' } };
+    fieldCache.set(key, fld); while (fieldCache.size > 6) fieldCache.delete(fieldCache.keys().next().value);
+    return fld;
+  }
   const value = (fld, lon, lat) => { const v = NS.Grib2.sample(fld, lon, lat, fld._loc || (fld._loc = NS.Grib2.locator(fld.grid))); return isNaN(v) ? NaN : FIELDS[fld.meta.field].conv(v); };
 
   /* Shared cache (Supabase, function "model-render" + public bucket "model-cache"): each hour is drawn once on the server with
@@ -206,7 +256,7 @@
      Returns null when no Supabase project is configured or config "modelCache" is false; errors fall back to the browser. */
   const cacheBase = () => { const sb = NS.config && NS.config.supabase; return sb && sb.url && NS.config.modelCache !== false ? sb.url.replace(/\/$/, '') : null; };
   async function fromCache(mid, fid, run, fhr, min) {
-    const base = cacheBase(); if (!base || FIELDS[fid].track) return null;   // tracks combine many hours: drawn in the browser
+    const base = cacheBase(); if (!base || FIELDS[fid].track || C.derived(mid, fid)) return null;   // tracks and derived fields combine many messages: drawn in the browser
     const key = mid + '/' + fid + '/' + run + '/' + fhr + (min ? 'm' + min : ''), pub = p => base + '/storage/v1/object/public/model-cache/' + p, sb = NS.config.supabase;
     // a missing object answers 400 or 404 (Storage versions differ): either way, ask the function to make the hour
     let man = null; try { const r = await fetch(pub(key + '.json'), { cache: 'no-store' }); if (r.ok) man = await r.json(); } catch (e) {}
@@ -246,10 +296,10 @@
   Object.values(MODELS).forEach(M => Object.entries(FIELDS).forEach(([fid, F]) => {
     if (!F.models.includes(M.id)) return;
     NS.ModelProviders.push({
-      id: 'model-' + M.id + '-' + fid, name: M.name + ' ' + F.name.toLowerCase(), mode: 'image', model: M.id, field: fid, style: {},
+      id: 'model-' + M.id + '-' + fid, name: M.name + ' ' + F.name.toLowerCase() + (F.note && F.note[M.id] ? ' (' + F.note[M.id] + ')' : ''), mode: 'image', model: M.id, field: fid, style: {},
       supplies: M.long + ' forecast ' + F.name.toLowerCase() + ' (' + F.units + '), one forecast hour of one run, read from NOAA Open Data on AWS.',
       attribution: M.attribution, updateFreq: M.updateFreq, staleAfter: M.staleAfter,
-      limitations: 'Model forecast, not observations: one run, one forecast hour. The run, forecast hour and valid time are stored with the graphic and shown in the legend. The image is frozen when fetched; press Refresh (or pick another hour) to update. Values are interpolated from the model grid.',
+      limitations: (C.derived(M.id, fid) ? 'GFS has no snowfall field: this is precipitation that fell while GFS\'s snow flag was set, at a 10:1 snow-to-liquid ratio (real ratios vary, often 8-20:1). ' : '') + 'Model forecast, not observations: one run, one forecast hour. The run, forecast hour and valid time are stored with the graphic and shown in the legend. The image is frozen when fetched; press Refresh (or pick another hour) to update. Values are interpolated from the model grid.',
       colorbar: () => ({ title: F.title, scale: SCALES[F.scale], scaleId: F.scale }),
       describe: d => d && d.meta ? fmtRun(M.id, d.meta.run) + ' · ' + C.stepLabel(d.meta.fhr, d.meta.min) + ' · valid ' + fmtValid(d.meta.valid) : '',
       async fetch(cfg) {
