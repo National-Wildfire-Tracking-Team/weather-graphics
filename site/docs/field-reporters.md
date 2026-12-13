@@ -63,7 +63,12 @@ Graphics console → **Field reporters** panel, one tile per reporter:
 **Unmute** lets you listen on your own computer only. The panel is never on air.
 
 ## 5. Broadcaster: the reporter feed in OBS
-**Easiest:** use the **OBS Scene Designer**. Add **Reporter / SRT feed**, set its address, put it in the **07 — Correspondent** scene and **Send to OBS**.
+**Easiest: let the OBS bridge add them.** Every time the OBS bridge dock connects (and about once a minute while it runs), it checks the session's approved reporters against the sources in OBS. If someone is missing, the dock shows **Field reporter sources: N missing** with their names and the scene they'd go in. Press **Add to OBS** and the bridge adds one hidden Media Source per reporter, named `Reporter · <name>`, with the relay address already filled in and sized to the whole canvas. **Not now** hides the card until the list changes.
+- The scene: one that already has reporter sources, else one named like *Correspondent* / *Field reporter*, else a new **NWTT Field Reporters** scene. Nothing else in OBS is changed or removed.
+- The read login in those addresses belongs to **this OBS computer's link**: it's made for it the first time you add a reporter, stays only in OBS and that computer's dock, and stops working when the link is revoked. If the dock has lost its copy (other browser, cleared data), the bridge makes a new password and updates the `Reporter · …` sources it made earlier.
+- The relay's SRT address must be set first (administrator, step 1). Until then the card says so instead of offering to add sources.
+
+**Or with the OBS Scene Designer.** Add **Reporter / SRT feed**, set its address, put it in the **07 — Correspondent** scene and **Send to OBS**.
 
 The feed address (OBS reads, it does not publish):
 

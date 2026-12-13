@@ -17,6 +17,10 @@
      * relink: points the NWTT Live Map / NWTT Live Graphics Browser Sources at this session's new output links.
      Settings are only changed on inputs this bridge created itself (OWNED, kept in this browser), apart from relink,
      which also offers NWTT Live Map / Live Graphics Browser Sources made from another browser on this computer.
+   - Field reporters: each time the bridge connects (and every minute) it asks Graphics Studio which reporters are approved
+     (bc_obs_reporters) and checks that OBS has a source named after each one. Missing ones are listed here; "Add to OBS"
+     (clicked by the broadcaster, never remotely) adds a hidden Media Source per reporter, "Reporter · <name>", reading
+     their SRT feed with this bridge's own relay read login, which the Producer Deck's "Put on air" then shows.
    - When the session ends the bridge keeps checking quietly: a producer can move this link to the next session
      (OBS links… → Use an OBS computer from an earlier session) and the dock picks it up without being re-pasted. */
 (function () {
@@ -58,7 +62,7 @@
         B.obsVersion = d.obsWebSocketVersion || '';
         sock.send(JSON.stringify({ op: 1, d: ident }));
       } else if (msg.op === 2) {                            // Identified
-        B.obs = 'connected'; B.obsError = ''; draw();
+        B.obs = 'connected'; B.obsError = ''; B.rep.at = 0; draw();   // B.rep.at = 0: check field reporter sources on the next sync
         try { const v = await req('GetVersion'); B.obsVersion = 'OBS ' + v.obsVersion + ' / WS ' + v.obsWebSocketVersion; } catch (e) {}
         refreshObs();
       } else if (msg.op === 7) {                            // RequestResponse
@@ -362,6 +366,87 @@
     draw();
   }
 
+  /* ---------------- field reporter sources ---------------- */
+  // B.rep: { reporters: [{name,label}], srt: {host,port,latency_ms} | null, user, at, busy, error, note, dismissed }
+  const READER_KEY = 'nwtt.obsbridge.reader.v1';
+  const readers = () => { try { return JSON.parse(localStorage.getItem(READER_KEY)) || {}; } catch (e) { return {}; } };
+  const keepReader = (user, pass) => { const r = readers(); r[user] = pass; try { localStorage.setItem(READER_KEY, JSON.stringify(r)); } catch (e) {} };
+  const rnorm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  // The same match as the Producer Deck (deckreporters.js): a source whose name contains the stream name or display name.
+  const repMatch = (rep, scenes) => { const keys = [rnorm(rep.name), rnorm(rep.label)].filter(k => k.length >= 3);
+    for (const sc of scenes || []) for (const it of sc.items || []) if (keys.some(k => rnorm(it.name).includes(k))) return { scene: sc.name, source: it.name }; return null; };
+  const repSourceName = rep => 'Reporter · ' + rep.label + (rnorm(rep.label).length < 3 ? ' (' + rep.name + ')' : '');
+  const srtUrl = (rep, srt, user, pass) => 'srt://' + srt.host + ':' + srt.port + '?streamid=read:' + rep.name + ':' + user + ':' + pass + '&latency=' + (srt.latency_ms || 2000) * 1000;
+  B.rep = { reporters: [], srt: null, user: null, at: 0, busy: false, error: '', note: '', dismissed: '' };
+  function repMissing() { const st = B.state; return st ? B.rep.reporters.filter(r => !repMatch(r, st.scenes)) : []; }
+  // Where new reporter sources go: the scene that already has reporter sources, else a correspondent / reporter scene, else a new one.
+  function repScene() {
+    const sc = (B.state && B.state.scenes) || [], has = B.rep.reporters.map(r => repMatch(r, sc)).filter(Boolean);
+    if (has.length) return { name: has[0].scene, create: false };
+    const c = sc.find(x => /correspondent|field reporter/i.test(x.name)); if (c) return { name: c.name, create: false };
+    return { name: 'NWTT Field Reporters', create: !sc.some(x => x.name === 'NWTT Field Reporters') };
+  }
+  async function checkReporters(newLogin) {
+    if (!client || B.server !== 'connected') return null;
+    const r = await client.rpc('bc_obs_reporters', { p_token: token, p_new_login: !!newLogin });
+    if (r.error) { B.rep.error = r.error.message; draw(); return null; }
+    const d = r.data; B.rep.at = Date.now();
+    if (!d.ok) return null;
+    B.rep.reporters = d.reporters || []; B.rep.srt = d.srt; B.rep.error = '';
+    if (d.reader) { B.rep.user = d.reader.user; if (d.reader.pass) keepReader(d.reader.user, d.reader.pass); }
+    draw(); return d;
+  }
+  async function addReporters() {
+    const R = B.rep; if (R.busy || B.obs !== 'connected') return;
+    R.busy = true; R.error = ''; draw();
+    const entry = { t: Date.now(), by: 'you', what: 'Add field reporter sources', ok: null }; B.log.unshift(entry);
+    try {
+      let d = await checkReporters(false); if (!d || !d.ok) throw new Error('Graphics Studio did not answer. Try again.');
+      if (!R.srt) throw new Error('The relay\'s SRT address is not set yet (an administrator sets it in Relay settings).');
+      let pass = readers()[R.user], fixed = 0;
+      if (!pass) {
+        // This OBS computer has no copy of this link's read password (another browser made it): replace it, then point the
+        // reporter sources this bridge made with the old one at the new password.
+        d = await checkReporters(true); pass = d && d.reader && d.reader.pass; if (!pass) throw new Error('Could not get a relay read login.');
+        for (const i of ((await req('GetInputList')).inputs || [])) {
+          if (!owned.has(i.inputName) || !/^Reporter · /.test(i.inputName)) continue;
+          const cur = ((await req('GetInputSettings', { inputName: i.inputName })).inputSettings || {}).input || '';
+          const m = /streamid=read:([a-z0-9-]+):([a-z0-9-]+):/.exec(cur);
+          if (m && m[2] === R.user) { const rp = R.reporters.find(x => x.name === m[1]); if (rp) { await req('SetInputSettings', { inputName: i.inputName, inputSettings: { input: srtUrl(rp, R.srt, R.user, pass) }, overlay: true }); fixed++; } }
+        }
+      }
+      const missing = repMissing(); if (!missing.length) { entry.ok = true; entry.what = 'Field reporter sources already in OBS'; return; }
+      const vs = await req('GetVideoSettings'), W = vs.baseWidth || 1920, H = vs.baseHeight || 1080;
+      const inputNames = new Set(((await req('GetInputList')).inputs || []).map(i => i.inputName));
+      const target = repScene();
+      if (target.create) await req('CreateScene', { sceneName: target.name });
+      const added = [];
+      for (const rp of missing) {
+        const name = uniq(repSourceName(rp), inputNames);
+        const id = (await req('CreateInput', { sceneName: target.name, inputName: name, inputKind: 'ffmpeg_source', sceneItemEnabled: false,
+          inputSettings: { is_local_file: false, input: srtUrl(rp, R.srt, R.user, pass), restart_on_activate: true, hw_decode: true, buffering_mb: 2, reconnect_delay_sec: 5 } })).sceneItemId;
+        inputNames.add(name); own(name); added.push(name);
+        await req('SetSceneItemTransform', { sceneName: target.name, sceneItemId: id, sceneItemTransform: { positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: W, boundsHeight: H, rotation: 0 } });
+      }
+      entry.ok = true; entry.what = 'Added ' + added.length + ' field reporter source' + (added.length === 1 ? '' : 's') + ' to "' + target.name + '" (hidden): ' + added.join(', ') + (fixed ? '; updated ' + fixed + ' with the new read login' : '');
+      R.note = entry.what;
+    } catch (e) { entry.ok = false; entry.error = e.message; R.error = e.message; }
+    finally { R.busy = false; refreshObs(); pushSoon(); draw(); }
+  }
+  function reportersCard() {
+    const R = B.rep; if (B.server !== 'connected' || B.obs !== 'connected' || !B.state || !R.at || !R.reporters.length) return R.error ? '<div class="card" id="obsbReporters"><span class="sub">Field reporters: ' + esc(R.error) + '</span></div>' : '';
+    const miss = repMissing(), key = miss.map(r => r.name).sort().join(',');
+    if (!miss.length) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="ok">Field reporters: all ' + R.reporters.length + ' have a source in OBS ✓' + (R.note ? ' · ' + esc(R.note) : '') + '</span></div>';
+    if (!R.srt) return '<div class="card" id="obsbReporters"><b>' + miss.length + ' field reporter' + (miss.length === 1 ? ' has' : 's have') + ' no source in OBS</b><span class="sub" id="obsbRepState" data-state="no-srt">' + miss.map(r => esc(r.label)).join(', ') + '. They can\'t be added here until an administrator sets the relay\'s SRT address (Graphics Studio → Relay settings…).</span></div>';
+    if (R.dismissed === key && !R.busy) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="dismissed">Field reporters: ' + miss.length + ' without an OBS source. <button id="obsbRepShow">Show</button></span></div>';
+    const tgt = repScene();
+    return '<div class="card build" id="obsbReporters"><b id="obsbRepState" data-state="missing">' + miss.length + ' field reporter' + (miss.length === 1 ? ' needs' : 's need') + ' a source in OBS</b>' +
+      '<ul class="scenes">' + miss.map(r => '<li>' + esc(r.label) + ' <span class="sub">→ "' + esc(repSourceName(r)) + '"</span></li>').join('') + '</ul>' +
+      '<p class="hint">Adds one hidden Media Source per reporter to "' + esc(tgt.name) + '"' + (tgt.create ? ' (a new scene)' : '') + ', reading their feed from the relay with this OBS computer\'s own read login. Producers then put a reporter on air from the Producer Deck. Nothing else in OBS changes.</p>' +
+      (R.error ? '<p class="hint" style="color:#ffb4a8">' + esc(R.error) + '</p>' : '') +
+      '<div class="row"><button id="obsbRepAdd" class="primary"' + (R.busy ? ' disabled' : '') + '>' + (R.busy ? 'Adding…' : 'Add to OBS') + '</button><button id="obsbRepLater"' + (R.busy ? ' disabled' : '') + '>Not now</button></div></div>';
+  }
+
   /* ---------------- server sync ---------------- */
   let client = null, channel = null, results = [], lastSent = '', lastPush = 0, timer = null, inflight = false, againSync = false, stopped = false;
   const stateFor = () => Object.assign({ obs_connected: B.obs === 'connected', obs_version: (B.obsVersion || '').slice(0, 40), paused: !!cfg.paused, error: B.obs === 'connected' ? null : (B.obsError || '').slice(0, 200) },
@@ -386,6 +471,7 @@
       B.server = 'connected'; B.errors = 0; B.label = d.label; B.session = d.session_title; B.expires = d.token_expires_at; B.lastContact = Date.now();
       if (d.channel && d.channel !== chanName) { if (channel) client.removeChannel(channel); channel = null; subscribe(d.channel); }
       for (const c of d.commands || []) await runCommand(c);
+      if (B.obs === 'connected' && Date.now() - B.rep.at > 60000) checkReporters(false).catch(() => {});
       if (results.length) againSync = true;
       schedule(channel && B.realtime === 'SUBSCRIBED' ? 2000 : 1000);
     } catch (e) {
@@ -427,7 +513,7 @@
         '<div class="row"><button id="obsbPause" class="big ' + (cfg.paused ? 'off' : 'on') + '">' + (cfg.paused ? 'REMOTE CONTROL OFF' : 'REMOTE CONTROL ON') + '</button>' +
         '<span class="hint">' + (cfg.paused ? 'Producers cannot switch anything. Click to allow.' : 'Producers can switch scenes and show / hide sources. Click to stop them at once.') + '</span></div>' +
       '</div>' +
-      buildCard() + camsCard() +
+      buildCard() + reportersCard() + camsCard() +
       (st ? '<div class="card"><div class="row"><b>Program:</b> <span id="obsbProgram">' + esc(st.program_scene || '—') + '</span>' +
         (st.studio_mode ? ' · <b>Preview:</b> <span>' + esc(st.preview_scene || '—') + '</span>' : '') + '</div>' +
         '<div class="row sub">' + st.scenes.length + ' scenes · Studio Mode ' + (st.studio_mode ? 'on' : 'off') + (st.streaming != null ? ' · ' + (st.streaming ? 'STREAMING' : 'not streaming') : '') + (st.recording ? ' · recording' : '') + '</div></div>' : '') +
@@ -443,6 +529,9 @@
     const bd = document.getElementById('obsbBuildDecline'); if (bd) bd.onclick = () => declineBuild();
     app.querySelectorAll('[data-cam-slot]').forEach(sel => { sel.onchange = () => { if (B.build) B.build.choice[sel.dataset.camSlot] = sel.value; }; });
     app.querySelectorAll('[data-cam-device]').forEach(sel => { sel.onchange = () => setCamDevice(sel.dataset.camDevice, sel.value); });
+    const ra = document.getElementById('obsbRepAdd'); if (ra) ra.onclick = () => addReporters();
+    const rl = document.getElementById('obsbRepLater'); if (rl) rl.onclick = () => { B.rep.dismissed = repMissing().map(r => r.name).sort().join(','); draw(); };
+    const rs = document.getElementById('obsbRepShow'); if (rs) rs.onclick = () => { B.rep.dismissed = ''; draw(); };
     const cd = document.getElementById('obsbCamsDone'); if (cd) cd.onclick = () => { B.newCams = []; draw(); };
     document.getElementById('obsbPause').onclick = () => { cfg.paused = !cfg.paused; persist(); pushSoon(); draw(); };
     document.getElementById('obsbConnect').onclick = () => {

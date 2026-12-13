@@ -36,7 +36,7 @@
       if (sync.ended()) return 'This session has ended';
       const r = o.reason(); if (r) return r;
       if (!sync.isController()) return 'Take control of the session to switch OBS';
-      if (!link) return 'No OBS source for this reporter yet: name one after them, or pick it with "OBS source…"';
+      if (!link) return 'No OBS source for this reporter yet: press "Add to OBS" in the OBS bridge on the OBS computer, or pick one with "OBS source…"';
       if (link.missing) return 'OBS no longer has "' + link.source + '" in "' + link.scene + '"';
       return null;
     };
@@ -86,7 +86,7 @@
         btn.textContent = b ? 'Switching…' : air ? 'ON AIR' : o && o.studio() ? 'Put in OBS preview' : 'Put on air';
         btn.classList.toggle('onair', air); btn.classList.toggle('off', !!w && !air); btn.dataset.why = w || ''; btn.disabled = b || air;
         btn.setAttribute('aria-disabled', w || air ? 'true' : 'false'); btn.title = air ? 'On air in OBS (' + l.scene + ')' : w || 'Show ' + l.source + ' and switch OBS to ' + l.scene;
-        note.textContent = l ? 'OBS: ' + l.scene + ' › ' + l.source + (l.auto ? ' (found by name)' : '') + (l.missing ? ' — missing in OBS' : '') : (o && o.bridges.length ? 'No OBS source for this reporter yet.' : '');
+        note.textContent = l ? 'OBS: ' + l.scene + ' › ' + l.source + (l.auto ? ' (found by name)' : '') + (l.missing ? ' — missing in OBS' : '') : (o && o.bridges.length ? 'No OBS source for this reporter yet: the OBS bridge on the OBS computer offers to add it.' : '');
       } };
     } });
     return panel;
