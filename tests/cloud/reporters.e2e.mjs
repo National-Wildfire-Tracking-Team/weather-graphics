@@ -1,4 +1,4 @@
-/* Field reporters panel in Live Broadcast Control + reporter self sign-up (/reporter, migration 20261213000000_reporter_signup).
+/* Field reporters panel in Live Broadcast Control + reporter self sign-up (/reporter, migration 20261213005828_reporter_signup).
    The relay's WebRTC (WHEP) endpoint is simulated with Playwright routes (real video can't be tested here), so this checks the
    panel's behaviour: not configured, offline reporters, a refused login, the preview login sent only to the relay, members-only
    access; and the sign-up flow: join link → phone asks to join → producer approves → phone gets the Larix setup → turned off.

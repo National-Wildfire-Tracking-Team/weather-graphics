@@ -1,4 +1,4 @@
-/* Field reporter self sign-up and the relay login check (migration 20261213000000_reporter_signup; local Supabase). */
+/* Field reporter self sign-up and the relay login check (migration 20261213005828_reporter_signup; local Supabase). */
 import { createHash, randomBytes } from 'node:crypto';
 import { users, admin, anonClient, check, summary, errOf } from './env.mjs';
 const tag = 'rep' + Date.now().toString(36);

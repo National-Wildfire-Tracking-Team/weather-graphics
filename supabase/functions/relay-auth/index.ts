@@ -3,7 +3,7 @@
 // MediaMTX runs with `authMethod: http` and POSTs every publish / read attempt here as JSON
 //   {user, password, token, ip, action, path, protocol, id, query}
 // and lets it through only on a 2xx answer. The decision is gs_relay_auth() in the database (migration
-// 20261213000000_reporter_signup), called with the service role:
+// 20261213005828_reporter_signup), called with the service role:
 //   publish        → an approved field reporter, to their own stream name only (reporters sign up from /reporter, producers approve)
 //   read, playback → an OBS reader (relay_readers) or the browser-preview login (relay_config)
 //   anything else  → refused (api/metrics stay local on the relay and are excluded there)
