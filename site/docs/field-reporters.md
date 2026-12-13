@@ -7,41 +7,42 @@ A reporter in the field streams from a phone with **Larix Broadcaster**. The vid
 
 | Step | Who | Where |
 |---|---|---|
-| 1. Relay and reporter list | Administrator | Graphics console → Field reporters → **Relay settings…** |
-| 2. Phone set up once | Reporter | Larix Broadcaster on the phone |
+| 1. Relay settings (once) | Administrator | Graphics console → Field reporters → **Relay settings…** |
+| 2. Reporter joins and sets up Larix | Reporter, then Producer | Join link on the phone → **Reporters…** → **Approve** → **Set up Larix** |
 | 3. Go live from the field | Reporter | Larix → record button |
 | 4. Check the shot | Producer | Graphics console → **Field reporters** panel |
 | 5. Reporter feed in OBS | Broadcaster | Scene designer **Reporter / SRT feed**, or OBS **Media Source** |
 | 6. Put the reporter on air | Producer | Producer Deck → OBS panel → **07 — Correspondent** |
 
 ## 1. One-time setup (administrator)
-The relay runs on NWTT's own server (MediaMTX). Each reporter has a short **stream name** (for example `kyle-field`, letters, numbers and dashes). The relay has three logins:
+The relay runs on NWTT's own server (MediaMTX). It asks Graphics Studio about every phone and OBS that connects (the `relay-auth` function), so reporters are added and removed in Graphics Studio, never on the server. There are three kinds of login:
 
-- **publish**: the phones use it to send video;
-- **read**: OBS uses it to take video;
+- **reporter keys**: one per reporter, made by their own phone when they join (step 2); only approved reporters can stream, and only to their own stream name;
+- **read**: OBS uses it to take video (`obs`; whoever runs the relay has it);
 - **preview**: Graphics Studio uses it to show producers the live tiles.
 
-Whoever runs the relay server has these logins. Give the publish login only to reporters and the read login only to broadcasters.
-
-In Graphics Studio, an administrator opens any session's graphics console (**Live Map** tab → a session → **Graphics**) → **Field reporters** → **Relay settings…** and enters:
+An administrator opens any session's graphics console (**Live Map** tab → a session → **Graphics**) → **Field reporters** → **Relay settings…** and enters:
 - **Relay address**: `https://relay.nationalwildfiretrackingteam.org`
 - **Preview login**: user name and password (16 characters or more)
-- **Reporters**: one per line, `stream-name | Name shown to producers` (for example `kyle-field | Kyle (Northern CA)`)
+- **SRT address**: `relay.nationalwildfiretrackingteam.org`, port `8890`
+- **SRT passphrase**: the relay's encryption passphrase (whoever runs the relay has it). Approved reporters' phones receive it to fill in Larix; it is never shown to anyone else.
 
-Signed-in team members then see the tiles. To change settings later, leave the password empty to keep the current one.
+To change settings later, leave a password empty to keep the current one.
 
-## 2. Reporter: set up Larix Broadcaster once
-1. Install **Larix Broadcaster** (free, iOS and Android).
-2. **Settings → Connections → New connection**:
-   - **Name**: `NWTT`
-   - **URL**: `srt://relay.nationalwildfiretrackingteam.org:8890`
-   - **Mode**: Caller
-   - **streamid**: `publish:<stream-name>:<publish user>:<publish password>`
-   - **Latency**: `2000` ms on cellular (`1000` on good Wi-Fi)
-3. **Settings → Video**: 1920×1080 (or 1280×720 on weak signal), 30 fps, bitrate **4–6 Mbps** with **Adaptive bitrate** on. **Audio**: AAC, 128 kbps.
-4. Turn the connection on (tick it) in **Connections**.
+## 2. Reporter joins (no account needed)
+**Producer:** graphics console → **Field reporters** → **Reporters…**. Copy the **join link** (or show its QR code) and send it to the reporter.
 
-`8890` is the relay's SRT port as normally set up. If the administrator gives you a different port, use that one.
+**Reporter**, on the phone that will stream:
+1. Open the join link, type your name (and a phone number or email so the producer knows it's you), tap **Ask to join**. The page says *Waiting for approval*; leave it open or come back to it later on the same phone.
+2. The producer sees you in **Reporters…** marked *waiting* and taps **Approve**.
+3. Your page turns to *You're approved*. Install **Larix Broadcaster** (free, iOS and Android) if you haven't, then tap **Set up Larix**: Larix opens and asks to add the "NWTT …" connection with everything filled in. Accept it.
+4. In Larix **Settings → Video**: 1920×1080 (or 1280×720 on weak signal), 30 fps, bitrate **4–6 Mbps** with **Adaptive bitrate** on. **Audio**: AAC, 128 kbps.
+
+If **Set up Larix** doesn't open Larix, use *Other ways* on the same page: if the page is open on a different device, scan its QR code with the streaming phone's camera; or type the URL, streamid and passphrase it shows into a new connection (Mode: Caller, Latency 2000 ms on cellular).
+
+Your stream key lives only on the device where you joined (and in the Larix connection it set up). A new phone means joining again (**Start over**) and a new approval.
+
+**Producer, later:** in **Reporters…** you can **Rename** a reporter (the name on their tile), **Turn off** a key at once (lost phone, someone who left: they can no longer go live), **Close sign-ups** (the link then says closed) or make a **New link** (the old one stops working; approved reporters keep streaming). Reporters who were on the relay before sign-up existed (such as `kyle-field`) are listed too and keep their existing Larix setup.
 
 ## 3. Reporter: go live
 1. Hold the phone sideways (landscape) and press the red button.

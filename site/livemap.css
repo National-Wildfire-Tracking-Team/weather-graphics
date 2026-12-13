@@ -273,3 +273,14 @@ body.deck{background:#080B10;color:#E8EDF3;height:100%;overflow:hidden;user-sele
 .lm-cam-bar span.old{color:#FFB347;opacity:1}
 .lm-cam-credit{padding:0 .6em .4em;color:#AEB9C8;font-size:.75em;font-weight:600}
 .lm-cam-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#E8EDF3;font-weight:700;text-transform:uppercase;background:rgba(8,12,18,.7);text-align:center;padding:1em}
+
+/* Field reporter sign-up page (reporter.js) */
+.rp-card{margin:6vh auto}
+.rp-card h1{margin-top:0}
+.rp-big{display:block;text-align:center;font-size:18px;padding:14px;margin:14px 0 8px}
+.rp-qr{display:flex;justify-content:center;margin:8px 0}
+.rp-row{display:grid;grid-template-columns:84px 1fr auto;gap:8px;align-items:center;margin:6px 0}
+.rp-row code{word-break:break-all;font-size:12px}
+.rp-list{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.rp-item{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px;border:1px solid #2A3445;border-radius:6px}
+.rp-item[data-status="pending"]{border-color:#E5BC00}
