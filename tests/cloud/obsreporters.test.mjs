@@ -29,11 +29,13 @@ check('without an SRT address: the reporters, but no address and no read login',
 check('only approved reporters, with their names', JSON.stringify(r.data.reporters) === JSON.stringify([{ name: 'bob-field', label: 'Bob' }, { name: 'jane-doe', label: 'Jane Doe' }]), r.data.reporters);
 check('no read login was made yet', !(await admin.from('relay_readers').select('name').eq('token_id', T.id)).data.length);
 
+await admin.from('relay_config').update({ srt_host: 'relay.example.org', srt_port: 8890, srt_passphrase: null }).eq('id', true);
+r = await reps(T.token); check('an SRT address without a passphrase: still no address and no read login (the relay needs both)', !r.error && r.data.ok && r.data.srt === null && r.data.reader === null, errOf(r) || r.data);
 r = await U.admin.c.rpc('gs_set_relay_srt', { p_host: 'relay.example.org', p_port: 8890, p_passphrase: 'abcdefghijkl', p_latency_ms: 2500 }); check('admin sets the SRT address', !r.error, errOf(r));
 r = await reps(T.token);
 check('first call: SRT address + a read login of its own for this bridge, with its password', !r.error && r.data.ok && r.data.srt.host === 'relay.example.org' && r.data.srt.port === 8890 && r.data.srt.latency_ms === 2500 &&
   /^obs-[0-9a-f]{12}$/.test(r.data.reader.user) && /^[0-9a-f]{32}$/.test(r.data.reader.pass), errOf(r) || r.data);
-check('the SRT passphrase is never sent to the bridge', !JSON.stringify(r.data).includes('abcdefghijkl'));
+check('the relay SRT passphrase is sent to the bridge (OBS cannot read the relay without it)', r.data.srt.passphrase === 'abcdefghijkl', r.data.srt);
 const USER = r.data.reader.user, P1 = r.data.reader.pass;
 const row = (await admin.from('relay_readers').select('*').eq('name', USER)).data[0];
 check('only a hash of the read password is stored', row && row.token_id === T.id && /^sha256:/.test(row.pass_hash) && !row.pass_hash.includes(P1), row);

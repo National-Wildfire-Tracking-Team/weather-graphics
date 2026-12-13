@@ -376,8 +376,10 @@
   const repMatch = (rep, scenes) => { const keys = [rnorm(rep.name), rnorm(rep.label)].filter(k => k.length >= 3);
     for (const sc of scenes || []) for (const it of sc.items || []) if (keys.some(k => rnorm(it.name).includes(k))) return { scene: sc.name, source: it.name }; return null; };
   const repSourceName = rep => 'Reporter · ' + rep.label + (rnorm(rep.label).length < 3 ? ' (' + rep.name + ')' : '');
-  const srtUrl = (rep, srt, user, pass) => 'srt://' + srt.host + ':' + srt.port + '?streamid=read:' + rep.name + ':' + user + ':' + pass + '&latency=' + (srt.latency_ms || 2000) * 1000;
-  B.rep = { reporters: [], srt: null, user: null, at: 0, busy: false, error: '', note: '', dismissed: '' };
+  // The relay refuses reads without its SRT passphrase (MediaMTX srtReadPassphrase); ffmpeg URL-decodes passphrase and streamid.
+  const srtUrl = (rep, srt, user, pass) => 'srt://' + srt.host + ':' + srt.port + '?streamid=read:' + rep.name + ':' + user + ':' + pass +
+    '&passphrase=' + encodeURIComponent(srt.passphrase || '') + '&latency=' + (srt.latency_ms || 2000) * 1000 + '&mode=caller';
+  B.rep = { reporters: [], srt: null, user: null, at: 0, busy: false, error: '', note: '', dismissed: '', stale: [] };
   function repMissing() { const st = B.state; return st ? B.rep.reporters.filter(r => !repMatch(r, st.scenes)) : []; }
   // Where new reporter sources go: the scene that already has reporter sources, else a correspondent / reporter scene, else a new one.
   function repScene() {
@@ -394,7 +396,22 @@
     if (!d.ok) return null;
     B.rep.reporters = d.reporters || []; B.rep.srt = d.srt; B.rep.error = '';
     if (d.reader) { B.rep.user = d.reader.user; if (d.reader.pass) keepReader(d.reader.user, d.reader.pass); }
+    try { B.rep.stale = (await repOwned()).filter(x => x.want && x.cur !== x.want).map(x => x.input); } catch (e) {}
     draw(); return d;
+  }
+  // The 'Reporter · …' inputs this bridge made with this link's read login: their address now vs. what it should be
+  // (want = null when this OBS computer has no copy of the read password, or the reporter is no longer approved).
+  async function repOwned() {
+    const R = B.rep, out = []; if (B.obs !== 'connected' || !R.srt || !R.user) return out;
+    const pass = readers()[R.user];
+    for (const i of ((await req('GetInputList')).inputs || [])) {
+      if (!owned.has(i.inputName) || !/^Reporter · /.test(i.inputName)) continue;
+      const cur = ((await req('GetInputSettings', { inputName: i.inputName })).inputSettings || {}).input || '';
+      const m = /streamid=read:([a-z0-9-]+):([a-z0-9-]+):/.exec(cur); if (!m || m[2] !== R.user) continue;
+      const rp = R.reporters.find(x => x.name === m[1]);
+      out.push({ input: i.inputName, cur, want: rp && pass ? srtUrl(rp, R.srt, R.user, pass) : null });
+    }
+    return out;
   }
   async function addReporters() {
     const R = B.rep; if (R.busy || B.obs !== 'connected') return;
@@ -405,17 +422,14 @@
       if (!R.srt) throw new Error('The relay\'s SRT address is not set yet (an administrator sets it in Relay settings).');
       let pass = readers()[R.user], fixed = 0;
       if (!pass) {
-        // This OBS computer has no copy of this link's read password (another browser made it): replace it, then point the
-        // reporter sources this bridge made with the old one at the new password.
+        // This OBS computer has no copy of this link's read password (another browser made it): replace it.
         d = await checkReporters(true); pass = d && d.reader && d.reader.pass; if (!pass) throw new Error('Could not get a relay read login.');
-        for (const i of ((await req('GetInputList')).inputs || [])) {
-          if (!owned.has(i.inputName) || !/^Reporter · /.test(i.inputName)) continue;
-          const cur = ((await req('GetInputSettings', { inputName: i.inputName })).inputSettings || {}).input || '';
-          const m = /streamid=read:([a-z0-9-]+):([a-z0-9-]+):/.exec(cur);
-          if (m && m[2] === R.user) { const rp = R.reporters.find(x => x.name === m[1]); if (rp) { await req('SetInputSettings', { inputName: i.inputName, inputSettings: { input: srtUrl(rp, R.srt, R.user, pass) }, overlay: true }); fixed++; } }
-        }
       }
-      const missing = repMissing(); if (!missing.length) { entry.ok = true; entry.what = 'Field reporter sources already in OBS'; return; }
+      // Point the reporter sources this bridge made at the current address (new read password, relay passphrase, …).
+      for (const x of await repOwned()) if (x.want && x.cur !== x.want) { await req('SetInputSettings', { inputName: x.input, inputSettings: { input: x.want }, overlay: true }); fixed++; }
+      R.stale = [];
+      const missing = repMissing();
+      if (!missing.length) { entry.ok = true; entry.what = fixed ? 'Updated ' + fixed + ' field reporter source' + (fixed === 1 ? '' : 's') + ' in OBS' : 'Field reporter sources already in OBS'; R.note = fixed ? entry.what : R.note; return; }
       const vs = await req('GetVideoSettings'), W = vs.baseWidth || 1920, H = vs.baseHeight || 1080;
       const inputNames = new Set(((await req('GetInputList')).inputs || []).map(i => i.inputName));
       const target = repScene();
@@ -428,20 +442,29 @@
         inputNames.add(name); own(name); added.push(name);
         await req('SetSceneItemTransform', { sceneName: target.name, sceneItemId: id, sceneItemTransform: { positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: W, boundsHeight: H, rotation: 0 } });
       }
-      entry.ok = true; entry.what = 'Added ' + added.length + ' field reporter source' + (added.length === 1 ? '' : 's') + ' to "' + target.name + '" (hidden): ' + added.join(', ') + (fixed ? '; updated ' + fixed + ' with the new read login' : '');
+      entry.ok = true; entry.what = 'Added ' + added.length + ' field reporter source' + (added.length === 1 ? '' : 's') + ' to "' + target.name + '" (hidden): ' + added.join(', ') + (fixed ? '; updated ' + fixed + ' existing' : '');
       R.note = entry.what;
     } catch (e) { entry.ok = false; entry.error = e.message; R.error = e.message; }
     finally { R.busy = false; refreshObs(); pushSoon(); draw(); }
   }
   function reportersCard() {
     const R = B.rep; if (B.server !== 'connected' || B.obs !== 'connected' || !B.state || !R.at || !R.reporters.length) return R.error ? '<div class="card" id="obsbReporters"><span class="sub">Field reporters: ' + esc(R.error) + '</span></div>' : '';
-    const miss = repMissing(), key = miss.map(r => r.name).sort().join(',');
+    const miss = repMissing(), stale = R.stale || [], key = miss.map(r => r.name).concat(stale).sort().join(',');
+    if (!miss.length && stale.length && R.srt) {
+      if (R.dismissed === key && !R.busy) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="dismissed">Field reporters: ' + stale.length + ' source' + (stale.length === 1 ? '' : 's') + ' to update. <button id="obsbRepShow">Show</button></span></div>';
+      return '<div class="card build" id="obsbReporters"><b id="obsbRepState" data-state="stale">' + stale.length + ' field reporter source' + (stale.length === 1 ? ' needs' : 's need') + ' updating</b>' +
+        '<ul class="scenes">' + stale.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' +
+        '<p class="hint">The relay address or login these sources use has changed (for example the relay\'s passphrase), so OBS can\'t read them. Updates only these sources\' address; nothing else in OBS changes.</p>' +
+        (R.error ? '<p class="hint" style="color:#ffb4a8">' + esc(R.error) + '</p>' : '') +
+        '<div class="row"><button id="obsbRepAdd" class="primary"' + (R.busy ? ' disabled' : '') + '>' + (R.busy ? 'Updating…' : 'Update in OBS') + '</button><button id="obsbRepLater"' + (R.busy ? ' disabled' : '') + '>Not now</button></div></div>';
+    }
     if (!miss.length) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="ok">Field reporters: all ' + R.reporters.length + ' have a source in OBS ✓' + (R.note ? ' · ' + esc(R.note) : '') + '</span></div>';
-    if (!R.srt) return '<div class="card" id="obsbReporters"><b>' + miss.length + ' field reporter' + (miss.length === 1 ? ' has' : 's have') + ' no source in OBS</b><span class="sub" id="obsbRepState" data-state="no-srt">' + miss.map(r => esc(r.label)).join(', ') + '. They can\'t be added here until an administrator sets the relay\'s SRT address (Graphics Studio → Relay settings…).</span></div>';
+    if (!R.srt) return '<div class="card" id="obsbReporters"><b>' + miss.length + ' field reporter' + (miss.length === 1 ? ' has' : 's have') + ' no source in OBS</b><span class="sub" id="obsbRepState" data-state="no-srt">' + miss.map(r => esc(r.label)).join(', ') + '. They can\'t be added here until an administrator sets the relay\'s SRT address and passphrase (Graphics Studio → Relay settings…).</span></div>';
     if (R.dismissed === key && !R.busy) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="dismissed">Field reporters: ' + miss.length + ' without an OBS source. <button id="obsbRepShow">Show</button></span></div>';
     const tgt = repScene();
     return '<div class="card build" id="obsbReporters"><b id="obsbRepState" data-state="missing">' + miss.length + ' field reporter' + (miss.length === 1 ? ' needs' : 's need') + ' a source in OBS</b>' +
       '<ul class="scenes">' + miss.map(r => '<li>' + esc(r.label) + ' <span class="sub">→ "' + esc(repSourceName(r)) + '"</span></li>').join('') + '</ul>' +
+      (stale.length ? '<p class="hint">Also updates ' + stale.length + ' existing reporter source' + (stale.length === 1 ? '' : 's') + ' whose relay address changed.</p>' : '') +
       '<p class="hint">Adds one hidden Media Source per reporter to "' + esc(tgt.name) + '"' + (tgt.create ? ' (a new scene)' : '') + ', reading their feed from the relay with this OBS computer\'s own read login. Producers then put a reporter on air from the Producer Deck. Nothing else in OBS changes.</p>' +
       (R.error ? '<p class="hint" style="color:#ffb4a8">' + esc(R.error) + '</p>' : '') +
       '<div class="row"><button id="obsbRepAdd" class="primary"' + (R.busy ? ' disabled' : '') + '>' + (R.busy ? 'Adding…' : 'Add to OBS') + '</button><button id="obsbRepLater"' + (R.busy ? ' disabled' : '') + '>Not now</button></div></div>';
@@ -530,7 +553,7 @@
     app.querySelectorAll('[data-cam-slot]').forEach(sel => { sel.onchange = () => { if (B.build) B.build.choice[sel.dataset.camSlot] = sel.value; }; });
     app.querySelectorAll('[data-cam-device]').forEach(sel => { sel.onchange = () => setCamDevice(sel.dataset.camDevice, sel.value); });
     const ra = document.getElementById('obsbRepAdd'); if (ra) ra.onclick = () => addReporters();
-    const rl = document.getElementById('obsbRepLater'); if (rl) rl.onclick = () => { B.rep.dismissed = repMissing().map(r => r.name).sort().join(','); draw(); };
+    const rl = document.getElementById('obsbRepLater'); if (rl) rl.onclick = () => { B.rep.dismissed = repMissing().map(r => r.name).concat(B.rep.stale || []).sort().join(','); draw(); };
     const rs = document.getElementById('obsbRepShow'); if (rs) rs.onclick = () => { B.rep.dismissed = ''; draw(); };
     const cd = document.getElementById('obsbCamsDone'); if (cd) cd.onclick = () => { B.newCams = []; draw(); };
     document.getElementById('obsbPause').onclick = () => { cfg.paused = !cfg.paused; persist(); pushSoon(); draw(); };

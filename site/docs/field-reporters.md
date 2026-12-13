@@ -66,13 +66,16 @@ Graphics console → **Field reporters** panel, one tile per reporter:
 **Easiest: let the OBS bridge add them.** Every time the OBS bridge dock connects (and about once a minute while it runs), it checks the session's approved reporters against the sources in OBS. If someone is missing, the dock shows **Field reporter sources: N missing** with their names and the scene they'd go in. Press **Add to OBS** and the bridge adds one hidden Media Source per reporter, named `Reporter · <name>`, with the relay address already filled in and sized to the whole canvas. **Not now** hides the card until the list changes.
 - The scene: one that already has reporter sources, else one named like *Correspondent* / *Field reporter*, else a new **NWTT Field Reporters** scene. Nothing else in OBS is changed or removed.
 - The read login in those addresses belongs to **this OBS computer's link**: it's made for it the first time you add a reporter, stays only in OBS and that computer's dock, and stops working when the link is revoked. If the dock has lost its copy (other browser, cleared data), the bridge makes a new password and updates the `Reporter · …` sources it made earlier.
-- The relay's SRT address must be set first (administrator, step 1). Until then the card says so instead of offering to add sources.
+- If the relay's address or passphrase changes, the dock shows **N field reporter sources need updating** and **Update in OBS** points the `Reporter · …` sources it made at the new address. Sources you made yourself are never changed.
+- The relay's SRT address and passphrase must be set first (administrator, step 1). Until then the card says so instead of offering to add sources.
 
 **Or with the OBS Scene Designer.** Add **Reporter / SRT feed**, set its address, put it in the **07 — Correspondent** scene and **Send to OBS**.
 
 The feed address (OBS reads, it does not publish):
 
-`srt://relay.nationalwildfiretrackingteam.org:8890?streamid=read:<stream-name>:<read user>:<read password>&latency=2000000`
+`srt://relay.nationalwildfiretrackingteam.org:8890?streamid=read:<stream-name>:<read user>:<read password>&passphrase=<relay passphrase>&latency=2000000`
+
+The relay refuses to send video without its **passphrase** (the same one phones use, from Relay settings), so OBS shows black if it's missing.
 
 `latency` here is in microseconds (2000000 = 2 s); match the reporter's setting.
 

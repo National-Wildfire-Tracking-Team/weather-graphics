@@ -14,7 +14,7 @@ const U = await users(tag);
 const b = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 const until = async (page, fn, arg, ms) => page.waitForFunction(fn, arg, { timeout: ms || 20000 }).then(() => true, () => false);
 const auth = (user, password, path) => admin.rpc('gs_relay_auth', { p_user: user, p_password: password, p_action: 'read', p_path: path }).then(r => r.data);
-const parse = url => { const m = /^srt:\/\/([a-z0-9.-]+):(\d+)\?streamid=read:([a-z0-9-]+):([a-z0-9-]+):([0-9a-f]{32})&latency=(\d+)$/.exec(url || ''); return m && { host: m[1], port: +m[2], stream: m[3], user: m[4], pass: m[5], latency: +m[6] }; };
+const parse = url => { const m = /^srt:\/\/([a-z0-9.-]+):(\d+)\?streamid=read:([a-z0-9-]+):([a-z0-9-]+):([0-9a-f]{32})&passphrase=([^&]*)&latency=(\d+)&mode=caller$/.exec(url || ''); return m && { host: m[1], port: +m[2], stream: m[3], user: m[4], pass: m[5], passphrase: decodeURIComponent(m[6]), latency: +m[7] }; };
 const input = n => obs.inputs.find(i => i.inputName === n);
 const sceneOf = n => obs.scenes.find(s => s.items.some(i => i.sourceName === n));
 
@@ -57,7 +57,7 @@ check('Add to OBS: the card turns to "all have a source"', await until(O, () => 
 const jane = input('Reporter · Jane Doe'), it = sceneOf('Reporter · Jane Doe'), J = parse(jane && jane.settings.input);
 check('a Media Source "Reporter · Jane Doe" was added to "07 — Correspondent"', !!jane && jane.inputKind === 'ffmpeg_source' && it && it.sceneName === '07 — Correspondent', { jane, scene: it && it.sceneName });
 check('it is hidden (Put on air shows it) and fills the canvas', it.items.find(i => i.sourceName === 'Reporter · Jane Doe').sceneItemEnabled === false && it.items.find(i => i.sourceName === 'Reporter · Jane Doe').transform.boundsWidth === 1280);
-check('its address is the reporter\'s SRT read address on the relay (network stream, reconnects)', J && J.host === 'relay.example.org' && J.port === 8890 && J.stream === 'jane-doe' && /^obs-[0-9a-f]{12}$/.test(J.user) && J.latency === 2000000 &&
+check('its address is the reporter\'s SRT read address on the relay, with the relay passphrase (network stream, reconnects)', J && J.host === 'relay.example.org' && J.port === 8890 && J.stream === 'jane-doe' && /^obs-[0-9a-f]{12}$/.test(J.user) && J.latency === 2000000 && J.passphrase === 'abcdefghijkl' &&
   jane.settings.is_local_file === false && jane.settings.restart_on_activate === true, jane && jane.settings.input.replace(/:[0-9a-f]{32}&/, ':…&'));
 check('the read login in it really works at the relay', await auth(J.user, J.pass, 'jane-doe') === true);
 check('the source the broadcaster made by hand was left alone', input('Reporter · Bob Field').settings.input.endsWith('handmade') && obs.scenes.find(s => s.sceneName === '07 — Correspondent').items.find(i => i.sourceName === 'Reporter · Bob Field').sceneItemEnabled);
@@ -87,6 +87,21 @@ check('without the password here the login is replaced and every source this bri
 check('the old password stops working, the new one works', await auth(J.user, J.pass, 'jane-doe') === false && await auth(K.user, K.pass, 'kim-lee') === true);
 check('the hand-made source is still untouched', input('Reporter · Bob Field').settings.input.endsWith('handmade'));
 
+// ---------- sources made before the passphrase fix, and a new relay passphrase: the dock offers to update them ----------
+const old = input('Reporter · Jane Doe').settings.input.replace(/&passphrase=[^&]*/, '').replace('&mode=caller', '');
+input('Reporter · Jane Doe').settings.input = old;          // what the first version of the bridge wrote (no passphrase)
+await U.admin.c.rpc('gs_set_relay_srt', { p_host: 'relay.example.org', p_port: 8890, p_passphrase: 'new-pass-1234', p_latency_ms: 2000 });
+await O.reload(); await until(O, () => window.__nwttObsBridge.server === 'connected');
+check('after a reload the dock lists the reporter sources whose address is out of date (all three of ours, not the hand-made one)', await until(O, () => {
+  const s = document.querySelector('#obsbRepState'), t = document.querySelector('#obsbReporters') && document.querySelector('#obsbReporters').textContent;
+  return s && s.dataset.state === 'stale' && /Jane Doe/.test(t) && /Sam Ridge/.test(t) && /Kim Lee/.test(t) && !/Bob Field/.test(t); }, null, 30000), await O.textContent('#obsbReporters').catch(() => ''));
+check('nothing was changed in OBS before the broadcaster agreed', input('Reporter · Jane Doe').settings.input === old);
+await O.click('#obsbRepAdd');
+check('Update in OBS: the card turns to "all have a source"', await until(O, () => document.querySelector('#obsbRepState') && document.querySelector('#obsbRepState').dataset.state === 'ok', null, 20000));
+const up = ['Jane Doe', 'Sam Ridge', 'Kim Lee'].map(n => parse(input('Reporter · ' + n).settings.input));
+check('every source this bridge made now has the new passphrase and the same working read login', up.every(x => x && x.passphrase === 'new-pass-1234' && x.user === K.user && x.pass === K.pass) && await auth(K.user, K.pass, 'jane-doe') === true, up.map(x => x && x.passphrase));
+check('the hand-made source is still untouched after the update', input('Reporter · Bob Field').settings.input.endsWith('handmade'));
+
 // ---------- the relay's SRT address is not set: the dock says so and offers nothing ----------
 await admin.from('relay_config').update({ srt_host: null }).eq('id', true);
 await admin.from('field_reporters').insert({ stream_name: 'lee-park', label: 'Lee Park', status: 'approved' });
@@ -95,7 +110,7 @@ check('without an SRT address the dock explains who has to set it, no Add button
 
 check('the bridge only read OBS, added sources / a scene and set the address of sources it made (no removals, nothing shown or hidden)',
   !obs.requests.some(t => /^(Remove|SetSceneItemEnabled|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition)/.test(t)) &&
-  obs.log.filter(x => x.t === 'SetInputSettings').every(x => /^Reporter · (Jane Doe|Sam Ridge)$/.test(x.q.inputName)), [...new Set(obs.requests)]);
+  obs.log.filter(x => x.t === 'SetInputSettings').every(x => /^Reporter · (Jane Doe|Sam Ridge|Kim Lee)$/.test(x.q.inputName)), [...new Set(obs.requests)]);
 check('no script errors in the dock', !errs.length, errs);
 await b.close();
 process.exit(summary() ? 1 : 0);
