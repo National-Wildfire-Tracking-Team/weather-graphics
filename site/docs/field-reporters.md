@@ -76,7 +76,9 @@ The feed address (OBS reads, it does not publish):
 The read address contains a password. It is stored in the scene layout, which the team can see, so use the read login only (never the publish one).
 
 ## 6. Put the reporter on air
-- Producer Deck → **OBS** panel → **07 — Correspondent** (in Studio Mode: pick it, then **TAKE**).
+- **Producer Deck → Field reporters → Put on air** under the reporter's tile. The Deck shows that reporter's own source in OBS, hides the other reporters' sources in the same scene and switches OBS to that scene. In Studio Mode it goes to OBS Preview (the button says **Put in OBS preview**); press **TAKE**. You need session control and a connected OBS bridge. If the reporter isn't streaming, the Deck asks first.
+  - **One OBS source per reporter**, named after them, e.g. `Reporter · Jane Doe` or `Reporter · jane-doe` (display name or stream name). The Deck finds it by name. To use a different source, press **OBS source…** on the tile (saved in that browser only).
+- Or switch scenes yourself: Producer Deck → **OBS** panel → **07 — Correspondent** (in Studio Mode: pick it, then **TAKE**).
 - Name the reporter with the **Reporter ID banner** lower third (scene designer **Lower third**, or the graphics console).
 - When they're done, go back to the map or host scene before the reporter stops streaming. When the feed ends, OBS shows black.
 

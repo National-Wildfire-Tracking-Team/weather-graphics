@@ -284,3 +284,14 @@ body.deck{background:#080B10;color:#E8EDF3;height:100%;overflow:hidden;user-sele
 .rp-list{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
 .rp-item{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px;border:1px solid #2A3445;border-radius:6px}
 .rp-item[data-status="pending"]{border-color:#E5BC00}
+
+/* Producer Deck: field reporters (deckreporters.js) */
+#dkReporters{margin:0;padding:8px;border-radius:8px}
+.rp-compact .reportergrid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.rp-compact .reportertile{padding:6px}
+.dk-rp{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.dk-rp .row{gap:6px;flex-wrap:wrap}
+.dk-rp-air{flex:1;min-height:34px;font-weight:700}
+.dk-rp-air.onair{background:#5A1D1A;border-color:#F2453D;color:#fff;opacity:1}
+.dk-rp-air.off{opacity:.55;cursor:not-allowed}
+.dk-rp-note{font-size:11px;word-break:break-word}

@@ -45,7 +45,7 @@
     layout();
     sync.gfx = NS.DeckGraphics ? new NS.DeckGraphics.DeckGraphics(sync, toast) : null;
     if (sync.gfx) { sync.gfx.on(() => sync.gfx.draw(gfxBox)); sync.gfx.start().then(() => sync.gfx.draw(gfxBox)).catch(e => toast('Graphics: ' + C.msg(e), 'err')); }
-    if (sync.obs) { sync.obs.on(() => { drawObs(); updateStates(); }); sync.obs.start().catch(e => toast('OBS remote control: ' + C.msg(e), 'err')); }
+    if (sync.obs) { sync.obs.on(() => { drawObs(); updateStates(); if (reporters) reporters.refresh(); }); sync.obs.start().catch(e => toast('OBS remote control: ' + C.msg(e), 'err')); }
     sync.on(w => { if (w === 'error' && sync.error) toast(sync.error, 'err'); if (w === 'conflict') toast('Someone else changed the preview at the same moment; their version is shown.', 'err'); refresh(w); });
     sync.start().catch(e => toast(C.msg(e), 'err'));
     setInterval(() => refresh('tick'), 1000);
@@ -177,7 +177,7 @@
   function refresh(w) {
     if (!sync || !head) return;
     if (w === 'tick') { updateStates(); drawStatus(); return; }
-    drawHead(); updateStates(); drawStatus(); updatePreviews(); drawObs();
+    drawHead(); updateStates(); drawStatus(); updatePreviews(); drawObs(); if (reporters) reporters.refresh();
     if (w === 'data' || w === 'map' || w === 'preview-local' || w === 'session') drawLists();
   }
   function drawStatus() {
@@ -195,7 +195,7 @@
   }
 
   /* ---------- preview panel ---------- */
-  let lists = null, obsBox = null, gfxBox = null;
+  let lists = null, obsBox = null, gfxBox = null, reporters = null;
   /* OBS panel: the OBS computer's scenes (program red, preview green) and the sources of the scene on air (or in
      preview in Studio Mode). Clicks queue server-checked commands that the OBS bridge runs (obsremote.js). */
   function drawObs() {
@@ -226,8 +226,10 @@
     const pvBox = h('div', { class: 'dk-pv', id: 'dkPreviewMap' }, h('span', { class: 'lms-badge' }, 'PREVIEW')), liveBox = h('div', { class: 'dk-pv live', id: 'dkLiveMap' }, h('span', { class: 'lms-badge' }, 'ON AIR'));
     const q = h('input', { type: 'search', placeholder: 'Search location', id: 'dkSearch', style: 'flex:1', onkeydown: async e => { if (e.key === 'Enter') { const r = await D.search(q.value).catch(er => { toast(er.message, 'err'); return []; }); if (r[0]) commitPv(s => { s.camera = r[0].bbox ? S.fitCamera(r[0].bbox, { padding: 120 }) : { center: r[0].center, zoom: 9, bearing: 0, pitch: 0 }; s.region = String(r[0].name).split(',')[0]; s.transition = { type: 'fly', durationMs: 2500 }; return s; }); } } });
     lists = h('div', {}); obsBox = h('div', { class: 'dk-obs', id: 'dkObs' }); gfxBox = h('div', { class: 'dk-gfx', id: 'dkGfx' });
+    // Field reporters: live previews + Put on air through OBS remote control (deckreporters.js). Built once: videos keep playing.
+    reporters = NS.DeckReporters ? NS.DeckReporters.mount(sync, toast) : null;
     put(side, liveBox, pvBox, h('div', { class: 'lms-row' }, q, h('button', { class: 'btn sm', onclick: () => { bigPv = !bigPv; side.classList.toggle('big', bigPv); setTimeout(() => { pvR && pvR.map && pvR.map.resize(); liveR && liveR.map && liveR.map.resize(); }, 60); } }, 'Larger'),
-      h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), gfxBox, obsBox, lists);
+      h('button', { class: 'btn sm primary', id: 'dkTake', onclick: () => LM.run({ action: 'bc.takeLive' }, sync, hooks()).catch(e => toast(C.msg(e), 'err')) }, 'Take Live')), gfxBox, obsBox, reporters ? reporters.box : null, lists);
     liveR = new LM.Renderer(liveBox, { interactive: false, mode: 'monitor', now: () => sync.now() });
     pvR = new LM.Renderer(pvBox, { interactive: true, mode: 'preview', now: () => sync.now(), onCamera: cam => commitPv(s => { s.camera = cam; s.transition = { type: 'cut', durationMs: 0 }; return s; }),
       onPick: (f, ll) => { if (!f) return; if (/^lm-(lsr|meso|md-line|trk-pt|riv|hot)$/.test(f.layer)) pvR.showReport(f.props, f.geometry.type === 'Point' ? f.geometry.coordinates : [ll.lng, ll.lat]); if (f.layer === 'lm-sites') pickSite(f.props); if (f.layer === 'lm-awc') pickCam(f.props, f.geometry.coordinates); if (f.layer === 'lm-fires') pickFire(f.props, f.geometry.coordinates); if (f.layer === 'lm-alerts-fill') { const a = D.activeAlerts(sync.now()).find(x => x.id === f.props.id); if (a) pickAlert(a); } } });
