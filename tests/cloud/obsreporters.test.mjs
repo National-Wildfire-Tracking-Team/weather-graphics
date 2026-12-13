@@ -1,4 +1,4 @@
-/* Field reporter sources for OBS bridges (migration 20261213210000_obs_reporter_sources; local Supabase):
+/* Field reporter sources for OBS bridges (migration 20261213202037_obs_reporter_sources; local Supabase):
    bc_obs_reporters (approved reporters, SRT address, a read login per bridge link, password handed out only when made or
    replaced) and gs_relay_auth (a bridge's read login works until its link is revoked). Run: node obsreporters.test.mjs */
 import { users, admin, anonClient, check, summary, errOf } from './env.mjs';
