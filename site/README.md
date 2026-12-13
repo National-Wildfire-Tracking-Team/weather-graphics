@@ -95,6 +95,15 @@ The **Live Map** top tab (`#/live`) replaces Live Broadcast Control as the sessi
 - **Config (`config.json`):** `lightningUrl` (public base of Sentinel's GLM lightning bucket; without it the Lightning layer is shown as not configured). The Sentinel map panel in the graphics console now appears only when `sentinelUrl` is set.
 - **Tests:** `tests/livemap-unit.test.mjs` (state, timing, actions, macros, profiles; no browser), `tests/cloud/livemap.test.mjs` (backend), `tests/cloud/livemap.e2e.mjs` (Studio → Deck → OBS output across browser contexts).
 
+## Field reporter sign-up
+
+Reporters join from a link with no account, and producers approve them. Docs: `docs/field-reporters.md` (`#/obs/field-reporters`).
+- **Phone:** `/reporter#j=<join code>` (`reporter.html` + `js/reporter.js`). The phone makes its own stream key and a claim secret, and sends only their hashes (`gs_reporter_request`, anonymous, rate-limited). It polls `gs_reporter_status`; once approved it gets the SRT address, port, passphrase and latency, and builds a Larix Grove `larix://set/v1` link (**Set up Larix**) plus a QR code (`js/qr.js`, qrcode-generator 1.4.4 with SRI) and the values to type in. Kept in localStorage `nwtt.reporter.v1`.
+- **Producer:** graphics console → Field reporters → **Reporters…** (`reportersDialog` in `js/live.js`): join link + QR, close/open sign-ups, new link, approve / decline / rename / turn off. Admins enter the SRT address and passphrase in **Relay settings…** (`gs_set_relay_srt`). Preview tiles come from approved reporters.
+- **Relay:** MediaMTX `authMethod: http` asks Edge Function `supabase/functions/relay-auth` (verify_jwt off) about every publish/read; it calls `gs_relay_auth` with the service key (approved reporter + own path + key hash; reads = `relay_readers` or the preview login). Relay config change: Sentinel `infra/aws` (`srtAuth` context; `internal` keeps the old fixed logins).
+- **Server:** migration `supabase/migrations/20261213000000_reporter_signup.sql` (`field_reporters`, `relay_readers`, new `relay_config` columns; moves the relay's existing logins over as hashes). Not yet applied to the hosted project.
+- **Tests:** `tests/cloud/reporters.test.mjs` (database), `tests/cloud/reporters.e2e.mjs` (producer + phone in the browser).
+
 ## Crew talkback and scanner audio (off air)
 
 Crew talkback for a session: producer, broadcaster, graphics and field reporters talk in their headphones, with scanner audio in the same earpiece. Nothing is sent to the OBS outputs. Docs: `docs/talkback.md` (also in-app at `#/obs/talkback`).

@@ -14,3 +14,5 @@
 /broadcast/live-map/*  /broadcast/live-map.html  200
 # Crew talkback + scanner audio (talkback.js), for crew and field reporters: /talk/<session>.
 /talk/*  /talk.html  200
+# Field reporter sign-up (reporter.js): /reporter#j=<join code>.
+/reporter  /reporter.html  200
