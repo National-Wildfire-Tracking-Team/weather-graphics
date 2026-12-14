@@ -57,7 +57,11 @@
   };
   const officialColor = ev => NWS_COLORS[ev] || eventColor(ev);
   const alertRank = ev => /Emergency$/.test(ev) ? 5 : /Warning$/.test(ev) ? 4 : /Watch$/.test(ev) ? 3 : /Advisory$/.test(ev) ? 2 : /Statement$|Outlook$/.test(ev) ? 1 : 0;
-  const roundGeom = g => { const r = c => typeof c[0] === 'number' ? [+c[0].toFixed(4), +c[1].toFixed(4)] : c.map(r); return g && g.coordinates ? { type: g.type, coordinates: r(g.coordinates) } : g; };
+  // NWS zone shapes are sometimes a GeometryCollection (coastal counties: land polygons + bits of shoreline); keep their
+  // polygons as one (Multi)Polygon so every map, bounds and export sees an ordinary shape. Nothing drawable left = null.
+  const polysOf = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : g.type === 'GeometryCollection' ? (g.geometries || []).flatMap(polysOf) : [];
+  const flatGeom = g => { if (!g || g.type !== 'GeometryCollection') return g; const p = polysOf(g).filter(x => Array.isArray(x) && x.length); return !p.length ? null : p.length === 1 ? { type: 'Polygon', coordinates: p[0] } : { type: 'MultiPolygon', coordinates: p }; };
+  const roundGeom = g => { g = flatGeom(g); const r = c => typeof c[0] === 'number' ? [+c[0].toFixed(4), +c[1].toFixed(4)] : c.map(r); return g && g.coordinates ? { type: g.type, coordinates: r(g.coordinates) } : g; };
   const zoneCache = new Map();
   const NWS = NS.NWS = {
     MAX_ZONES, eventColor, officialColor, NWS_COLORS, colorFor: (ev, scheme) => scheme === 'official' ? officialColor(ev) : eventColor(ev), loaded: null,
@@ -86,7 +90,7 @@
       f = f || {}; const feats = [], notes = [], byZone = new Map();
       const props = (a, extra) => Object.assign({ event: a.event, headline: a.headline, areaDesc: a.areaDesc, severity: a.severity, expires: a.expires, sent: a.sent, sender: a.sender, color: color || NWS.colorFor(a.event, f.scheme) }, extra);
       alerts.forEach(a => {
-        if (a.geometry) { feats.push({ type: 'Feature', geometry: roundGeom(a.geometry), properties: props(a) }); return; }
+        if (a.geometry) { const g = roundGeom(a.geometry); if (g) feats.push({ type: 'Feature', geometry: g, properties: props(a) }); return; }
         a.zones.forEach(u => {
           if (f.states && f.states.length && !f.states.includes(ugcState(u.split('/').pop()))) return;
           const l = byZone.get(u) || byZone.set(u, new Map()).get(u); if (!l.has(a.event)) l.set(a.event, a);
@@ -196,14 +200,16 @@
   const SPC = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
   const SPC_KIND = { overview: 'categorical risk categories', likelihood: 'probability of the hazard within 25 miles of a point', intensity: 'conditional intensity (area where significant severe is possible)' };
   const spcOutlook = (id, name, layer, kind, day) => ({
-    id, group: 'Convective outlooks', name, mode: 'geojson', style: { color: '#F2B53D', kind: 'poly', perFeatureColor: true, solid: kind !== 'intensity' },
+    id, group: 'Convective outlooks', name, mode: 'geojson', style: { color: '#F2B53D', kind: 'poly', perFeatureColor: true, solid: kind !== 'intensity', hatch: kind === 'intensity' },
     supplies: 'SPC ' + day + ' convective outlook: ' + SPC_KIND[kind] + '.',
     attribution: 'NOAA / NWS Storm Prediction Center', updateFreq: 'Issued several times daily; refresh manually', staleAfter: 8 * 3600000,
     limitations: 'Official SPC polygons drawn as issued, with SPC\'s colors. ' + (kind === 'intensity' ? 'Intensity areas only exist when SPC outlines a significant-severe area, so this layer is often empty. ' : 'Empty when SPC issues no outlook for that hazard. ') + 'Check the valid and issue times on the SPC site before publishing. Snapshot is frozen when fetched; press Refresh to update.',
     async fetch() {
       const d = await fetchJSON(SPC + '/' + layer + '/query?where=1%3D1&outFields=dn,label,label2,stroke,fill,valid,issue&outSR=4326&maxAllowableOffset=0.01&geometryPrecision=3&f=geojson', 45000);
       // Higher-risk polygons sit inside lower ones, so draw low first. SPC returns a placeholder row (no label/fill) when a day has no outlook; skip it.
-      return FC((d.features || []).filter(f => f.properties && f.properties.fill).map(f => { f.properties = Object.assign({}, f.properties, { color: f.properties.fill }); return f; })
+      // Intensity areas (CIG1-3) are hatched like SPC draws them (mapscene installs the 'spc-hatch-*' patterns); their lines are white.
+      return FC((d.features || []).filter(f => f.properties && f.properties.fill).map(f => { const cig = kind === 'intensity' && /^CIG([123])$/.exec(f.properties.label || '');
+        f.properties = Object.assign({}, f.properties, kind === 'intensity' ? { color: '#FFFFFF', hatch: 'spc-hatch-' + (cig ? cig[1] : '1') } : { color: f.properties.fill }); return f; })
         .sort((a, b) => a.properties.dn - b.properties.dn));
     }
   });

@@ -290,12 +290,14 @@
           const outline = !!cfg.outline && p.style.kind === 'poly', smooth = !!cfg.smooth && p.smoothable && !outline;
           const lw = cfg.lineWidth || p.lineWidth || (outline ? (p.legend || /^(spc|ero|rain|snow|fire|wssi|ice)/.test(p.id) ? 5 : 3) : p.style.kind === 'line' ? 0.5 : solid ? 0.6 : 2);
           const casing = p.style.casing || (outline ? '#0C1119' : null), caseW = outline ? lw + 4 : 4.5;
-          if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: { 'fill-color': col, 'fill-opacity': fillOp } }, before);
+          const hatch = !!p.style.hatch, hatchOp = Math.min(1, op / 0.85);   // SPC intensity areas: hatched, even when the other risks are outlines
+          if (hatch) NS.installHatches(m);
+          if (p.style.kind === 'poly' && !m.getLayer(sid + '-fill')) m.addLayer({ id: sid + '-fill', type: 'fill', source: sid, paint: hatch ? { 'fill-pattern': ['coalesce', ['get', 'hatch'], 'spc-hatch-1'], 'fill-opacity': hatchOp } : { 'fill-color': col, 'fill-opacity': fillOp } }, before);
           if (casing && !m.getLayer(sid + '-case')) m.addLayer({ id: sid + '-case', type: 'line', source: sid, layout: { 'line-join': 'round' }, paint: { 'line-color': casing, 'line-width': caseW, 'line-opacity': Math.min(1, op / 0.85) } }, before);   // dark edge so bright fills / outlines stand out on any background
           if (!casing && m.getLayer(sid + '-case')) m.removeLayer(sid + '-case');
           if (m.getLayer(sid + '-case')) { m.setPaintProperty(sid + '-case', 'line-color', casing); m.setPaintProperty(sid + '-case', 'line-width', caseW); }
           if (!m.getLayer(sid + '-line')) m.addLayer({ id: sid + '-line', type: 'line', source: sid, layout: { 'line-join': 'round' }, paint: { 'line-color': col, 'line-width': lw, 'line-opacity': cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op } }, before);
-          if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', smooth ? 0 : fillOp);
+          if (m.getLayer(sid + '-fill')) m.setPaintProperty(sid + '-fill', 'fill-opacity', smooth ? 0 : hatch ? hatchOp : fillOp);
           if (m.getLayer(sid + '-line')) { m.setPaintProperty(sid + '-line', 'line-color', col); m.setPaintProperty(sid + '-line', 'line-width', lw); m.setPaintProperty(sid + '-line', 'line-opacity', smooth ? 0 : cfg.lineOpacity != null ? cfg.lineOpacity : p.style.opacity != null ? p.style.opacity : op); }
           this.installSmooth(p, sid, smooth ? data : null, op, before);
         }
@@ -708,5 +710,19 @@
     if (state.basemap !== false) parts.push('© Mapbox © OpenStreetMap');
     NS.Providers.forEach(p => { if (state.layers[p.id] && state.layers[p.id].on && p.attribution) parts.push(p.attribution.replace(/\s*\(.*\)/, '')); });
     return Array.from(new Set(parts)).join(' · ');
+  };
+
+  /* SPC conditional-intensity hatching (CIG1 "\\\\", CIG2 "////", CIG3 crosshatch, as SPC draws them): white lines with a dark edge
+     so they read on any fill or basemap; transparent between the lines. Images live on the map, so re-add after a style change. */
+  NS.installHatches = function (m) {
+    const N = 32, defs = { 'spc-hatch-1': ['\\'], 'spc-hatch-2': ['/'], 'spc-hatch-3': ['\\', '/'] };
+    Object.entries(defs).forEach(([id, dirs]) => {
+      if (m.hasImage(id)) return;
+      const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+      const seg = (d, k) => { x.beginPath(); if (d === '/') { x.moveTo(k - N, N); x.lineTo(k, 0); } else { x.moveTo(k - N, 0); x.lineTo(k, N); } x.stroke(); };
+      x.lineCap = 'square';
+      [['rgba(12,17,25,.85)', 7], ['#FFFFFF', 3]].forEach(([col, lw]) => { x.strokeStyle = col; x.lineWidth = lw; dirs.forEach(d => [0, N, 2 * N].forEach(k => seg(d, k))); });
+      m.addImage(id, x.getImageData(0, 0, N, N), { pixelRatio: 2 });
+    });
   };
 })();

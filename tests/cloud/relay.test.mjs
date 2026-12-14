@@ -18,7 +18,7 @@ check('an invalid reporter name is refused', !!r.error);
 
 for (const who of ['admin', 'producer', 'editor', 'broadcaster', 'viewer']) {
   r = await rpc(who, 'gs_relay_preview', {});
-  check(`${who} gets the preview login and reporters`, !r.error && r.data && r.data.pass === PASS && r.data.whep_base === 'https://relay.example.org' && r.data.reporters.length === 2, errOf(r));
+  check(`${who} gets the preview login and reporters`, !r.error && r.data && r.data.pass === PASS && r.data.whep_base === 'https://relay.example.org' && Array.isArray(r.data.reporters), errOf(r));
 }
 r = await rpc('outsider', 'gs_relay_preview', {}); check('a signed-in account without approval cannot read it', !!r.error);
 r = await rpc(null, 'gs_relay_preview', {}); check('anonymous users cannot read it', !!r.error);

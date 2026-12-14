@@ -66,7 +66,7 @@ All Live Map radar is **NOAA NEXRAD Level 3 on AWS** (Unidata bucket; decoder po
 | NHC wind probabilities | NHC 5-day probability of 34, 50 or 64 kt winds (NOAA MapServer), coloured by percentage; "No active tropical cyclones" in the legend when there are none | 15 min |
 | Lightning | GOES GLM flashes, last 15 minutes, from Sentinel's lightning builder (`lightningUrl`) | 1 min |
 | Storm reports | NWS Local Storm Reports (24 h) via Iowa Environmental Mesonet; click a report on the preview for its type, magnitude, place, time, source and remarks (operator screens only, never on air) | 5 min |
-| SPC convective outlook | NOAA MapServer (SPC_wx_outlks): Day 1-2 categorical / tornado / wind / hail probability, Day 3 categorical, SPC's colours, key in the legend overlay | 10 min |
+| SPC convective outlook | NOAA MapServer (SPC_wx_outlks): Day 1-2 categorical / tornado / wind / hail probability, Day 3 categorical, SPC's colours, key in the legend overlay; tornado / wind / hail also draw SPC's hatched conditional-intensity areas (tornado CIG1 = "EF2+ POSSIBLE") as white hatching, under the radar | 10 min |
 | SPC mesoscale discussions | NOAA MapServer (spc_mesoscale_discussion): dashed blue outline with number and expiry; click for a link to the text | 3 min |
 | Mesocyclones | NEXRAD MDA (Level 3 NMD on AWS) from the 30 radars nearest the view | 2 min |
 | Storm cells | Click a storm-track cell for its ID, direction and speed of motion and the length of its forecast track (NEXRAD NST) | 2 min |

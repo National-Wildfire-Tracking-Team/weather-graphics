@@ -38,7 +38,7 @@
   }
   function bbox(fcs) {
     let w = 180, s = 90, e = -180, n = -90;
-    const walk = c => { if (typeof c[0] === 'number') { if (c[0] < w) w = c[0]; if (c[0] > e) e = c[0]; if (c[1] < s) s = c[1]; if (c[1] > n) n = c[1]; } else c.forEach(walk); };
+    const walk = c => { if (!Array.isArray(c)) return; if (typeof c[0] === 'number') { if (c[0] < w) w = c[0]; if (c[0] > e) e = c[0]; if (c[1] < s) s = c[1]; if (c[1] > n) n = c[1]; } else c.forEach(walk); };
     fcs.forEach(fc => (fc.features || []).forEach(f => f.geometry && walk(f.geometry.coordinates)));
     if (w > e) return null;
     const pw = Math.max(1.5, (e - w) * 0.08), ph = Math.max(1, (n - s) * 0.08);
@@ -65,11 +65,21 @@
       dock.hidden = !items.length;
     }
 
+    /* SPC tornado/wind/hail likelihood risks also get SPC's conditional-intensity (hatched) areas, e.g. the tornado "EF2+ possible" hatch.
+       A failed hatch fetch never blocks the risk: the graphic is made without it and the user is told. */
+    async function loadHatch(it) {
+      it.hatch = null; const m = /^spc-d1-(tornado|wind|hail)-lik$/.exec(it.id); if (!m) return;
+      const hp = NS.Providers.find(p => p.id === 'spc-d1-' + m[1] + '-int'); if (!hp) return;
+      try { const d = await hp.fetch({}); if (d && d.features && d.features.length) it.hatch = { id: hp.id, data: d }; }
+      catch (e) { toast('SPC ' + m[1] + ' hatched (significant) areas could not be loaded: ' + e.message, 'err', 8000); }
+    }
+    const addHatch = (ms, it, cfg) => { if (!it.hatch) return; ms.layers[it.hatch.id] = Object.assign({ on: true, opacity: 0.85 }, cfg || {}); ms.layerData[it.hatch.id] = { fetchedAt: Date.now(), data: it.hatch.data }; ms.layerOrder.push(it.hatch.id); };
+
     async function load() {
       items.forEach(it => { it.status = 'loading'; it.err = ''; }); busy = true; draw();
       await Promise.all(items.map(async it => {
         if (!it.p) { it.status = 'error'; it.err = 'Layer not available in this build.'; return; }
-        try { it.data = await it.p.fetch({}); it.info = describe(it, it.data); it.status = it.info.risk ? 'risk' : 'none'; it.on = it.info.risk; }
+        try { it.data = await it.p.fetch({}); it.info = describe(it, it.data); it.status = it.info.risk ? 'risk' : 'none'; it.on = it.info.risk; await loadHatch(it); }
         catch (e) { it.status = 'error'; it.err = e.message; it.data = null; it.on = false; }
         drawList();
       }));
@@ -157,6 +167,7 @@
         catch (e) { toast('The WPC rainfall forecast could not be loaded (' + e.message + '); the graphic shows the risk outlines only.', 'err', 8000); }
       }
       ordered.forEach(i => { st.layers[i.id] = { on: true, opacity: 0.85, outline: true }; st.layerData[i.id] = { fetchedAt: Date.now(), data: i.data }; st.layerOrder.push(i.id); });
+      ordered.forEach(i => addHatch(st, i));   // hatched SPC intensity areas on top of the outlines
       burns.forEach(b => { st.layers[b.id] = Object.assign({}, b.cfg); st.layerData[b.id] = { fetchedAt: Date.now(), data: b.data }; st.layerOrder.push(b.id); });
       const ent = top && NS.legendEntries(st).find(e => e.line && (e.fill === top.color || e.stroke === top.color));
       const callout = ent ? ent.title.replace(/^\d\/\d\s*/, '') + ' RISK\n' + ent.sub.toUpperCase() : '';
@@ -180,6 +191,7 @@
       if (mode === 'combined' || sel.length === 1) {
         ordered.forEach(i => { st.layers[i.id] = { on: true, opacity: 0.85 }; st.layerData[i.id] = { fetchedAt: Date.now(), data: i.data }; });
         st.layerOrder = others.concat(ordered.map(i => i.id));
+        ordered.forEach(i => addHatch(st, i));
         addBurns(st);   // above the rainfall area; only scars touching it are drawn (layer option "within")
         return p;
       }
@@ -193,6 +205,7 @@
         Object.assign(m, { id: NS.uid('o'), left: x, top: y, width: pw, height: ph, scaleX: 1, scaleY: 1, name: 'Map · ' + it.label });
         ms.layers = {}; others.forEach(o => { if (st.layers[o]) ms.layers[o] = st.layers[o]; });
         ms.layers[it.id] = { on: true, opacity: 0.85 }; ms.layerOrder = others.concat(it.id); ms.layerData = { [it.id]: { fetchedAt: Date.now(), data: it.data } };
+        addHatch(ms, it);
         if (it.id === 'ero-d1') addBurns(ms);
         ms.size = [pw, ph]; ms.fit = { extent, padding: { top: fs + 24, bottom: 8, left: 8, right: 8 } }; ms.extent = extent;
         panels.push(m);

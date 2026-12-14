@@ -39,10 +39,11 @@
         else if (!fill || q.dn == null) return;
         else if (kind === 0) { const c = CATEGORY[q.dn]; if (!c) return; title = c[0]; sub = c[1]; }
         else if (kind === 1) { title = String(q.label2 || '').replace(/\s*Risk$/i, '').replace(/^(\d+%)\s+(.*)$/, '$1 $2').toUpperCase(); sub = 'chance within 25 miles of a point'; }
-        else { title = String(q.label2 || 'Significant severe').replace(/\s*Risk$/i, '').toUpperCase(); sub = 'significant severe possible'; }
+        // Intensity (hatched): tornado CIG1 = SPC's hatched EF2+ area; other groups keep SPC's own label rather than invented wording.
+        else { const torn = /tornado/i.test(q.label2 || '') || /tornado/.test(p.id); title = torn && q.label === 'CIG1' ? 'EF2+ POSSIBLE' : String(q.label2 || 'Significant severe').replace(/\s*Risk$/i, '').toUpperCase(); sub = torn ? 'significant tornadoes possible' : 'significant severe possible'; }
         if (!title) return;
         const key = kind + '|' + title + '|' + fill;
-        if (!out.has(key)) out.set(key, { title, sub, fill, stroke: stroke || fill, line: !!state.layers[p.id].outline, order: kind * 1000 + ord });
+        if (!out.has(key)) out.set(key, { title, sub, fill, stroke: stroke || fill, line: !!state.layers[p.id].outline && !q.hatch, hatch: q.hatch || null, order: kind * 1000 + ord });
       });
     });
     return [...out.values()].sort((a, b) => a.order - b.order);
@@ -103,6 +104,11 @@
       if (e.line) {   // outline-only layer: a thick line swatch over a dark edge, like the map
         const ly = ry + sw / 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#0C1119'; ctx.lineWidth = 11 * k; ctx.beginPath(); ctx.moveTo(bx + pad + 4 * k, ly); ctx.lineTo(bx + pad + sw - 4 * k, ly); ctx.stroke();
         ctx.strokeStyle = e.stroke || e.fill; ctx.lineWidth = 7 * k; ctx.stroke(); ctx.lineCap = 'butt';
+      } else if (e.hatch) {   // SPC intensity: the same hatch as the map, white lines on the legend's dark box, thin white frame
+        const x0 = bx + pad, n = e.hatch === 'spc-hatch-2' ? ['/'] : e.hatch === 'spc-hatch-3' ? ['\\', '/'] : ['\\'], st = sw / 3;
+        ctx.save(); ctx.beginPath(); ctx.rect(x0, ry, sw, sw); ctx.clip(); ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(1, 2.5 * k);
+        n.forEach(d => { for (let o = -sw; o <= sw * 2; o += st) { ctx.beginPath(); if (d === '/') { ctx.moveTo(x0 + o - sw, ry + sw); ctx.lineTo(x0 + o, ry); } else { ctx.moveTo(x0 + o - sw, ry); ctx.lineTo(x0 + o, ry + sw); } ctx.stroke(); } });
+        ctx.restore(); ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(1, 2 * k); ctx.strokeRect(x0 + ctx.lineWidth / 2, ry + ctx.lineWidth / 2, sw - ctx.lineWidth, sw - ctx.lineWidth);
       } else {
         ctx.fillStyle = e.fill; ctx.fillRect(bx + pad, ry, sw, sw);
         ctx.strokeStyle = e.stroke; ctx.lineWidth = Math.max(1, 3 * k); ctx.strokeRect(bx + pad + ctx.lineWidth / 2, ry + ctx.lineWidth / 2, sw - ctx.lineWidth, sw - ctx.lineWidth);

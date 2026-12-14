@@ -139,7 +139,10 @@
       // NHC wind probabilities under the radar, coloured by percentage
       if (!m.getLayer('lm-wprob-fill')) m.addLayer({ id: 'lm-wprob-fill', type: 'fill', source: 'lm-wprob', layout: { visibility: 'none' }, paint: { 'fill-color': ['step', ['get', 'pct']].concat(['rgba(0,0,0,0)'], ...D().WIND_PROB_SCALE.map(([v, c]) => [v, c])), 'fill-opacity': 0.5 } }, 'lm-radar');
       // SPC outlook under the radar (SPC's own colours), outline and mesoscale discussions above it
-      if (!m.getLayer('lm-spc-fill')) m.addLayer({ id: 'lm-spc-fill', type: 'fill', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } }, 'lm-radar');
+      if (!m.getLayer('lm-spc-fill')) m.addLayer({ id: 'lm-spc-fill', type: 'fill', source: 'lm-spc', filter: ['!', ['has', 'hatch']], layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.55 } }, 'lm-radar');
+      // SPC's hatched (conditional intensity) areas on top of the probabilities, still under the radar; images re-added after a style change
+      if (NS.installHatches) NS.installHatches(m);
+      if (!m.getLayer('lm-spc-hatch')) m.addLayer({ id: 'lm-spc-hatch', type: 'fill', source: 'lm-spc', filter: ['has', 'hatch'], layout: { visibility: 'none' }, paint: { 'fill-pattern': ['get', 'hatch'], 'fill-opacity': 1 } }, 'lm-radar');
       add({ id: 'lm-spc-line', type: 'line', source: 'lm-spc', layout: { visibility: 'none' }, paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.6 } });
       add({ id: 'lm-md-line', type: 'line', source: 'lm-md', layout: { visibility: 'none' }, paint: { 'line-color': '#3F8CFF', 'line-width': 2.6, 'line-dasharray': [3, 1.5] } });
       add({ id: 'lm-md-lbl', type: 'symbol', source: 'lm-md', layout: { visibility: 'none', 'symbol-placement': 'point', 'text-field': ['concat', ['get', 'name'], ['case', ['!=', ['get', 'till'], ''], ['concat', '\nUNTIL ', ['get', 'till']], '']], 'text-font': FONT, 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#BFD8FF', 'text-halo-color': 'rgba(5,8,12,0.95)', 'text-halo-width': 2 } }, true);
@@ -233,8 +236,8 @@
       if (wpF && wpF.data) { this._set('lm-wprob', wpF.id + wpF.fetchedAt, wpF.data); m.setPaintProperty('lm-wprob-fill', 'fill-opacity', 0.5 * s.layers.windProb.opacity); }
       this._smoke();
       this._vis(['lm-meso', 'lm-meso-lbl'], L('mesos')); if (L('mesos')) this._mesos(scopeChanged);
-      const spcF = L('spc') && D().spcFeed(s.spc.day, s.spc.type); this._vis(['lm-spc-fill', 'lm-spc-line'], L('spc'));
-      if (spcF && spcF.data) { this._set('lm-spc', spcF.id + spcF.fetchedAt, spcF.data); m.setPaintProperty('lm-spc-fill', 'fill-opacity', 0.55 * s.layers.spc.opacity); }
+      const spcF = L('spc') && D().spcFeed(s.spc.day, s.spc.type); this._vis(['lm-spc-fill', 'lm-spc-hatch', 'lm-spc-line'], L('spc'));
+      if (spcF && spcF.data) { this._set('lm-spc', spcF.id + spcF.fetchedAt, spcF.data); m.setPaintProperty('lm-spc-fill', 'fill-opacity', 0.55 * s.layers.spc.opacity); m.setPaintProperty('lm-spc-hatch', 'fill-opacity', Math.min(1, s.layers.spc.opacity / 0.85)); }
       this._vis(['lm-md-line', 'lm-md-lbl'], L('spcMd')); if (L('spcMd') && F.spcMd.data) this._set('lm-md', F.spcMd.fetchedAt, F.spcMd.data);
       this._vis(['lm-fires', 'lm-fires-lbl'], L('fires')); if (F.fires.data) { this._set('lm-fires', F.fires.fetchedAt, F.fires.data); this._follow(); }
       this._vis(['lm-ltg'], L('lightning'));
@@ -562,7 +565,9 @@
       // SPC outlook key: the categories / probabilities on the map, in SPC's colours, with the outlook day
       const spcF = this.on('legend') && s.layers.spc.on && D().spcFeed(s.spc.day, s.spc.type);
       if (spcF && spcF.data) {
-        const seen = new Map(); spcF.data.features.forEach(f => seen.set(f.properties.name, f.properties.fill));
+        // hatched areas get a hatched key swatch (white lines on navy), matching the map pattern
+        const HATCH = { 'spc-hatch-1': 'repeating-linear-gradient(45deg,#0C1119 0 2px,#FFFFFF 2px 3.5px)', 'spc-hatch-2': 'repeating-linear-gradient(-45deg,#0C1119 0 2px,#FFFFFF 2px 3.5px)', 'spc-hatch-3': 'repeating-linear-gradient(45deg,transparent 0 2px,#FFFFFF 2px 3.5px),repeating-linear-gradient(-45deg,#0C1119 0 2px,#FFFFFF 2px 3.5px)' };
+        const seen = new Map(); spcF.data.features.forEach(f => seen.set(f.properties.name, f.properties.hatch ? HATCH[f.properties.hatch] : f.properties.fill));
         const t = (S().SPC_TYPES.find(x => x[0] === s.spc.type) || [0, ''])[1], head = 'SPC DAY ' + s.spc.day + (s.spc.type === 'cat' ? ' OUTLOOK' : ' ' + t.toUpperCase() + ' PROBABILITY');
         html = (html || '') + '<div class="lm-lg-h">' + esc(head) + '</div><div class="lm-lg-cats">' + (seen.size ? [...seen].map(([n, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(n) + '</span>').join('') : '<span>No outlook area</span>') + '</div>';
       }

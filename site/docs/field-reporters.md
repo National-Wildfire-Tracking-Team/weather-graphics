@@ -63,11 +63,19 @@ Graphics console → **Field reporters** panel, one tile per reporter:
 **Unmute** lets you listen on your own computer only. The panel is never on air.
 
 ## 5. Broadcaster: the reporter feed in OBS
-**Easiest:** use the **OBS Scene Designer**. Add **Reporter / SRT feed**, set its address, put it in the **07 — Correspondent** scene and **Send to OBS**.
+**Easiest: let the OBS bridge add them.** Every time the OBS bridge dock connects (and about once a minute while it runs), it checks the session's approved reporters against the sources in OBS. If someone is missing, the dock shows **Field reporter sources: N missing** with their names and the scene they'd go in. Press **Add to OBS** and the bridge adds one hidden Media Source per reporter, named `Reporter · <name>`, with the relay address already filled in and sized to the whole canvas. **Not now** hides the card until the list changes.
+- The scene: one that already has reporter sources, else one named like *Correspondent* / *Field reporter*, else a new **NWTT Field Reporters** scene. Nothing else in OBS is changed or removed.
+- The read login in those addresses belongs to **this OBS computer's link**: it's made for it the first time you add a reporter, stays only in OBS and that computer's dock, and stops working when the link is revoked. If the dock has lost its copy (other browser, cleared data), the bridge makes a new password and updates the `Reporter · …` sources it made earlier.
+- If the relay's address or passphrase changes, the dock shows **N field reporter sources need updating** and **Update in OBS** points the `Reporter · …` sources it made at the new address. Sources you made yourself are never changed.
+- The relay's SRT address and passphrase must be set first (administrator, step 1). Until then the card says so instead of offering to add sources.
+
+**Or with the OBS Scene Designer.** Add **Reporter / SRT feed**, set its address, put it in the **07 — Correspondent** scene and **Send to OBS**.
 
 The feed address (OBS reads, it does not publish):
 
-`srt://relay.nationalwildfiretrackingteam.org:8890?streamid=read:<stream-name>:<read user>:<read password>&latency=2000000`
+`srt://relay.nationalwildfiretrackingteam.org:8890?streamid=read:<stream-name>:<read user>:<read password>&passphrase=<relay passphrase>&latency=2000000`
+
+The relay refuses to send video without its **passphrase** (the same one phones use, from Relay settings), so OBS shows black if it's missing.
 
 `latency` here is in microseconds (2000000 = 2 s); match the reporter's setting.
 
@@ -76,7 +84,9 @@ The feed address (OBS reads, it does not publish):
 The read address contains a password. It is stored in the scene layout, which the team can see, so use the read login only (never the publish one).
 
 ## 6. Put the reporter on air
-- Producer Deck → **OBS** panel → **07 — Correspondent** (in Studio Mode: pick it, then **TAKE**).
+- **Producer Deck → Field reporters → Put on air** under the reporter's tile. The Deck shows that reporter's own source in OBS, hides the other reporters' sources in the same scene and switches OBS to that scene. In Studio Mode it goes to OBS Preview (the button says **Put in OBS preview**); press **TAKE**. You need session control and a connected OBS bridge. If the reporter isn't streaming, the Deck asks first.
+  - **One OBS source per reporter**, named after them, e.g. `Reporter · Jane Doe` or `Reporter · jane-doe` (display name or stream name). The Deck finds it by name. To use a different source, press **OBS source…** on the tile (saved in that browser only).
+- Or switch scenes yourself: Producer Deck → **OBS** panel → **07 — Correspondent** (in Studio Mode: pick it, then **TAKE**).
 - Name the reporter with the **Reporter ID banner** lower third (scene designer **Lower third**, or the graphics console).
 - When they're done, go back to the map or host scene before the reporter stops streaming. When the feed ends, OBS shows black.
 
