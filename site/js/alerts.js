@@ -8,7 +8,8 @@
 
   function bounds(fc) {
     let w = 180, s = 90, e = -180, n = -90;
-    (function walk(c) { if (typeof c[0] === 'number') { if (c[0] < w) w = c[0]; if (c[0] > e) e = c[0]; if (c[1] < s) s = c[1]; if (c[1] > n) n = c[1]; } else c.forEach(walk); })(fc.features.map(f => f.geometry.coordinates));
+    // skip anything without coordinates (null geometry, a GeometryCollection that slipped through) instead of failing
+    (function walk(c) { if (!Array.isArray(c)) return; if (typeof c[0] === 'number') { if (c[0] < w) w = c[0]; if (c[0] > e) e = c[0]; if (c[1] < s) s = c[1]; if (c[1] > n) n = c[1]; } else c.forEach(walk); })(fc.features.map(f => f.geometry && f.geometry.coordinates));
     return [[w, s], [e, n]];
   }
   function padExtent(b) {   // avoid an extreme zoom-in on one small polygon and keep a little air around the shapes
