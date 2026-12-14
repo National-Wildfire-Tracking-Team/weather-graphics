@@ -164,20 +164,31 @@
   /* ---------- SPC convective outlooks + mesoscale discussions (NOAA MapServer, CORS open) ---------- */
   const SPC = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
   const SPC_LAYER = { '1cat': 1, '1torn': 3, '1hail': 5, '1wind': 7, '2cat': 9, '2torn': 11, '2hail': 13, '2wind': 15, '3cat': 17 };
+  // Conditional intensity (SPC's hatched areas) for the Day 1-2 tornado/hail/wind probabilities: CIG1 '\\', CIG2 '/', CIG3 cross,
+  // drawn with the same fill-pattern images as the Studio (NS.installHatches in mapscene.js).
+  const SPC_INT = { '1torn': 2, '1hail': 4, '1wind': 6, '2torn': 10, '2hail': 12, '2wind': 14 };
   const SPC_CAT = { 2: 'THUNDERSTORMS', 3: '1/5 MARGINAL', 4: '2/5 SLIGHT', 5: '3/5 ENHANCED', 6: '4/5 MODERATE', 8: '5/5 HIGH' };
   const spcTime = v => /^\d{12}$/.test(v || '') ? Date.UTC(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8), +v.slice(8, 10), +v.slice(10, 12)) : null;
   const spcFeeds = {};
   D.SPC_CAT = SPC_CAT;
   D.spcFeed = (day, type) => { const k = day + (day > 2 ? 'cat' : type); return spcFeeds[k] || (spcFeeds[k] = new Feed({ id: 'spc:' + k, label: 'SPC Day ' + day + ' outlook', attribution: 'NOAA / NWS Storm Prediction Center', refreshMs: 10 * MIN, staleMs: 26 * 3600000,
     async load() {
-      const d = await getJSON(SPC + '/' + SPC_LAYER[k] + '/query?where=1%3D1&outFields=dn,label,label2,stroke,fill,valid,expire,issue&outSR=4326&geometryPrecision=3&f=geojson', 45000);
+      const q = n => getJSON(SPC + '/' + n + '/query?where=1%3D1&outFields=dn,label,label2,stroke,fill,valid,expire,issue&outSR=4326&geometryPrecision=3&f=geojson', 45000);
+      // A failed hatch fetch never hides the probabilities: the map shows them and the feed note says the hatch is missing.
+      const [d, di] = await Promise.all([q(SPC_LAYER[k]), SPC_INT[k] ? q(SPC_INT[k]).catch(e => ({ error: e.message || 'failed' })) : null]);
       // SPC returns a placeholder row (no fill) when there is no outlook; higher categories sit inside lower ones, so draw low first.
       const fs = (d.features || []).filter(f => f.geometry && f.properties && f.properties.fill && f.properties.dn != null && !/SIGN/i.test(f.properties.label || '')).map(f => {
         const p = f.properties, cat = /cat$/.test(k), name = cat ? SPC_CAT[p.dn] || String(p.label2 || p.label || '').toUpperCase() : Math.round(parseFloat(p.label) * 100) + '%';
         return { type: 'Feature', geometry: f.geometry, properties: { dn: p.dn, name, fill: p.fill, stroke: p.stroke || p.fill, valid: spcTime(p.valid), expire: spcTime(p.expire), issued: spcTime(p.issue) } };
       }).sort((a, b) => a.properties.dn - b.properties.dn);
+      ((di && di.features) || []).filter(f => f.geometry && f.properties && /^CIG\d$/.test(f.properties.label || '')).forEach(f => {
+        const p = f.properties, n = +p.label.slice(3), torn = /torn$/.test(k);
+        fs.push({ type: 'Feature', geometry: f.geometry, properties: { dn: 100 + n, hatch: 'spc-hatch-' + Math.min(3, n),
+          name: torn && n === 1 ? 'EF2+ POSSIBLE' : String(p.label2 || p.label).replace(/\s*Risk$/i, '').toUpperCase(), fill: '#FFFFFF', stroke: '#FFFFFF',
+          valid: spcTime(p.valid), expire: spcTime(p.expire), issued: spcTime(p.issue) } });
+      });
       const issued = fs.reduce((m, f) => Math.max(m, f.properties.issued || 0), 0);
-      return { data: FC(fs), dataTime: issued || Date.now(), note: fs.length ? '' : 'No outlook area' };
+      return { data: FC(fs), dataTime: issued || Date.now(), note: (fs.length ? '' : 'No outlook area') + (di && di.error ? (fs.length ? '' : ' · ') + 'Hatched areas unavailable (' + di.error + ')' : '') };
     } })); };
   feed('spcMd', { label: 'SPC mesoscale discussions', attribution: 'NOAA / NWS Storm Prediction Center', refreshMs: 3 * MIN, staleMs: 30 * MIN,
     async load() {

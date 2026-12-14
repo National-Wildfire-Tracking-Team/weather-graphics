@@ -66,6 +66,14 @@ check('SPC Day 1 categorical outlook loaded from NOAA (legend shows it, or "No o
 console.log('    SPC day 1 areas:', await p.evaluate(() => NS.LiveMap.Data.spcFeed(1, 'cat').data.features.map(f => f.properties.name).join(', ') || 'none'));
 await p.selectOption('#lmsSpcDay', '2'); await p.selectOption('#lmsSpcType', 'torn');
 check('SPC Day 2 tornado probability selected and loaded', await until(() => { const s = NS.LiveMap.debug.sync.preview.spc, f = NS.LiveMap.Data.spcFeed(2, 'torn'); return s.day === 2 && s.type === 'torn' && f.data && !f.error; }, null, 60000));
+// SPC's hatched (conditional intensity) areas: drawn with fill-pattern on top of the probabilities, keyed in the legend.
+// Compared against SPC's own Day 1 tornado intensity layer, so the check holds on days with and without a hatch.
+await p.selectOption('#lmsSpcDay', '1'); await p.selectOption('#lmsSpcType', 'torn');
+const cig = await p.evaluate(async () => ((await (await fetch('https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer/2/query?where=1%3D1&outFields=label&f=json')).json()).features || []).filter(f => /^CIG\d$/.test(f.attributes.label)).map(f => f.attributes.label));
+check('SPC Day 1 tornado: every SPC hatched area is in the feed as a hatch feature', await until(() => { const f = NS.LiveMap.Data.spcFeed(1, 'torn'); return f.data && !f.error && f.data.features.filter(x => x.properties.hatch).length === cig.length; }, null, 60000));
+check('SPC hatch: pattern images installed and the hatch layer shown with the outlook', await until(() => { const m = NS.LiveMap.debug.pv.map; return ['spc-hatch-1', 'spc-hatch-2', 'spc-hatch-3'].every(i => m.hasImage(i)) && m.getLayoutProperty('lm-spc-hatch', 'visibility') === 'visible' && m.getLayoutProperty('lm-spc-fill', 'visibility') === 'visible'; }, null, 30000));
+check('SPC hatch: legend keys "EF2+ POSSIBLE" when SPC has a CIG1 tornado area' + (cig.includes('CIG1') ? '' : ' (none today: legend must not show it)'), await until(() => /EF2\+ POSSIBLE/.test((document.querySelector('#lmsPreview [data-ov="legend"]') || {}).textContent || '') === cig.includes('CIG1'), null, 30000));
+console.log('    SPC Day 1 tornado hatched areas:', cig.join(', ') || 'none');
 await p.check('input[data-layer="spcMd"]');
 check('SPC mesoscale discussions loaded (empty is valid)', await until(() => { const f = NS.LiveMap.Data.feeds.spcMd; return f.data && !f.error; }, null, 40000));
 await p.check('input[data-layer="mesos"]'); await p.click('button[data-region="southeast"]');
