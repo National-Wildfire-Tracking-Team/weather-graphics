@@ -283,7 +283,15 @@
         const solid = (p.style && p.style.solid) || (cfg && cfg.solid);
         const fillOp = cfg.outline ? 0 : solid ? Math.min(1, op / 0.85) : Math.min(1, ((p.style && p.style.fillOpacity) || 0.35) * op / 0.85);   // solid fills are opaque at the default opacity; outline-only = borders   // solid fills are opaque at the default opacity
         if (p.style && p.style.kind === 'tropical') this.installTropical(sid, op, before);
-        else {
+        else if (p.style && p.style.kind === 'point') {   // point datasets (river gauges): dots in each feature's color with an optional label
+          const r = cfg.size || p.style.size || 8, lo = Math.min(1, op / 0.85);
+          if (!m.getLayer(sid + '-pts')) m.addLayer({ id: sid + '-pts', type: 'circle', source: sid, paint: {} }, before);
+          [['circle-radius', ['coalesce', ['get', 'size'], r]], ['circle-color', col], ['circle-opacity', lo], ['circle-stroke-color', p.style.casing || '#0C1119'], ['circle-stroke-width', Math.max(1.5, r / 4)], ['circle-stroke-opacity', lo]].forEach(([k, v]) => m.setPaintProperty(sid + '-pts', k, v));
+          if (!m.getLayer(sid + '-lbl')) m.addLayer({ id: sid + '-lbl', type: 'symbol', source: sid, filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']],
+            layout: { 'text-field': ['get', 'label'], 'text-font': ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']], 'text-size': cfg.labelSize || 19, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-max-width': 14, 'text-allow-overlap': false, 'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'rank'], 0]] },
+            paint: { 'text-color': '#FFFFFF', 'text-halo-color': 'rgba(8,12,18,0.92)', 'text-halo-width': 1.8 } }, before);
+          m.setLayoutProperty(sid + '-lbl', 'visibility', cfg.labels === false ? 'none' : 'visible');
+        } else {
           /* Outline only: risk areas as thick colored lines over a dark edge (the data underneath stays visible), like broadcast
              outlook graphics; outlook layers get 5 px lines, NWS alerts 3 px. Smooth (WPC QPF): the contour bands are painted into an
              image and softly blended (mapscene installSmooth); the vector fill is hidden. */

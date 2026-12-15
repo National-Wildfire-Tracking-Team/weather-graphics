@@ -4,7 +4,7 @@
   /* Sidebar: one entry per section; sections with several pages show sub-tabs (SECTIONS below). [id, label, search keywords] */
   const NAV = [
     ['dashboard', 'Dashboard', 'home start recent favorites'], ['new', 'New graphic', 'blank canvas size map graphic interactive map studio create'],
-    ['data', 'Weather data', 'today risks nws alerts warnings watches advisories week ahead hazards outlook spc wpc cpc model hrrr gfs forecast gusts temperature radar precipitation snowfall'],
+    ['data', 'Weather data', 'today risks nws alerts warnings watches advisories week ahead hazards outlook spc wpc cpc river gauges hydrograph flood stage crest model hrrr gfs forecast gusts temperature radar precipitation snowfall'],
     ['templates', 'Templates', 'template library weather breaking news broadcast lower third social instagram youtube'],
     ['animate', 'Animations', 'animation animate video mp4 gif sequence combine scenes loop story timeline model loop'],
     ['sep', 'Library'], ['projects', 'Projects', 'saved projects shared cloud import'], ['assets', 'Assets', 'asset library images logos photos upload'], ['exports', 'Export Center', 'export png jpeg history obs streamyard'],
@@ -15,11 +15,11 @@
   /* Sections with sub-tabs: section -> [[sub, label, keywords]]. Old routes (#/models, #/weather, #/map, #/shared…) still work via ALIAS. */
   const SECTIONS = {
     new: [['blank', 'Blank canvas', 'blank size preset custom'], ['map', 'Map graphic', 'interactive map studio region basemap data layers']],
-    data: [['today', "Today's Risks", 'today risks risk selector day 1 severe tornado hail wind flash flood fire weather dry thunderstorms winter snow ice tropical warnings now all risks'], ['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['models', 'Model Forecasts (HRRR / RRFS / GFS)', 'model hrrr rrfs gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
+    data: [['today', "Today's Risks", 'today risks risk selector day 1 severe tornado hail wind flash flood fire weather dry thunderstorms winter snow ice tropical warnings now all risks'], ['alerts', 'NWS Alerts', 'nws alert warning watch advisory regional'], ['hazards', 'Week-Ahead Hazards', 'week ahead hazards outlook 5 7 day spc wpc cpc'], ['gauges', 'River Gauges', 'river gauge gauges water level stage hydrograph flood flooding crest nwps ahps forecast'], ['models', 'Model Forecasts (HRRR / RRFS / GFS)', 'model hrrr rrfs gfs forecast gusts temperature radar reflectivity precipitation snowfall aws']],
     templates: [['all', 'All', 'template library'], ['weather', 'Weather', 'forecast severe tropical weather maps'], ['news', 'Breaking news', 'breaking news safety headline'], ['broadcast', 'Broadcast', 'lower third bug strap nwtt kit obs'], ['social', 'Social media', 'instagram facebook youtube x story']],
     projects: [['local', 'In this browser', 'saved projects local'], ['shared', 'Shared (cloud)', 'shared cloud team projects']]
   };
-  const ALIAS = { today: ['data', 'today'], studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
+  const ALIAS = { today: ['data', 'today'], studio: ['new', 'blank'], map: ['new', 'map'], alerts: ['data', 'alerts'], hazards: ['data', 'hazards'], gauges: ['data', 'gauges'], rivers: ['data', 'gauges'], models: ['data', 'models'], weather: ['templates', 'weather'], news: ['templates', 'news'], broadcast: ['templates', 'broadcast'], social: ['templates', 'social'], shared: ['projects', 'shared'] };
   // Top-level tabs. Every route not owned by another tab belongs to Graphics Studio (sidebar visible).
   const TABS = [['studio-home', 'Graphics Studio', '#/dashboard'], ['headlines', 'WX Headlines', '#/headlines'], ['incidents', 'Incident Detection', '#/incidents'], ['live', 'Live Map', '#/live']];
   const TAB_OF = { incident: 'incidents', scenes: 'live' };   // sub-routes that belong to a top tab
@@ -78,6 +78,7 @@
       ['NWS alert graphic', 'Pick an active warning, watch or advisory and turn it into an on-air graphic.', go('#/data/alerts')],
       ['Forecast map (HRRR / RRFS / GFS)', 'Model temperature, wind gusts, radar, rain or snow as a ready map.', go('#/data/models')],
       ['Week-ahead hazards', '5–7 day outlook overview from SPC, WPC and CPC.', go('#/data/hazards')],
+      ['River gauge graphic', 'Hydrograph or flood-category map for NWS river gauges, with the official forecast crest.', go('#/data/gauges')],
       ['Map from scratch', 'Choose a region and basemap, then add layers and draw.', go('#/new/map')],
       ['From a template', 'Breaking news, lower thirds, social posts and more.', go('#/templates/all')],
       ['Blank 1920×1080', 'An empty broadcast-size canvas.', () => App.newBlank(1920, 1080)]];
@@ -158,7 +159,7 @@
     social: () => gallery('Social Media Graphics', 'Facebook, Instagram, YouTube, X and web formats. Use Canvas → "Create variant" inside a project to make another aspect ratio without touching the original.', ['social'])
   };
   views.templates = sub => section('templates', sub, tplPages);
-  views.data = sub => section('data', sub, { today: () => NS.TodayRisksView(), alerts: () => NS.AlertsView(), hazards: () => NS.HazardsView(), models: () => NS.ModelsView() });
+  views.data = sub => section('data', sub, { today: () => NS.TodayRisksView(), alerts: () => NS.AlertsView(), hazards: () => NS.HazardsView(), gauges: () => NS.GaugesView(), models: () => NS.ModelsView() });
   views.new = sub => section('new', sub, { blank: () => blankView(), map: () => mapView() });
   views.projects = sub => section('projects', sub, { local: () => projectsView(), shared: () => NS.CloudProjects.view() });
   views.obs = arg => NS.Broadcast.guideView(arg);
