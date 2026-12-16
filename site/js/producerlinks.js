@@ -4,7 +4,7 @@
    - The person who opens it types the passcode and their name. The page signs in anonymously and redeems the link
      (gs_producer_link_redeem), which makes them a guest producer of that session only, until the link is revoked,
      expires or the session ends. The Producer Deck is their whole console (map, OBS scenes, graphics, talkback).
-   - The code and passcode are shown once; the database keeps only hashes. Server: migration 20261216120100. */
+   - The code and passcode are shown once; the database keeps only hashes. Server: migration 20261216182421. */
 (function () {
   const { h } = NS.ui, C = NS.Cloud;
   const P = NS.ProducerLinks = {};
