@@ -581,7 +581,7 @@
       b.inputs.map(i => '<option value="in:' + esc(i.name) + '"' + (b.choice[n] === 'in:' + i.name ? ' selected' : '') + '>Use existing: ' + esc(i.name) + '</option>').join('') +
       '<option value="none"' + (b.choice[n] === 'none' ? ' selected' : '') + '>Leave out</option></select>';
     const nUp = b.layout.scenes.filter(x => b.update.has(x.name)).length, nAdd = b.layout.scenes.length - nUp;
-    return '<div class="card build" id="obsbBuild"><b>' + esc(b.c.by) + ' wants to ' + [nAdd ? 'add ' + nAdd + ' scene' + (nAdd === 1 ? '' : 's') : '', nUp ? 'update ' + nUp + ' scene' + (nUp === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' in OBS' + (b.layout.name ? ' (' + esc(b.layout.name) + ')' : '') + '</b>' +
+    return '<div class="card build" id="obsbBuild"><b>' + (b.c.args && b.c.args.starter ? 'First-time setup from ' + esc(b.c.by) + ': ' : esc(b.c.by) + ' wants to ') + [nAdd ? 'add ' + nAdd + ' scene' + (nAdd === 1 ? '' : 's') : '', nUp ? 'update ' + nUp + ' scene' + (nUp === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' in OBS' + (b.layout.name ? ' (' + esc(b.layout.name) + ')' : '') + '</b>' +
       '<ul class="scenes">' + scenes + '</ul>' +
       (b.cams.length ? b.cams.map(n => '<div class="row"><label for="obsbCam' + n + '">Camera ' + n + '</label>' + camSel(n) + '</div>').join('') : '') +
       '<p class="hint">' + (nUp ? 'Updated scenes get the new layout: the NWTT sources in them are replaced; sources you added there yourself stay. ' : 'Only adds: nothing in OBS is deleted or changed. ') + 'Live map / live graphics sources use new 72-hour output links (renew them in the Producer Deck).</p>' +

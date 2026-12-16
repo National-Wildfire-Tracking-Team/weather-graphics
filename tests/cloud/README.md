@@ -16,6 +16,7 @@ Docker, Node 22 and the pre-installed Playwright Chromium are required.
 
    ```bash
    npx supabase@2.122.1 start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit
+   # producerlinks.* need anonymous sign-ins: supabase/config.toml has enable_signup and enable_anonymous_sign_ins on
    ```
 
 3. Serve the site:

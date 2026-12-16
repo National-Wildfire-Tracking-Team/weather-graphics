@@ -96,7 +96,8 @@ check('bridge logs who switched it', await until(O.page, (u) => /Program scene â
 await P.page.click('#dkObs [data-obs-scene="Cam 1"]'); await until(P.page, () => document.querySelector('#dkObs [data-obs-scene="Cam 1"]').classList.contains('pgm'));
 await P.page.click('#dkObs [data-obs-item="Lower third"]');
 check('Deck shows a hidden source (Lower third) in OBS', await until(P.page, () => document.querySelector('#dkObs [data-obs-item="Lower third"]').classList.contains('on'), null, 10000) && obs.scenes[0].items[1].sceneItemEnabled === true);
-check('only allowed OBS requests were ever made (reads + the 4 commands)', obs.requests.every(t => /^(Get(Version|SceneList|SceneItemList|StudioModeEnabled|StreamStatus|RecordStatus)|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetSceneItemEnabled)$/.test(t)), [...new Set(obs.requests)]);
+// GetInputList: the dock reads the input list for the first-time setup card (new OBS links carry the standard scenes).
+check('only allowed OBS requests were ever made (reads + the 4 commands)', obs.requests.every(t => /^(Get(Version|InputList|SceneList|SceneItemList|StudioModeEnabled|StreamStatus|RecordStatus)|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetSceneItemEnabled)$/.test(t)), [...new Set(obs.requests)]);
 
 // ---------- Deck button editor: an "OBS scene" button (touch-screen typing, no contact AutoFill) ----------
 await P.page.click('#dkEdit');

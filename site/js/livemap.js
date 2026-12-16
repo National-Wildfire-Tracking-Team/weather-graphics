@@ -83,6 +83,7 @@
         h('button', { class: 'btn sm', id: 'lmsCopyDeck', onclick: () => copy(LM().deckUrl(id), 'Producer Deck URL') }, 'Copy Deck URL'),
         h('a', { class: 'btn sm', href: '#/live/' + id + '/graphics', id: 'lmsGraphics' }, 'Graphics & OBS'),
         NS.Talkback && !sync.ended() ? NS.Talkback.button(id, { id: 'lmsTalk' }) : null,
+        NS.ProducerLinks && !sync.ended() ? NS.ProducerLinks.button(s, { id: 'lmsProducerLink' }) : null,
         NS.Live && NS.Live.canEnd(s, sync.members) ? h('button', { class: 'btn sm danger', id: 'lmsEnd', title: 'The broadcast is over: stop every OBS output for this session', onclick: async () => { if (await NS.Live.endSession(s)) await sync.load().catch(e => toast(C.msg(e), 'err')); } }, 'End session') : null,
         h('button', { class: 'btn sm', title: 'Show / hide side panels', onclick: () => { body.classList.toggle('noleft'); body.classList.toggle('noright'); setTimeout(() => { pv.map && pv.map.resize(); }, 50); } }, '⇔'));
     }

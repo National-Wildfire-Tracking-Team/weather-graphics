@@ -318,6 +318,7 @@
       const endBtn = L.canEnd(S, state.members) ? h('button', { class: 'btn danger', 'data-status': 'ended', id: 'endSessionBtn', onclick: async () => { if (await L.endSession(S)) NS.App.render(); } }, 'End session') : null;
       if (isCtl() || C.can('admin')) box.append(h('div', { class: 'btnrow' }, btns, endBtn)); else if (endBtn) box.append(h('div', { class: 'btnrow' }, endBtn));
       if (NS.Talkback && !ended()) box.append(h('div', { class: 'btnrow' }, NS.Talkback.button(id, { id: 'consoleTalk' }), h('span', { class: 'hint' }, 'Crew talkback and scanner audio in your headphones (never on air).')));
+      if (NS.ProducerLinks && !ended() && C.can('admin', 'producer')) box.append(h('div', { class: 'btnrow' }, NS.ProducerLinks.button(S, { id: 'consoleProducerLink' }), h('span', { class: 'hint' }, 'Let someone produce this broadcast with a link and a passcode, no account.')));
       box.append(h('p', { class: 'hint' }, 'Started ' + (S.started_at ? NS.ui.fmtDate(Date.parse(S.started_at)) : '—') + (S.ended_at ? ' · ended ' + NS.ui.fmtDate(Date.parse(S.ended_at)) : '') + ' · producer ' + CP().who(S.producer_id) + ' · broadcaster ' + CP().who(S.broadcaster_id)));
       return box;
     }
