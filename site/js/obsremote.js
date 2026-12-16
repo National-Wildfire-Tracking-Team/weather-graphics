@@ -175,7 +175,7 @@
       box.replaceChildren(...[
         h('p', {}, 'Lets producers switch OBS scenes and show / hide sources (cameras, reporters, the map) from the Producer Deck, from anywhere. ',
           'The broadcaster opens the link once ', h('b', {}, 'on the OBS computer'), ', as an OBS dock: OBS → ', h('b', {}, 'View → Docks → Custom Browser Docks'), ' → name "NWTT Remote", paste the link → Apply. ',
-          'In the dock, enter the OBS WebSocket password (OBS → Tools → WebSocket Server Settings). The password stays on that computer.'),
+          'The dock connects to OBS by itself; if OBS asks for its WebSocket password, the dock asks once and remembers it on that computer. Pick scenes below and the dock offers to build them as soon as OBS connects.'),
         list.length ? h('table', { class: 't' }, h('tbody', {}, list.map(b => h('tr', { 'data-bridge': b.id },
           h('td', {}, h('b', {}, b.label), h('div', { class: 'hint' }, 'expires ' + fmt(b.expires_at))),
           h('td', {}, h('span', { class: 'tag ' + (obs.online(b) && b.st.obs_connected ? 'ok' : obs.online(b) ? 'warn' : 'err') }, !b.st ? 'never connected' : !obs.online(b) ? 'OBS computer offline' : !b.st.obs_connected ? 'bridge running, OBS not reachable' : b.st.paused ? 'connected · remote control OFF' : 'connected · ' + (b.st.program_scene || ''))),
@@ -187,14 +187,33 @@
           h('table', { class: 't' }, h('tbody', {}, earlier.map(x => h('tr', { 'data-earlier': x.id },
             h('td', {}, h('b', {}, x.label), h('div', { class: 'hint' }, 'from "' + x.session.title + '" (ended)' + (x.last_seen_at ? ' · last seen ' + fmt(x.last_seen_at) : ''))),
             h('td', {}, h('button', { class: 'btn sm primary', 'data-move': x.id, onclick: () => act(() => moveBridge(obs, x.id), 'Moved to this session. The OBS dock reconnects within ~10 s.') }, 'Use for this session'))))))) : null,
-        h('div', { class: 'lms-row' }, lbl, hrs, h('button', { class: 'btn primary', id: 'obsCreate', onclick: async () => { try { const t = await issue(obs.id, lbl.value.trim() || 'OBS remote control', +hrs.value); await obs.load(); draw(t.url); } catch (e) { NS.ui.toast(C().msg(e), 'err'); } } }, 'Create link')),
+        h('div', { class: 'lms-row' }, lbl, hrs, starter, h('button', { class: 'btn primary', id: 'obsCreate', onclick: async () => { try { const t = await issue(obs.id, lbl.value.trim() || 'OBS remote control', +hrs.value);
+          const lay = layouts.find(x => x.id === starter.value);   // one-step setup: these scenes are built (after one confirm in the dock) when that OBS connects
+          if (lay) { const r = await C().client.rpc('bc_obs_set_starter', { p_token: t.id, p_layout: { name: lay.name, scenes: lay.data.scenes } }); if (r.error) NS.ui.toast('Link made, but the scenes were not attached: ' + C().msg(r.error), 'err', 9000); else starterNote = lay.name; }
+          else starterNote = null;
+          await obs.load(); draw(t.url); } catch (e) { NS.ui.toast(C().msg(e), 'err'); } } }, 'Create link')),
         shown ? h('div', {}, h('p', {}, h('b', {}, 'Bridge link (shown once; treat it like a password):')),
+          starterNote ? h('p', { class: 'hint', id: 'obsStarterNote' }, 'When OBS connects through this link, the dock offers to set up "' + starterNote + '" (one click on the OBS computer). Scenes OBS already has with the same names are updated, not duplicated.') : null,
           h('input', { type: 'text', readonly: true, value: shown, class: 'lms-url', id: 'obsBridgeUrl', onfocus: e => e.target.select() }),
           h('button', { class: 'btn sm', onclick: async () => { try { await navigator.clipboard.writeText(shown); NS.ui.toast('Bridge link copied.', 'ok'); } catch (e) { NS.ui.toast('Select the link and copy it.', 'err'); } } }, 'Copy link')) : null,
         h('p', { class: 'hint' }, 'Anyone with the link can report a fake OBS state and receive commands, but cannot change anything in Graphics Studio and never gets an OBS password. Revoke it if it leaks.')].filter(Boolean));
     };
     const lbl = h('input', { type: 'text', id: 'obsLabel', placeholder: 'e.g. Kyle — OBS laptop', 'aria-label': 'Label', style: 'flex:1' });
     const hrs = h('select', { 'aria-label': 'Valid for' }, [4, 12, 24, 72].map(x => h('option', { value: x, selected: x === 24 }, x + ' h')));
+    // One-step OBS setup: pick scenes to build when this OBS first connects (built-in templates + the team's saved layouts).
+    let layouts = [], starterNote = null;
+    const starter = h('select', { id: 'obsStarter', 'aria-label': 'Set up scenes in OBS', title: 'Scenes the dock offers to build the first time OBS connects through this link' }, h('option', { value: '' }, 'No scenes'));
+    if (C().can('admin', 'producer')) (async () => {
+      const load = src => new Promise(res => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = res; document.head.append(sc); });
+      if (!NS.ObsElement) await load('/js/obselement.js');   // the templates use the element renderer's defaults
+      if (!NS.ObsScenes) await load('/js/obsscenes.js');
+      let built = []; try { built = NS.ObsScenes ? NS.ObsScenes.TEMPLATES.map(t => ({ id: t.id, name: t.name, data: t.data })) : []; } catch (e) { console.warn('OBS scene templates unavailable', e); }
+      const team = await C().client.from('obs_layouts').select('id,name,data').is('deleted_at', null).order('name').then(r => r.data || [], () => []);
+      layouts = built.concat(team);
+      starter.replaceChildren(h('option', { value: '' }, 'No scenes'),
+        built.length ? h('optgroup', { label: 'Set up in OBS on connect' }, built.map(t => h('option', { value: t.id, selected: t.id === 'builtin:nwtt' }, t.name))) : null,
+        team.length ? h('optgroup', { label: 'Team layouts' }, team.map(t => h('option', { value: t.id }, t.name))) : null);
+    })(); else starter.hidden = true;
     const act = async (fn, ok) => { try { const r = await fn(); if (r && r.error) throw r.error; NS.ui.toast(ok, 'ok'); await obs.load(); earlier = await earlierBridges(obs.id).catch(() => []); draw(); } catch (e) { NS.ui.toast(C().msg(e), 'err', 9000); } };
     draw();
     if (C().can('admin', 'producer')) earlierBridges(obs.id).then(x => { earlier = x; if (box.isConnected) draw(); }).catch(() => {});

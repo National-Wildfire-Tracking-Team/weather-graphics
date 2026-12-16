@@ -450,6 +450,61 @@
     return p;
   }
 
+  /* River gauge hydrograph (gauges.js): kicker + title + subtitle, the hydrograph (observed + NWS forecast over the flood-category
+     bands) and a fact panel (latest stage, forecast crest, flood stage, record crest, the NWS impact statement for the peak stage).
+     `o` = {sum (NS.Gauges.summarize), kicker, title, subtitle}. Every value is a field (g_*), refreshed by "Refresh gauge data". */
+  async function gaugeGraphic(brand, o) {
+    await NS.prepareFonts([brand.fonts.display, brand.fonts.body, brand.fonts.mono]);
+    const s = o.sum, G = NS.Gauges, f = G.facts(s), c = ctx(brand, 1920, 1080), body = brand.fonts.body;
+    c.grad(0, 0, 1920, 1080, '#111A27', c.navy, { name: 'Background' });
+    c.rect(48, 40, 10, 150, { fill: c.acc, role: 'accent', name: 'Title accent stripe' });
+    c.text(o.kicker || 'RIVER GAUGE', 80, 40, 1250, { size: 26, weight: 700, fill: c.acc, role: 'accent', key: 'kicker', fmt: 'upper', name: 'Kicker', cs: 160, family: body });
+    c.text(o.title || s.name, 78, 72, 1300, { size: 76, weight: 800, fill: '#FFFFFF', key: 'title', fmt: 'upper', name: 'Title', cs: 10 });
+    c.text(o.subtitle || '', 80, 156, 1250, { size: 32, weight: 600, fill: c.ink, key: 'subtitle', name: 'Subtitle', family: body });
+    c.org(1380, 48, 492, 30, 'right', c.ink); c.logo(1572, 90, 90);
+    const spec = G.hydroSpec(s, { w: 1260, h: 760, font: body, textColor: c.ink }); c.chart(spec, 40, 236).set({ name: 'Hydrograph' });
+    // fact panel
+    const X = 1350, W = 530, card = (y, hh, name) => { c.rect(X, y, W, hh, { fill: '#0C1119', opacity: 0.82, name: name + ' card', r: 6 }); c.rect(X, y, 6, hh, { fill: c.acc, role: 'accent', name: name + ' accent' }); };
+    const label = (t, y) => c.text(t, X + 26, y, W - 40, { size: 20, weight: 700, fill: c.muted, name: 'Label: ' + t, cs: 120, family: body });
+    const big = (key, y, name) => c.text(f[key], X + 24, y, W - 40, { size: 64, weight: 800, fill: '#FFFFFF', key, name });
+    const small = (key, y, name, o2) => c.text(f[key], X + 26, y, W - 44, Object.assign({ size: 22, weight: 600, fill: c.ink, key, name, family: body }, o2 || {}));
+    const chip = (key, y, cat, name) => c.text(f[key], X + 26, y, W - 44, { size: 22, weight: 800, fill: G.catInk(cat), bg: G.catColor(cat), key, name, family: body, cs: 60 });
+    card(236, 180, 'Latest'); label('LATEST STAGE', 250); big('g_latest', 274, 'Latest stage'); chip('g_latestCat', 350, s.latestCat, 'Latest category'); small('g_latestTime', 384, 'Latest time', { size: 19, fill: c.muted });
+    card(428, 180, 'Crest'); label('NWS FORECAST CREST', 442); big('g_crest', 466, 'Forecast crest'); chip('g_crestCat', 542, s.crestCat, 'Crest category'); small('g_crestTime', 576, 'Crest time', { size: 19, fill: c.muted });
+    card(620, 108, 'Flood stage'); label('FLOOD STAGE', 634); c.text(f.g_flood, X + 24, 656, W - 40, { size: 40, weight: 800, fill: '#FFFFFF', key: 'g_flood', name: 'Flood stage' }); small('g_cats', 700, 'Other categories', { size: 18, fill: c.muted });
+    card(740, 92, 'Record'); label('RECORD CREST', 754); c.text(f.g_record, X + 24, 778, 250, { size: s.record ? 38 : 26, weight: 800, fill: '#FFFFFF', key: 'g_record', name: 'Record crest' });
+    c.text(f.g_recordDate, X + 280, 790, W - 300, { size: 20, weight: 600, fill: c.ink, key: 'g_recordDate', name: 'Record date', family: body });
+    c.rect(X, 844, W, 152, { fill: '#0C1119', opacity: 0.82, name: 'Impact card', r: 6, showIf: 'g_showImpact' });
+    c.text(f.g_impact, X + 18, 854, W - 34, { size: 18, weight: 500, fill: c.ink, key: 'g_impact', name: 'Impact statement', family: body, lh: 1.1, showIf: 'g_showImpact' });
+    // bottom strip: as-of + source
+    c.rect(0, 1080 - 64, 1920, 64, { fill: '#0C1119', opacity: 0.9, name: 'Source strip' });
+    c.text('', 48, 1080 - 50, 900, { size: 20, weight: 700, fill: '#FFFFFF', key: 'validTime', fmt: 'datetime', tpl: 'GAUGE DATA AS OF {v}', name: 'As-of time', family: body, cs: 40 });
+    c.text('', 900, 1080 - 50, 972, { size: 20, weight: 600, fill: c.muted, key: 'source', fmt: 'upper', align: 'right', name: 'Credit / source', family: body, showIf: 'attribution', cs: 40 });
+    const fields = Object.assign({ kicker: o.kicker || 'RIVER GAUGE', title: o.title || s.name, subtitle: o.subtitle || '', validTime: localIso(s.latest ? s.latest.t : Date.now()), source: [brand.orgName, 'NOAA / NWS National Water Prediction Service · gauge ' + s.lid].filter(Boolean).join(' · '),
+      attribution: true, accent: c.acc, org: brand.orgName, gaugeLid: s.lid }, f);
+    const defs = [{ key: 'kicker', label: 'Kicker (small line above the title)', type: 'text' }, F.title, F.subtitle, Object.assign({}, F.validTime, { label: 'Gauge data as of' }),
+      { key: 'g_latest', label: 'Latest stage', type: 'text' }, { key: 'g_latestCat', label: 'Latest category', type: 'text' }, { key: 'g_latestTime', label: 'Latest time', type: 'text' },
+      { key: 'g_crest', label: 'Forecast crest', type: 'text' }, { key: 'g_crestCat', label: 'Crest category', type: 'text' }, { key: 'g_crestTime', label: 'Crest time', type: 'text' },
+      { key: 'g_flood', label: 'Flood stage', type: 'text' }, { key: 'g_cats', label: 'Other flood categories', type: 'text' }, { key: 'g_record', label: 'Record crest', type: 'text' }, { key: 'g_recordDate', label: 'Record date', type: 'text' },
+      { key: 'g_impact', label: 'NWS impact statement', type: 'textarea' }, { key: 'g_showImpact', label: 'Show impact statement', type: 'checkbox' }, Object.assign({}, F.source, { label: 'Credit / source line' }), F.attribution, F.accent];
+    const r = finish(c, { canvas: { w: 1920, h: 1080, bg: { transparent: false, color: c.navy } }, fields, fieldDefs: defs });
+    const p = NS.blankProject(1920, 1080, (s.name || s.lid) + ' hydrograph', 'weather');
+    Object.assign(p, { canvas: r.canvas, objects: r.objects, fields: r.fields, fieldDefs: r.fieldDefs, templateId: 'river-gauge-hydrograph' });
+    return p;
+  }
+  /* "Refresh gauge data" (editor): reload the gauge from NWPS, rebuild the hydrograph and rewrite the g_* fields. Returns the new summary. */
+  NS.refreshGauge = async function (ed, chart) {
+    const sp = chart.chartSpec, d = await NS.Gauges.load(sp.lid), s = NS.Gauges.summarize(d, sp.days || 7), G = NS.Gauges;
+    NS.Charts.rebuild(ed, chart, Object.assign(G.hydroSpec(s, { w: sp.w, h: sp.h, font: sp.font, textColor: sp.textColor }), { obsColor: sp.obsColor, fcstColor: sp.fcstColor }));
+    const f = ed.p.fields || (ed.p.fields = {});
+    if (f.gaugeLid === sp.lid) {
+      Object.assign(f, G.facts(s)); if (s.latest) f.validTime = localIso(s.latest.t);
+      ed.canvas.getObjects().forEach(o => { const k = o.name === 'Latest category' ? s.latestCat : o.name === 'Crest category' ? s.crestCat : undefined; if (k !== undefined) o.set({ fill: G.catInk(k), textBackgroundColor: G.catColor(k) }); });
+      ed.applyFields();
+    }
+    return s;
+  };
+
   /* Regional model graphic (HRRR/GFS field from AWS), NWTT regional look: title slab (model as kicker), subtitle strip, color bar, valid-time chip, run + credit strip.
      `o` = {title, subtitle, layerId, layerCfg, data (snapshot from the provider), extent, style, projection}. */
   async function modelGraphic(brand, o) {
@@ -480,7 +535,7 @@
     T[T.length - 1].layout = (brand, W, H, f) => riskHeadline(brand, Object.assign({}, RISK_SAMPLE, { w: W, h: H, sample: false }, f ? { title: f.title, subtitle: f.subtitle, callout: f.callout, color: f.accent, source: f.source } : {}));
   });
   NS.Templates = {
-    alertGraphic, modelGraphic, riskHeadline,
+    alertGraphic, modelGraphic, riskHeadline, gaugeGraphic,
     /* A template's layout for another canvas size (format tabs), if it has one. */
     layoutFor: id => { const t = T.find(x => x.id === id) || (id === 'todays-risks-headline' ? T.find(x => x.id === 'risk-headline') : null); return t && t.layout; },
     list: T,

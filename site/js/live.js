@@ -318,6 +318,7 @@
       const endBtn = L.canEnd(S, state.members) ? h('button', { class: 'btn danger', 'data-status': 'ended', id: 'endSessionBtn', onclick: async () => { if (await L.endSession(S)) NS.App.render(); } }, 'End session') : null;
       if (isCtl() || C.can('admin')) box.append(h('div', { class: 'btnrow' }, btns, endBtn)); else if (endBtn) box.append(h('div', { class: 'btnrow' }, endBtn));
       if (NS.Talkback && !ended()) box.append(h('div', { class: 'btnrow' }, NS.Talkback.button(id, { id: 'consoleTalk' }), h('span', { class: 'hint' }, 'Crew talkback and scanner audio in your headphones (never on air).')));
+      if (NS.ProducerLinks && !ended() && C.can('admin', 'producer')) box.append(h('div', { class: 'btnrow' }, NS.ProducerLinks.button(S, { id: 'consoleProducerLink' }), h('span', { class: 'hint' }, 'Let someone produce this broadcast with a link and a passcode, no account.')));
       box.append(h('p', { class: 'hint' }, 'Started ' + (S.started_at ? NS.ui.fmtDate(Date.parse(S.started_at)) : '—') + (S.ended_at ? ' · ended ' + NS.ui.fmtDate(Date.parse(S.ended_at)) : '') + ' · producer ' + CP().who(S.producer_id) + ' · broadcaster ' + CP().who(S.broadcaster_id)));
       return box;
     }
@@ -334,7 +335,7 @@
     try { if (!CP().members.size) await CP().loadMembers(); await load(); await draw(); }
     catch (e) { root.replaceChildren(h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('div', { class: 'empty' }, C.msg(e))); return h('div', { class: 'live', id: 'liveSession' }, root); }
     const map = NS.config.sentinelUrl && NS.config.sentinelUrl !== 'off' ? L.mapPanel(id) : null;   // Sentinel's embedded map control: only when config.json sets sentinelUrl (the Live Map tab replaces it)
-    const field = typeof RTCPeerConnection === 'function' ? L.reportersPanel() : null;
+    const field = typeof RTCPeerConnection === 'function' ? L.reportersPanel({ session: id }) : null;
     const page = h('div', { class: 'live', id: 'liveSession' }, root, map ? map.box : null, field ? field.box : null, lower);
     /* Lifecycle. The router can build a view and then discard it (a newer navigation won), so a console only starts
        Realtime and polling once its own root is actually on the page, never touches another console instance, and

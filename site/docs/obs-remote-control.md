@@ -3,10 +3,13 @@
 Producers switch OBS scenes and show / hide sources (cameras, reporters, the map) from the **Producer Deck**, from anywhere. Nothing needs to be opened on the OBS computer's network: a small **OBS bridge** page runs inside OBS and connects *out* to Graphics Studio.
 
 ## One-time setup (broadcaster, on the OBS computer)
-1. OBS → **Tools → WebSocket Server Settings** → tick **Enable WebSocket server**. **Show Connect Info** gives the port (4455) and password.
-2. A producer creates a link: Producer Deck → **OBS control…** (or Live Map Studio → Producer Deck → **OBS remote control…**) → **Create link**. The link is shown once; treat it like a password.
+1. OBS → **Tools → WebSocket Server Settings** → tick **Enable WebSocket server**. (**Show Connect Info** shows the password if OBS asks for one.)
+2. A producer creates a link: Producer Deck → **More ▾ → OBS control…** → **Create link**. By default the link also carries the **NWTT standard scenes** (the **Set up in OBS on connect** menu next to the button; pick another template or team layout, or **No scenes**). The link is shown once; treat it like a password.
 3. In OBS: **View → Docks → Custom Browser Docks** → name `NWTT Remote`, paste the link → **Apply**.
-4. In the dock, enter the OBS WebSocket password → **Connect to OBS**. It stays on this computer; producers never see it.
+4. The dock connects to OBS on its own. If OBS asks for its WebSocket password, type it once; the dock remembers it on this computer and producers never see it.
+5. The first time it connects, the dock shows **First-time setup**: the scenes to add, and which camera to use for each camera slot (it guesses from your existing camera sources). Click **Add to OBS**. If OBS already has scenes with the same names, they are updated instead of copied.
+
+That is all. Later shows reuse the same scenes: move the dock to the next session (**OBS control… → Use an OBS computer from an earlier session**) and **Reconnect map & graphics**.
 
 ## On air
 - Deck → **OBS** panel: scene buttons (red = on air). In OBS Studio Mode a click sets the preview (green) and **TAKE** transitions.

@@ -63,12 +63,12 @@
     preview() { return this.s && this.s.preview_revision_id ? this.revs.get(this.s.preview_revision_id) || null : null; }
     live() { return this.s && this.s.live_revision_id ? this.revs.get(this.s.live_revision_id) || null : null; }
     ended() { return !this.s || ['ended', 'archived'].includes(this.s.status); }
-    canPreview() { return !this.ended() && C().can('admin', 'producer', 'editor'); }
+    canPreview() { return !this.ended() && C().can('admin', 'producer', 'editor', 'guest'); }
     isController() { return !!(this.s && C().user && this.s.controller_id === C().user.id); }
 
     /* ---------- the shared library ---------- */
     async library() {
-      const { h } = NS.ui, onlyApproved = !C().can('admin', 'producer');
+      const { h } = NS.ui, onlyApproved = !C().can('admin', 'producer', 'guest');   // producer-link guests produce this session like a producer
       const q = h('input', { type: 'search', id: 'dkGfxSearch', placeholder: 'Search the shared library', 'aria-label': 'Search', style: 'flex:1' });
       const appr = h('input', { type: 'checkbox', id: 'dkGfxApproved', checked: true, disabled: onlyApproved });   // approved first for everyone; producers may untick it
       const grid = h('div', { class: 'dk-gfx-lib', id: 'dkGfxLib' }), msg = h('p', { class: 'hint' }, 'Loading…');

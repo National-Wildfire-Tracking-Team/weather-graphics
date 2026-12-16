@@ -133,7 +133,7 @@ await P.page.$eval('[data-rp-air="bob-field"]', x => x.click());   // aria-disab
 await P.page.waitForTimeout(1500);
 check('a tap without control explains instead of switching OBS', !obs.requests.slice(before).some(t => /^Set|Trigger/.test(t)) && !(await P.page.$('dialog[open]')));
 
-check('only allowed OBS requests were made', obs.requests.every(t => /^(Get(Version|SceneList|SceneItemList|StudioModeEnabled|StreamStatus|RecordStatus)|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetSceneItemEnabled)$/.test(t)), [...new Set(obs.requests)]);
+check('only allowed OBS requests were made', obs.requests.every(t => /^(Get(Version|InputList|SceneList|SceneItemList|StudioModeEnabled|StreamStatus|RecordStatus)|SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetSceneItemEnabled)$/.test(t)), [...new Set(obs.requests)]);
 check('no script errors on the Deck or the bridge', !P.errs.length && !O.errs.length, P.errs.concat(O.errs));
 if (process.env.SHOTS) await P.page.screenshot({ path: process.env.SHOTS + '/deck-reporters.png' });
 await b.close();

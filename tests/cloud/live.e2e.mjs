@@ -218,7 +218,8 @@ check('admin: both left the pending list', !(await AD.page.isVisible(`[data-pend
 const PV = await computer('PV'); await PV.page.goto(SITE + 'index.html#/dashboard'); await PV.page.waitForSelector('#signInBtn', { timeout: 15000 });
 await PV.page.click('#signInBtn'); await PV.page.fill('#loginEmail', 'self.' + tag + '@test.nwtt.local'); await PV.page.fill('#loginPassword', PASSWORD);
 await PV.page.click('dialog[aria-label="Sign in"] button:has-text("Request access")'); await PV.page.waitForFunction(() => !/Requesting/.test(document.getElementById('loginMsg').textContent), null, { timeout: 15000 });
-check('Request access explains when self sign-up is turned off', /Self sign-up is turned off/.test(await PV.page.innerText('#loginMsg')), await PV.page.innerText('#loginMsg'));
+// Local config allows sign-ups (anonymous sign-ins for producer links need it), so Request access makes an account with no role.
+check('Request access gives a clear answer (self sign-up off, or an account waiting for approval)', /Self sign-up is turned off|waiting for an administrator/.test(await PV.page.innerText('#loginMsg')), await PV.page.innerText('#loginMsg'));
 await PV.page.fill('#loginEmail', U.outsider.email); await PV.page.fill('#loginPassword', PASSWORD); await confirmDlg(PV.page, 'Sign in'); await PV.page.waitForTimeout(1500);
 check('signed-in account without a role is told it is waiting for approval', /waiting for an administrator/.test(await PV.page.innerText('#loginMsg')), await PV.page.innerText('#loginMsg'));
 const ex2 = await PV.ev(async () => [(await NS.Cloud.client.from('projects').select('id')).data.length, (await NS.Cloud.client.rpc('gs_pending_accounts')).error ? 'denied' : 'allowed']);

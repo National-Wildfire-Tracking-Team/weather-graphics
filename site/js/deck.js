@@ -27,8 +27,15 @@
     NS.configUrl = '/config.json'; await NS.loadConfig();
     if (!sid) { put(el, h('div', { class: 'dk-signin' }, h('h1', {}, 'Producer Deck'), h('p', {}, 'Open the Deck from a session in Graphics Studio → Live Map (Open Producer Deck), or use its Deck URL.'))); return; }
     await C.init();
+    const code = NS.ProducerLinks && NS.ProducerLinks.codeFromHash();
+    // A producer link (#p=<code>): a team member or this session's guest goes straight in; anyone else types the passcode.
+    if (code && !(C.signedIn() && (!C.isGuest() || C.me.guest_session === sid))) return guestJoin(code);
     if (!C.signedIn()) return signIn();
     start();
+  }
+  function guestJoin(code) {
+    if (C.status === 'off') { put(el, h('div', { class: 'dk-signin' }, h('h1', {}, 'Producer Deck'), h('p', {}, 'The shared cloud is not configured for this site.'))); return; }
+    NS.ProducerLinks.joinForm(el, sid, code, r => { toast('Welcome, ' + (r.name || 'producer') + '. Take control when you are ready.', 'ok', 5000); start(); }, signIn);
   }
   function signIn() {
     const email = h('input', { type: 'email', id: 'dkEmail', autocomplete: 'username' }), pw = h('input', { type: 'password', id: 'dkPassword', autocomplete: 'current-password' }), msg = h('p', { class: 'hint', id: 'dkMsg' }, C.status === 'off' ? 'The shared cloud is not configured for this site.' : C.status === 'nomember' ? 'This account has no access yet: an administrator must approve it.' : C.status === 'offline' ? 'Cannot reach the shared cloud. Check the connection; this page retries when you sign in.' : '');
@@ -78,7 +85,7 @@
   }
   async function save(asNew) {
     const pr = profile, own = pr.owner === C.user.id;
-    if (!C.can('admin', 'producer', 'operator')) { toast('Only producers and map operators can save deck layouts.', 'err'); return; }
+    if (!C.can('admin', 'producer', 'operator')) { toast(C.isGuest() ? 'Layout changes stay on this screen: producer-link guests cannot save layouts to the team.' : 'Only producers and map operators can save deck layouts.', 'err'); return; }
     const row = { name: pr.config.name = pr.name, config: pr.config };
     const r = !asNew && own ? await C.client.from('deck_profiles').update(row).eq('id', pr.id).select().single() : await C.client.from('deck_profiles').insert(row).select().single();
     if (r.error) { toast('Layout not saved: ' + C.msg(r.error), 'err'); return; }
@@ -117,10 +124,12 @@
       h('span', { class: 'tag' + (sync.isController() ? ' ok' : '') , id: 'dkController' }, 'Control: ' + who(sync.session.controller_id)),
       !sync.ended() ? h('button', { class: 'btn sm' + (sync.isController() ? '' : ' primary'), id: 'dkControl', onclick: () => ctl(() => sync.isController() ? sync.release() : sync.acquire()) }, sync.isController() ? 'Release control' : 'Take control') : null,
       NS.Talkback && !sync.ended() ? NS.Talkback.button(sid, { id: 'dkTalk' }) : null,
+      C.isGuest() ? h('span', { class: 'tag', id: 'dkGuest', title: 'You joined with a producer link. It works until the producer turns it off, it expires or the session ends.' }, 'Guest producer: ' + (C.me.display_name || '')) : null,
       h('span', { class: 'sp' }), h('button', { class: 'btn sm dk-morebtn', 'aria-expanded': el.classList.contains('showsec') ? 'true' : 'false', onclick: () => { el.classList.toggle('showsec'); drawHead(); } }, el.classList.contains('showsec') ? 'Less ▴' : 'More ▾'),
       h('span', { class: 'dk-sec' }, psel,
       h('button', { class: 'btn sm' + (editing ? ' on' : ''), id: 'dkEdit', onclick: () => { editing = !editing; el.classList.toggle('editing', editing); drawAll(); } }, editing ? 'Done editing' : 'Edit layout'),
-      h('button', { class: 'btn sm', onclick: profileMenu }, 'Profiles…'), h('button', { class: 'btn sm', onclick: outputsMenu }, 'OBS URL…'), sync.obs ? h('button', { class: 'btn sm', id: 'dkObsLinks', onclick: () => NS.ObsRemote.manageDialog(sync.obs) }, 'OBS control…') : null,
+      h('button', { class: 'btn sm', onclick: profileMenu }, 'Profiles…'), C.isGuest() ? null : h('button', { class: 'btn sm', onclick: outputsMenu }, 'OBS URL…'), sync.obs && !C.isGuest() ? h('button', { class: 'btn sm', id: 'dkObsLinks', onclick: () => NS.ObsRemote.manageDialog(sync.obs) }, 'OBS control…') : null,
+      NS.ProducerLinks && !sync.ended() ? NS.ProducerLinks.button(sync.session, { id: 'dkProducerLink' }) : null,
       h('button', { class: 'btn sm', id: 'dkPvToggle', onclick: () => hooks().togglePreview() }, showPv ? 'Hide preview' : 'Show preview'),
       h('button', { class: 'btn sm', id: 'dkFullscreen', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }, title: 'Full screen' }, '⛶')));
   }
@@ -202,10 +211,11 @@
     if (!obsBox || !sync || !sync.obs) return;
     const o = sync.obs, b = o.bridge(), why = o.reason(), ctl = sync.isController(), can = !why && ctl && !sync.ended();
     const go = async (e, fn) => { const x = e.currentTarget; x.classList.add('busy'); try { await fn(); } catch (er) { toast(C.msg(er), 'err'); } finally { x.classList.remove('busy'); } };
-    const links = h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(o) }, o.bridges.length ? 'Links…' : 'Set up OBS remote control');
-    const design = h('a', { class: 'btn sm', id: 'dkObsScenes', href: '/#/live/' + sid + '/scenes', target: '_blank', rel: 'noopener', title: 'OBS scene designer: lay out cameras, the map, graphics, text and lower thirds, then send them to OBS' }, 'Scene designer…');
+    const guest = C.isGuest();   // producer-link guests switch scenes; setting up OBS links and scene designs stays with the team
+    const links = guest ? null : h('button', { class: 'btn sm', onclick: () => NS.ObsRemote.manageDialog(o) }, o.bridges.length ? 'Links…' : 'Set up OBS remote control');
+    const design = guest ? null : h('a', { class: 'btn sm', id: 'dkObsScenes', href: '/#/live/' + sid + '/scenes', target: '_blank', rel: 'noopener', title: 'OBS scene designer: lay out cameras, the map, graphics, text and lower thirds, then send them to OBS' }, 'Scene designer…');
     if (!o.loaded) { put(obsBox, h('h3', {}, 'OBS'), h('p', { class: 'hint' }, 'Loading…')); return; }
-    if (!o.bridges.length) { put(obsBox, h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'), links), h('p', { class: 'hint' }, 'Switch OBS scenes and cameras from here: set up a link and open it once on the OBS computer.')); return; }
+    if (!o.bridges.length) { put(obsBox, h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'), links), h('p', { class: 'hint' }, guest ? 'OBS is not connected to this broadcast yet. The team sets that up; the scenes appear here when it is.' : 'Switch OBS scenes and cameras from here: set up a link and open it once on the OBS computer.')); return; }
     const studio = o.studio(), prog = o.program(), pvw = o.preview(), sc = studio && pvw ? pvw : prog;
     put(obsBox,
       h('div', { class: 'lms-row' }, h('h3', { style: 'margin:0;flex:1' }, 'OBS'),

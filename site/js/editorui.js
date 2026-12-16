@@ -313,7 +313,16 @@
             sel([['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']], st.legendPos || 'br', v => { st.legendPos = v; ed.canvas.requestRenderAll(); ed.commit(); }, 'Legend position')),
           $('div', { class: 'hint' }, 'The map re-renders at the export resolution; the on-canvas image is a preview. Resizing the frame keeps the saved map extent.'));
       }
-      function chartSec(o) { return $('div', { class: 'sec' }, $('h4', {}, 'Chart data'), $('div', { class: 'btnrow' }, $('button', { class: 'btn primary', onclick: () => chartDialog(o.chartSpec.type, o) }, 'Edit data…'))); }
+      function chartSec(o) {
+        if (o.chartSpec.type === 'hydro') {   // river gauge hydrograph (gauges.js): data comes from NOAA NWPS, never typed in
+          const sp = o.chartSpec, n = (sp.obs || []).length, m = (sp.fcst || []).length;
+          return $('div', { class: 'sec' }, $('h4', {}, 'River gauge ' + (sp.lid || '')), $('div', { class: 'hint' }, n + ' observations · ' + m + ' forecast points' + (sp.now ? ' · latest ' + new Date(sp.now).toLocaleString() : '')),
+            $('div', { class: 'btnrow' }, $('button', { class: 'btn primary', id: 'gaugeRefresh', onclick: async e => { e.target.disabled = true; e.target.textContent = 'Refreshing…';
+              try { const s = await NS.refreshGauge(ed, o); toast('Gauge ' + s.lid + ' refreshed from NOAA NWPS' + (s.latest ? ': ' + NS.Charts.fmtV(s.latest.v) + ' ' + s.units : '') + '.', 'ok'); renderProps(); }
+              catch (er) { toast('Could not refresh the gauge: ' + er.message, 'err', 8000); e.target.disabled = false; e.target.textContent = 'Refresh gauge data'; } } }, 'Refresh gauge data')));
+        }
+        return $('div', { class: 'sec' }, $('h4', {}, 'Chart data'), $('div', { class: 'btnrow' }, $('button', { class: 'btn primary', onclick: () => chartDialog(o.chartSpec.type, o) }, 'Edit data…')));
+      }
 
       /* ---------- fields (template content) ---------- */
       function renderFields(pb) {

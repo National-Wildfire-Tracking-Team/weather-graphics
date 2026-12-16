@@ -22,6 +22,7 @@
   C.on = fn => { listeners.add(fn); return () => listeners.delete(fn); };
   C.role = () => (C.me && C.me.role) || null;
   C.can = (...roles) => roles.includes(C.role());
+  C.isGuest = () => C.role() === 'guest';   // a producer-link guest (producerlinks.js): one session only, no team account
   C.signedIn = () => !!(C.user && C.me && C.me.role);
 
   function loadLib() {
@@ -54,6 +55,7 @@
   };
   C.signIn = async (email, password) => { const r = await C.client.auth.signInWithPassword({ email: email.trim(), password }); if (r.error) throw r.error; C.user = r.data.user; await refreshMe(); emit(); return C.me; };
   C.sendLink = async email => { const r = await C.client.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } }); if (r.error) throw r.error; };
+  C.refresh = async () => { await refreshMe(); emit(); return C.me; };
   C.signOut = async () => { await C.client.auth.signOut(); C.user = null; C.me = null; C.status = 'signedout'; emit(); };
   /* Supabase errors carry Postgres messages written for people (see the migration); add context for the common ones. */
   C.msg = e => { const m = (e && (e.message || e.error_description)) || String(e); return /version_conflict/.test(m) ? 'Someone else changed this at the same time. The latest state has been loaded; check it and try again.' : /rate_limited/.test(m) ? 'Too many requests in a short time. Wait a moment and retry.' : /Failed to fetch|NetworkError|fetch failed/i.test(m) ? 'Cannot reach the shared cloud (offline?). Nothing was changed.' : m; };
@@ -63,7 +65,7 @@
     const el = h('div', { id: 'cloudChip', class: 'cloudchip' });
     const draw = () => {
       el.replaceChildren(); el.hidden = C.status === 'off';
-      const st = { loading: ['Cloud: connecting…', ''], offline: ['Cloud: offline', 'warn'], error: ['Cloud: error', 'err'], blocked: ['Cloud: disabled (unsafe key)', 'err'], signedout: ['Cloud: signed out', ''], nomember: ['Cloud: awaiting approval', 'warn'], ready: [(C.me && (C.me.display_name || C.me.email)) + ' · ' + ROLE_LABEL[C.role()], 'ok'] }[C.status] || ['', ''];
+      const st = { loading: ['Cloud: connecting…', ''], offline: ['Cloud: offline', 'warn'], error: ['Cloud: error', 'err'], blocked: ['Cloud: disabled (unsafe key)', 'err'], signedout: ['Cloud: signed out', ''], nomember: ['Cloud: awaiting approval', 'warn'], ready: [(C.me && (C.me.display_name || C.me.email)) + ' · ' + (ROLE_LABEL[C.role()] || (C.isGuest() ? 'Guest producer' : C.role())), 'ok'] }[C.status] || ['', ''];
       el.append(h('span', { class: 'tag ' + st[1], id: 'cloudStatus', title: C.error || '' }, st[0]));
       if (C.status === 'signedout' || C.status === 'nomember') el.append(h('button', { class: 'btn sm', id: 'signInBtn', onclick: () => C.signInDialog() }, C.status === 'nomember' ? 'Switch account' : 'Sign in'));
       if (C.status === 'ready' && C.can('admin') && C.pendingCount) el.append(h('a', { class: 'tag warn', id: 'pendingChip', href: '#/team', title: 'Accounts waiting for a role' }, C.pendingCount + ' pending approval'));

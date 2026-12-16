@@ -24,7 +24,7 @@
           const q = f.properties || {}, alert = p.id === 'nws-custom', title = alert ? String(q.event || '').toUpperCase() : q.lgTitle, fill = q.fill || q.color;
           if (!title || !fill) return;
           const key = (alert ? 'nws' : gi) + '|' + title + '|' + fill;
-          if (!out.has(key)) out.set(key, { title, sub: alert ? '' : (q.lgSub || ''), fill, stroke: q.stroke || fill, line: !!state.layers[p.id].outline, order: (alert ? 99000 : gi * 1000) + (alert ? alertRank(q.event) * 10 : +q.lgOrder || 0) });
+          if (!out.has(key)) out.set(key, { title, sub: alert ? '' : (q.lgSub || ''), fill, stroke: q.stroke || fill, dot: !!(p.style && p.style.kind === 'point'), line: !!state.layers[p.id].outline, order: (alert ? 99000 : gi * 1000) + (alert ? alertRank(q.event) * 10 : +q.lgOrder || 0) });
         });
         return;
       }
@@ -104,6 +104,8 @@
       if (e.line) {   // outline-only layer: a thick line swatch over a dark edge, like the map
         const ly = ry + sw / 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#0C1119'; ctx.lineWidth = 11 * k; ctx.beginPath(); ctx.moveTo(bx + pad + 4 * k, ly); ctx.lineTo(bx + pad + sw - 4 * k, ly); ctx.stroke();
         ctx.strokeStyle = e.stroke || e.fill; ctx.lineWidth = 7 * k; ctx.stroke(); ctx.lineCap = 'butt';
+      } else if (e.dot) {   // point layer (river gauges): a round dot with a dark edge, like the map
+        const r = sw * 0.36; ctx.beginPath(); ctx.arc(bx + pad + sw / 2, ry + sw / 2, r, 0, Math.PI * 2); ctx.fillStyle = e.fill; ctx.fill(); ctx.strokeStyle = '#0C1119'; ctx.lineWidth = Math.max(1, 3 * k); ctx.stroke();
       } else if (e.hatch) {   // SPC intensity: the same hatch as the map, white lines on the legend's dark box, thin white frame
         const x0 = bx + pad, n = e.hatch === 'spc-hatch-2' ? ['/'] : e.hatch === 'spc-hatch-3' ? ['\\', '/'] : ['\\'], st = sw / 3;
         ctx.save(); ctx.beginPath(); ctx.rect(x0, ry, sw, sw); ctx.clip(); ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(1, 2.5 * k);

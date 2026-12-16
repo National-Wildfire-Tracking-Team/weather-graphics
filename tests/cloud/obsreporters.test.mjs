@@ -26,7 +26,7 @@ r = await reps('nope'); check('an invalid link is refused', !r.error && r.data.o
 r = await reps(G.token); check('a graphics output link (not an OBS link) is refused', !r.error && r.data.ok === false && r.data.reason === 'invalid', r.data);
 r = await reps(T.token);
 check('without an SRT address: the reporters, but no address and no read login', !r.error && r.data.ok && r.data.srt === null && r.data.reader === null && r.data.reporters.length === 2, errOf(r) || r.data);
-check('only approved reporters, with their names', JSON.stringify(r.data.reporters) === JSON.stringify([{ name: 'bob-field', label: 'Bob' }, { name: 'jane-doe', label: 'Jane Doe' }]), r.data.reporters);
+check('only approved reporters, with their names (kind reporter)', JSON.stringify(r.data.reporters) === JSON.stringify([{ kind: 'reporter', name: 'bob-field', label: 'Bob' }, { kind: 'reporter', name: 'jane-doe', label: 'Jane Doe' }]), r.data.reporters);
 check('no read login was made yet', !(await admin.from('relay_readers').select('name').eq('token_id', T.id)).data.length);
 
 await admin.from('relay_config').update({ srt_host: 'relay.example.org', srt_port: 8890, srt_passphrase: null }).eq('id', true);

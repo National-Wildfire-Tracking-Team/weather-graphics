@@ -599,6 +599,14 @@
     },
     ...[[2025, '#FF9A3C'], [2024, '#FFD93B']].map(([y, col]) => burnScars(y, col)),
     evacZones(),
+    {
+      id: 'river-gauges', group: 'Rivers and flooding', name: 'River gauges (NWS flood categories)', mode: 'geojson', style: { color: '#4C9BFF', kind: 'point', perFeatureColor: true, size: 8 }, legend: true,
+      supplies: 'NWS river gauges coloured by flood category (action, minor, moderate, major), observed now or the highest category in the official forecast. Optional state filter; labels show the stage.',
+      attribution: 'NOAA / NWS National Water Prediction Service (river gauges)', updateFreq: 'Gauges report every 15-60 min; forecasts 1-4 times daily; refresh manually', staleAfter: 3 * 3600000,
+      limitations: 'Only gauges with NWS flood categories are coloured. Observed stages can be provisional. Make a graphic from Weather data → River Gauges to choose the state and observed/forecast. Snapshot is frozen when fetched; press Refresh to update.',
+      describe: d => d && d.meta ? (d.meta.source === 'forecast' ? 'Highest forecast category' : 'Observed') + (d.meta.state ? ' · ' + d.meta.state : '') + ' · ' + d.features.length + ' gauges' : 'River gauges',
+      async fetch(cfg) { if (!NS.Gauges) throw new Error('River gauge reader not loaded.'); return NS.Gauges.mapData(cfg || {}); }
+    },
     /* Radar: NOAA MRMS from AWS Open Data (js/mrms.js), no longer IEM. 'radar-nexrad' keeps its id so saved graphics keep their layer. */
     ...[['radar-nexrad', 'reflectivity', 'Radar reflectivity (MRMS)'], ['radar-mrms-rate', 'precipRate', 'Precipitation rate (MRMS)'], ['radar-mrms-qpe1h', 'qpe1h', '1-hour rainfall (MRMS)'],
       ['radar-mrms-qpe3h', 'qpe3h', '3-hour rainfall (MRMS)'], ['radar-mrms-qpe24h', 'qpe24h', 'Total rainfall, 24 hours (MRMS)'], ['radar-mrms-qpe72h', 'qpe72h', 'Storm total rainfall, 72 hours (MRMS)']].map(([id, prod, name]) => ({
