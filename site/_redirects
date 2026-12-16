@@ -16,3 +16,5 @@
 /talk/*  /talk.html  200
 # Field reporter sign-up (reporter.js): /reporter#j=<join code>.
 /reporter  /reporter.html  200
+# Host links (host.js): /host#h=<code> — camera to the relay over WebRTC, talkback.
+/host  /host.html  200

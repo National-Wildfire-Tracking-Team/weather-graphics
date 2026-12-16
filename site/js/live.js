@@ -335,7 +335,7 @@
     try { if (!CP().members.size) await CP().loadMembers(); await load(); await draw(); }
     catch (e) { root.replaceChildren(h('a', { class: 'btn sm', href: '#/live' }, '← Sessions'), h('div', { class: 'empty' }, C.msg(e))); return h('div', { class: 'live', id: 'liveSession' }, root); }
     const map = NS.config.sentinelUrl && NS.config.sentinelUrl !== 'off' ? L.mapPanel(id) : null;   // Sentinel's embedded map control: only when config.json sets sentinelUrl (the Live Map tab replaces it)
-    const field = typeof RTCPeerConnection === 'function' ? L.reportersPanel() : null;
+    const field = typeof RTCPeerConnection === 'function' ? L.reportersPanel({ session: id }) : null;
     const page = h('div', { class: 'live', id: 'liveSession' }, root, map ? map.box : null, field ? field.box : null, lower);
     /* Lifecycle. The router can build a view and then discard it (a newer navigation won), so a console only starts
        Realtime and polling once its own root is actually on the page, never touches another console instance, and

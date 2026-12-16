@@ -10,10 +10,13 @@
   const P = NS.ProducerLinks = {};
   const HOURS = [[4, '4 hours'], [12, '12 hours'], [24, '24 hours'], [72, '3 days']];
   P.url = (sid, code) => location.origin + '/live-map/control/' + sid + '#p=' + code;
+  // Host links open the host page (camera to the relay, talkback): /host#h=<code>.
+  P.hostUrl = code => location.origin + (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/host.html' : '/host') + '#h=' + code;
   P.codeFromHash = () => { const m = /(?:^#|&)p=([0-9a-f]{32})\b/i.exec(location.hash || ''); return m ? m[1].toLowerCase() : null; };
   const fmt = t => t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
   const toast = (m, t) => (NS.ui.toast || (() => {}))(m, t);
   const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast(what + ' copied.', 'ok'); } catch (e) { NS.ui.prompt('Copy ' + what, text); } };
+  P.hostMessage = (title, url, pass, hours) => 'Be on camera for "' + title + '" (NWTT)\n' + url + '\nPasscode: ' + pass + '\nOpen the link in Chrome or Edge on a computer with a camera, type the passcode and your name, then pick your camera and microphone. Use headphones. ' + (hours ? 'Works for ' + hours + '.' : '');
   P.message = (title, url, pass, hours) => 'Produce "' + title + '" for NWTT\n' + url + '\nPasscode: ' + pass + '\nOpen the link in Chrome or Edge, type the passcode and your name. ' + (hours ? 'Works for ' + hours + '.' : '');
 
   /* ---------- the producer's side: make, list, revoke ---------- */
@@ -21,6 +24,8 @@
     const sid = session.id, title = session.title || 'this broadcast';
     const list = h('div', { id: 'plList' }), made = h('div', { id: 'plMade' });
     const label = h('input', { type: 'text', id: 'plLabel', placeholder: 'Who is it for? e.g. Sam (remote producer)', maxlength: 80, style: 'width:100%' });
+    const kind = h('select', { id: 'plKind', 'aria-label': 'Link for', onchange: () => { label.placeholder = kind.value === 'host' ? 'Who is it for? e.g. Dana (co-host)' : 'Who is it for? e.g. Sam (remote producer)'; } },
+      h('option', { value: 'producer' }, 'Producer (runs the show)'), h('option', { value: 'host' }, 'Host (on camera)'));
     const hours = h('select', { id: 'plHours', 'aria-label': 'Link lasts' }, HOURS.map(([v, t]) => h('option', { value: v, selected: v === 12 }, t)));
     const max = h('select', { id: 'plMax', 'aria-label': 'People per link' }, [1, 2, 3, 5, 10].map(v => h('option', { value: v, selected: v === 1 }, v + (v === 1 ? ' person' : ' people'))));
     const pass = h('input', { type: 'text', id: 'plPass', placeholder: 'Passcode (blank = 6 random digits)', maxlength: 64, autocomplete: 'off', style: 'width:100%' });
@@ -28,15 +33,16 @@
       const r = await C.client.rpc('gs_producer_links', { p_session: sid });
       if (r.error) { list.replaceChildren(h('p', { class: 'hint err' }, C.msg(r.error))); return; }
       const rows = r.data || [];
-      if (!rows.length) { list.replaceChildren(h('p', { class: 'hint' }, 'No producer links yet.')); return; }
+      if (!rows.length) { list.replaceChildren(h('p', { class: 'hint' }, 'No links yet.')); return; }
+      const seen = (l, g) => l.kind === 'host' ? (g.last_publish ? 'camera seen by the relay ' + fmt(g.last_publish) : 'camera not on yet') : (g.last_seen ? 'seen ' + fmt(g.last_seen) : 'joined ' + fmt(g.joined_at));
       list.replaceChildren(h('table', { class: 'tbl', style: 'width:100%' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Link'), h('th', {}, 'Status'), h('th', {}, 'Who is using it'), h('th', {}, ''))),
         h('tbody', {}, rows.map(l => h('tr', { 'data-link': l.id },
-          h('td', {}, h('b', {}, l.label), h('div', { class: 'hint' }, 'by ' + (l.by || 'a producer') + ' · ' + fmt(l.created_at))),
+          h('td', {}, h('span', { class: 'tag', style: 'margin-right:6px' }, l.kind === 'host' ? 'HOST' : 'PRODUCER'), h('b', {}, l.label), h('div', { class: 'hint' }, 'by ' + (l.by || 'a producer') + ' · ' + fmt(l.created_at))),
           h('td', {}, l.active ? h('span', { class: 'tag ok' }, 'on until ' + fmt(l.expires_at)) : h('span', { class: 'tag' }, l.revoked_at ? 'turned off' : 'expired'),
             l.failed_attempts ? h('div', { class: 'hint' }, l.failed_attempts + ' wrong passcode' + (l.failed_attempts === 1 ? '' : 's')) : null),
           h('td', {}, l.guests.length ? l.guests.map(g => h('div', { class: 'row', style: 'gap:6px;align-items:center' },
-              h('span', {}, g.name + (g.controller ? ' · in control' : '')), h('span', { class: 'hint' }, g.last_seen ? 'seen ' + fmt(g.last_seen) : 'joined ' + fmt(g.joined_at)),
+              h('span', {}, g.name + (g.controller ? ' · in control' : '')), h('span', { class: 'hint' }, seen(l, g)),
               l.active ? h('button', { class: 'btn sm', title: 'Take this person off the broadcast', onclick: async () => {
                 if (!(await NS.ui.confirm('Remove ' + g.name, g.name + ' loses access to this broadcast right away' + (g.controller ? ' and control is freed' : '') + '. They can rejoin with the passcode while the link is on; turn the link off to stop that.', 'Remove', true))) return;
                 const x = await C.client.rpc('gs_producer_link_revoke', { p_link: l.id, p_user: g.user_id }); x.error ? toast(C.msg(x.error), 'err') : toast(g.name + ' removed.', 'ok'); draw(); } }, 'Remove') : null))
@@ -47,12 +53,15 @@
     };
     const create = h('button', { class: 'btn primary', id: 'plCreate', onclick: async () => {
       create.disabled = true;
-      const r = await C.client.rpc('gs_producer_link_create', { p_session: sid, p_label: label.value, p_hours: +hours.value, p_passcode: pass.value || null, p_max_guests: +max.value });
+      const k = kind.value;
+      const r = await C.client.rpc('gs_producer_link_create', { p_session: sid, p_label: label.value, p_hours: +hours.value, p_passcode: pass.value || null, p_max_guests: +max.value, p_kind: k });
       create.disabled = false;
       if (r.error) { toast(C.msg(r.error), 'err'); return; }
-      const url = P.url(sid, r.data.code), hrs = hours.selectedOptions[0].textContent, msg = P.message(title, url, r.data.passcode, hrs);
+      const url = k === 'host' ? P.hostUrl(r.data.code) : P.url(sid, r.data.code), hrs = hours.selectedOptions[0].textContent;
+      const msg = (k === 'host' ? P.hostMessage : P.message)(title, url, r.data.passcode, hrs);
       made.replaceChildren(h('div', { class: 'card', style: 'padding:12px;margin:10px 0;border:1px solid var(--ok,#3c9);border-radius:6px' },
-        h('b', {}, 'Send these two things to ' + (r.data.label || 'the producer') + '. They are shown only now.'),
+        h('b', {}, 'Send these two things to ' + (r.data.label || (k === 'host' ? 'the host' : 'the producer')) + '. They are shown only now.'),
+        k === 'host' ? h('p', { class: 'hint', id: 'plHostNote' }, 'Their camera reaches OBS by itself: the OBS dock adds a hidden "Host · <name>" source (Field reporter sources card) once they are on. Put it in a scene, or use Put on air in the Deck\'s Field reporters panel.') : null,
         h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, h('input', { type: 'text', readonly: true, value: url, id: 'plUrl', style: 'flex:1;font-family:monospace', onclick: e => e.target.select() }), h('button', { class: 'btn sm', onclick: () => copy(url, 'Link') }, 'Copy link')),
         h('div', { class: 'row', style: 'gap:8px;margin-top:6px;align-items:center' }, h('span', {}, 'Passcode:'), h('code', { id: 'plPasscode', style: 'font-size:22px;letter-spacing:2px' }, r.data.passcode), h('button', { class: 'btn sm', onclick: () => copy(r.data.passcode, 'Passcode') }, 'Copy passcode')),
         h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, h('button', { class: 'btn sm primary', id: 'plCopyAll', onclick: () => copy(msg, 'Link and passcode') }, 'Copy both as a message')),
@@ -61,10 +70,11 @@
     } }, 'Make link');
     const body = h('div', { style: 'max-width:760px' },
       h('p', { class: 'hint' }, 'Anyone with the link and passcode can produce "' + title + '" from a browser: take control, run the live map, switch OBS scenes, take graphics from the shared library live and use talkback. No account needed. They cannot end the session, add members, change OBS setups, make links or see the team list. Every action is logged with their name.'),
-      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, h('div', { style: 'flex:2;min-width:240px' }, label), h('div', { style: 'flex:1;min-width:200px' }, pass), hours, max, create),
+      h('p', { class: 'hint' }, 'Host links are for the people on camera: they open the link on a computer with a camera, type the passcode and their name, and their camera and microphone go to the relay and into OBS. They also get talkback with the crew. A host cannot control anything.'),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, kind, h('div', { style: 'flex:2;min-width:240px' }, label), h('div', { style: 'flex:1;min-width:200px' }, pass), hours, max, create),
       made, h('h4', {}, 'Links for this session'), list);
     draw();
-    await NS.ui.dialog('Producer links', body, [{ label: 'Close', value: null }], { width: 'min(820px,96vw)', focus: true });
+    await NS.ui.dialog('Producer and host links', body, [{ label: 'Close', value: null }], { width: 'min(820px,96vw)', focus: true });
   };
   P.button = (session, attrs) => C.can && C.can('admin', 'producer') ? h('button', Object.assign({ class: 'btn sm', title: 'Let someone produce this broadcast with a link and a passcode (no account)', onclick: () => P.dialog(session) }, attrs || {}), 'Producer link…') : null;
 

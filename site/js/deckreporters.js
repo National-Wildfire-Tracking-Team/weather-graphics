@@ -76,7 +76,7 @@
       panel.refresh();
     }
 
-    const panel = NS.Reporters.panel({ id: 'dkReporters', compact: true, extra(rep) {
+    const panel = NS.Reporters.panel({ id: 'dkReporters', compact: true, session: sync.id, extra(rep) {
       const btn = h('button', { class: 'btn sm primary dk-rp-air', 'data-rp-air': rep.name }, 'Put on air'), note = h('div', { class: 'hint dk-rp-note' });
       const link = h('button', { class: 'btn sm', 'data-rp-link': rep.name, title: 'Which OBS source is this reporter', onclick: () => pickSource(rep) }, 'OBS source…');
       let state = 'offline';

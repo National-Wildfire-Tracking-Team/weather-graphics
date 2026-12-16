@@ -375,18 +375,21 @@
   // The same match as the Producer Deck (deckreporters.js): a source whose name contains the stream name or display name.
   const repMatch = (rep, scenes) => { const keys = [rnorm(rep.name), rnorm(rep.label)].filter(k => k.length >= 3);
     for (const sc of scenes || []) for (const it of sc.items || []) if (keys.some(k => rnorm(it.name).includes(k))) return { scene: sc.name, source: it.name }; return null; };
-  const repSourceName = rep => 'Reporter · ' + rep.label + (rnorm(rep.label).length < 3 ? ' (' + rep.name + ')' : '');
+  const repSourceName = rep => (rep.kind === 'host' ? 'Host · ' : 'Reporter · ') + rep.label + (rnorm(rep.label).length < 3 ? ' (' + rep.name + ')' : '');
   // The relay refuses reads without its SRT passphrase (MediaMTX srtReadPassphrase); ffmpeg URL-decodes passphrase and streamid.
   const srtUrl = (rep, srt, user, pass) => 'srt://' + srt.host + ':' + srt.port + '?streamid=read:' + rep.name + ':' + user + ':' + pass +
     '&passphrase=' + encodeURIComponent(srt.passphrase || '') + '&latency=' + (srt.latency_ms || 2000) * 1000 + '&mode=caller';
   B.rep = { reporters: [], srt: null, user: null, at: 0, busy: false, error: '', note: '', dismissed: '', stale: [] };
   function repMissing() { const st = B.state; return st ? B.rep.reporters.filter(r => !repMatch(r, st.scenes)) : []; }
   // Where new reporter sources go: the scene that already has reporter sources, else a correspondent / reporter scene, else a new one.
-  function repScene() {
-    const sc = (B.state && B.state.scenes) || [], has = B.rep.reporters.map(r => repMatch(r, sc)).filter(Boolean);
+  // Hosts (host links, kind 'host') get their own scene the same way: one with host sources, else a "host" scene, else NWTT Hosts.
+  function repScene(kind) {
+    const host = kind === 'host', sc = (B.state && B.state.scenes) || [];
+    const has = B.rep.reporters.filter(r => (r.kind === 'host') === host).map(r => repMatch(r, sc)).filter(Boolean);
     if (has.length) return { name: has[0].scene, create: false };
-    const c = sc.find(x => /correspondent|field reporter/i.test(x.name)); if (c) return { name: c.name, create: false };
-    return { name: 'NWTT Field Reporters', create: !sc.some(x => x.name === 'NWTT Field Reporters') };
+    const c = sc.find(x => host ? /\bhosts?\b/i.test(x.name) : /correspondent|field reporter/i.test(x.name)); if (c) return { name: c.name, create: false };
+    const nm = host ? 'NWTT Hosts' : 'NWTT Field Reporters';
+    return { name: nm, create: !sc.some(x => x.name === nm) };
   }
   async function checkReporters(newLogin) {
     if (!client || B.server !== 'connected') return null;
@@ -405,7 +408,7 @@
     const R = B.rep, out = []; if (B.obs !== 'connected' || !R.srt || !R.user) return out;
     const pass = readers()[R.user];
     for (const i of ((await req('GetInputList')).inputs || [])) {
-      if (!owned.has(i.inputName) || !/^Reporter · /.test(i.inputName)) continue;
+      if (!owned.has(i.inputName) || !/^(Reporter|Host) · /.test(i.inputName)) continue;
       const cur = ((await req('GetInputSettings', { inputName: i.inputName })).inputSettings || {}).input || '';
       const m = /streamid=read:([a-z0-9-]+):([a-z0-9-]+):/.exec(cur); if (!m || m[2] !== R.user) continue;
       const rp = R.reporters.find(x => x.name === m[1]);
@@ -432,17 +435,18 @@
       if (!missing.length) { entry.ok = true; entry.what = fixed ? 'Updated ' + fixed + ' field reporter source' + (fixed === 1 ? '' : 's') + ' in OBS' : 'Field reporter sources already in OBS'; R.note = fixed ? entry.what : R.note; return; }
       const vs = await req('GetVideoSettings'), W = vs.baseWidth || 1920, H = vs.baseHeight || 1080;
       const inputNames = new Set(((await req('GetInputList')).inputs || []).map(i => i.inputName));
-      const target = repScene();
-      if (target.create) await req('CreateScene', { sceneName: target.name });
-      const added = [];
+      const targets = {}, added = [];
       for (const rp of missing) {
+        const k = rp.kind === 'host' ? 'host' : 'reporter';
+        if (!targets[k]) { targets[k] = repScene(k); if (targets[k].create) await req('CreateScene', { sceneName: targets[k].name }); }
+        const target = targets[k];
         const name = uniq(repSourceName(rp), inputNames);
         const id = (await req('CreateInput', { sceneName: target.name, inputName: name, inputKind: 'ffmpeg_source', sceneItemEnabled: false,
           inputSettings: { is_local_file: false, input: srtUrl(rp, R.srt, R.user, pass), restart_on_activate: true, hw_decode: true, buffering_mb: 2, reconnect_delay_sec: 5 } })).sceneItemId;
         inputNames.add(name); own(name); added.push(name);
         await req('SetSceneItemTransform', { sceneName: target.name, sceneItemId: id, sceneItemTransform: { positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: W, boundsHeight: H, rotation: 0 } });
       }
-      entry.ok = true; entry.what = 'Added ' + added.length + ' field reporter source' + (added.length === 1 ? '' : 's') + ' to "' + target.name + '" (hidden): ' + added.join(', ') + (fixed ? '; updated ' + fixed + ' existing' : '');
+      entry.ok = true; entry.what = 'Added ' + added.length + ' source' + (added.length === 1 ? '' : 's') + ' to "' + Object.values(targets).map(t => t.name).join('" and "') + '" (hidden): ' + added.join(', ') + (fixed ? '; updated ' + fixed + ' existing' : '');
       R.note = entry.what;
     } catch (e) { entry.ok = false; entry.error = e.message; R.error = e.message; }
     finally { R.busy = false; refreshObs(); pushSoon(); draw(); }
@@ -461,9 +465,9 @@
     if (!miss.length) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="ok">Field reporters: all ' + R.reporters.length + ' have a source in OBS ✓' + (R.note ? ' · ' + esc(R.note) : '') + '</span></div>';
     if (!R.srt) return '<div class="card" id="obsbReporters"><b>' + miss.length + ' field reporter' + (miss.length === 1 ? ' has' : 's have') + ' no source in OBS</b><span class="sub" id="obsbRepState" data-state="no-srt">' + miss.map(r => esc(r.label)).join(', ') + '. They can\'t be added here until an administrator sets the relay\'s SRT address and passphrase (Graphics Studio → Relay settings…).</span></div>';
     if (R.dismissed === key && !R.busy) return '<div class="card" id="obsbReporters"><span class="sub" id="obsbRepState" data-state="dismissed">Field reporters: ' + miss.length + ' without an OBS source. <button id="obsbRepShow">Show</button></span></div>';
-    const tgt = repScene();
+    const tgt = { name: [...new Set(miss.map(r => repScene(r.kind).name))].join('" / "'), create: miss.some(r => repScene(r.kind).create) };
     return '<div class="card build" id="obsbReporters"><b id="obsbRepState" data-state="missing">' + miss.length + ' field reporter' + (miss.length === 1 ? ' needs' : 's need') + ' a source in OBS</b>' +
-      '<ul class="scenes">' + miss.map(r => '<li>' + esc(r.label) + ' <span class="sub">→ "' + esc(repSourceName(r)) + '"</span></li>').join('') + '</ul>' +
+      '<ul class="scenes">' + miss.map(r => '<li>' + (r.kind === 'host' ? 'Host: ' : '') + esc(r.label) + ' <span class="sub">→ "' + esc(repSourceName(r)) + '"</span></li>').join('') + '</ul>' +
       (stale.length ? '<p class="hint">Also updates ' + stale.length + ' existing reporter source' + (stale.length === 1 ? '' : 's') + ' whose relay address changed.</p>' : '') +
       '<p class="hint">Adds one hidden Media Source per reporter to "' + esc(tgt.name) + '"' + (tgt.create ? ' (a new scene)' : '') + ', reading their feed from the relay with this OBS computer\'s own read login. Producers then put a reporter on air from the Producer Deck. Nothing else in OBS changes.</p>' +
       (R.error ? '<p class="hint" style="color:#ffb4a8">' + esc(R.error) + '</p>' : '') +

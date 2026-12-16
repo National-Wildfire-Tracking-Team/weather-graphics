@@ -33,7 +33,7 @@
       const sound = h('button', { class: 'btn sm', title: 'Listen to this reporter (in this browser only)', onclick: () => { video.muted = !video.muted; sound.textContent = video.muted ? 'Unmute' : 'Mute'; } }, 'Unmute');
       const extra = opts.extra ? opts.extra(rep) : null;
       const el = h('div', { class: 'reportertile', 'data-reporter': rep.name }, video,
-        h('div', { class: 'row', style: 'justify-content:space-between;margin-top:6px' }, h('b', {}, rep.label || rep.name), status),
+        h('div', { class: 'row', style: 'justify-content:space-between;margin-top:6px' }, h('b', {}, (rep.kind === 'host' ? 'Host · ' : '') + (rep.label || rep.name)), status),
         h('div', { class: 'row', style: 'justify-content:space-between' }, stats, sound), extra ? extra.el : null);
       const t = { rep, el, video, status, stats, extra, pc: null, timer: null, statTimer: null, lastBytes: 0, lastAt: 0 };
       const set = (txt, cls) => { status.textContent = txt; status.className = 'tag ' + (cls || ''); status.dataset.state = txt; if (extra) try { extra.update(txt); } catch (e) {} };
@@ -159,6 +159,8 @@
       if (r.error) { note.textContent = /gs_relay_preview|schema cache|function/i.test(r.error.message || '') ? 'Field reporter previews are not set up yet.' : C.msg(r.error); return; }
       if (!r.data) { note.textContent = 'Field reporter relay not configured yet (an administrator sets it after deploying the relay).'; return; }
       const changed = !cfg || cfg.whep_base !== r.data.whep_base || cfg.user !== r.data.user || cfg.pass !== r.data.pass; cfg = r.data;
+      // Hosts (host links) belong to one session: show only this session's, and say they are hosts.
+      cfg.reporters = (cfg.reporters || []).filter(x => x.kind !== 'host' || (opts.session && x.session_id === opts.session));
       note.textContent = cfg.reporters.length ? 'Live previews from the field (about a second behind). Unmute to listen. OBS takes reporters from the relay, not from here.' : 'No field reporters yet. ' + (C.can('admin', 'producer') ? 'Open Reporters… and send the join link to a reporter.' : 'A producer adds them (Reporters…).');
       if (C.can('admin', 'producer')) C.client.rpc('gs_reporters_admin').then(a => { const n = a.data ? a.data.reporters.filter(x => x.status === 'pending').length : 0, b = box.querySelector('#reportersManage');
         if (b) { b.textContent = n ? 'Reporters… (' + n + ' waiting)' : 'Reporters…'; b.classList.toggle('primary', !!n); } }).catch(() => {});

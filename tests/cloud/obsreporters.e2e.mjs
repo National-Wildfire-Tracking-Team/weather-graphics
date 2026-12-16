@@ -4,7 +4,8 @@
    OBS is simulated (fakeobs.mjs). Needs the local Supabase stack and the static site on :8765. Run: node obsreporters.e2e.mjs */
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { existsSync } from 'node:fs';
-import { users, admin, URL_, ANON, check, summary } from './env.mjs';
+import { createHash } from 'node:crypto';
+import { users, admin, anonClient, URL_, ANON, check, summary } from './env.mjs';
 import { obs, OBS_PW, fakeObs } from './fakeobs.mjs';
 const SITE = process.env.SITE || 'http://localhost:8765/';
 const CHROME = process.env.CHROME || ['/opt/pw-browsers/chromium-1194/chrome-linux/chrome', '/opt/pw-browsers/chromium'].find(p => existsSync(p));
@@ -101,6 +102,25 @@ check('Update in OBS: the card turns to "all have a source"', await until(O, () 
 const up = ['Jane Doe', 'Sam Ridge', 'Kim Lee'].map(n => parse(input('Reporter · ' + n).settings.input));
 check('every source this bridge made now has the new passphrase and the same working read login', up.every(x => x && x.passphrase === 'new-pass-1234' && x.user === K.user && x.pass === K.pass) && await auth(K.user, K.pass, 'jane-doe') === true, up.map(x => x && x.passphrase));
 check('the hand-made source is still untouched after the update', input('Reporter · Bob Field').settings.input.endsWith('handmade'));
+
+// ---------- a host joins this session from a host link (another session has a host too): the dock adds "Host · <name>" ----------
+const mtx = k => 'sha256:' + createHash('sha256').update(k).digest('base64');
+async function hostJoin(sid, name) {
+  const l = (await U.producer.c.rpc('gs_producer_link_create', { p_session: sid, p_kind: 'host' })).data, c = anonClient(); await c.auth.signInAnonymously();
+  return (await c.rpc('gs_host_link_redeem', { p_code: l.code, p_passcode: l.passcode, p_name: name, p_key_hash: mtx(name + tag) })).data;
+}
+const S9 = (await U.producer.c.rpc('bc_create_session', { p_title: 'Other show ' + tag, p_type: 'severe' })).data;
+const HJ = await hostJoin(S.id, 'Dana Cole'); await hostJoin(S9.id, 'Other Host');
+await O.reload(); await until(O, () => window.__nwttObsBridge.server === 'connected');
+check('a host of this session is offered as a host source in "NWTT Hosts" (not another session\'s host)', await until(O, () => {
+  const s = document.querySelector('#obsbRepState'), t = document.querySelector('#obsbReporters') && document.querySelector('#obsbReporters').textContent;
+  return s && s.dataset.state === 'missing' && /Host · Dana Cole/.test(t) && /NWTT Hosts/.test(t) && !/Other Host/.test(t); }, null, 30000), await O.textContent('#obsbReporters').catch(() => ''));
+await O.click('#obsbRepAdd');
+await until(O, () => document.querySelector('#obsbRepState') && document.querySelector('#obsbRepState').dataset.state === 'ok', null, 20000);
+const HS = input('Host · Dana Cole'), HSC = sceneOf('Host · Dana Cole'), HP = parse(HS && HS.settings.input);
+check('"Host · Dana Cole" was added, hidden, to a new "NWTT Hosts" scene', !!HS && HSC && HSC.sceneName === 'NWTT Hosts' && HSC.items.find(i => i.sourceName === 'Host · Dana Cole').sceneItemEnabled === false, { scene: HSC && HSC.sceneName });
+check('…reading the host\'s stream from the relay with this bridge\'s login and the relay passphrase', HP && HP.stream === HJ.stream && HP.user === K.user && HP.passphrase === 'new-pass-1234' && await auth(HP.user, HP.pass, HJ.stream) === true, HP);
+check('the reporter sources stayed in "07 — Correspondent"', sceneOf('Reporter · Jane Doe').sceneName === '07 — Correspondent');
 
 // ---------- the relay's SRT address is not set: the dock says so and offers nothing ----------
 await admin.from('relay_config').update({ srt_host: null }).eq('id', true);
