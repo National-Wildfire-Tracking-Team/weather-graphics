@@ -107,8 +107,8 @@
     return [...new Set(on.flatMap(l => l.events))];
   };
   /* GeoJSON for the selected alert types: polygon alerts as issued, zone-based alerts from NWS zone shapes (cached by
-     providers.js). If a nationwide "all alerts" selection needs too many zones, only polygon alerts are drawn and the
-     note says so. */
+     providers.js). The Live Map allows up to 3000 zones (cached after the first load); beyond that the most important
+     alerts' zones are drawn and the note says how many were left out. */
   let alertBuild = { key: null, p: null };
   D.alertFeatures = function (events, now) {
     const list = D.activeAlerts(now).filter(a => !events || events.includes(a.event));
@@ -121,7 +121,7 @@
       let notes = [], extra = [];
       if (zoned.length) {
         try {
-          const fc = await NS.NWS.build(zoned, { scheme: 'official' });
+          const fc = await NS.NWS.build(zoned, { scheme: 'official', maxZones: 3000, partial: true });
           extra = fc.features.map(f => { const a = zoned.find(z => z.event === f.properties.event && z.sent === f.properties.sent && z.areaDesc === f.properties.areaDesc);
             return { type: 'Feature', geometry: f.geometry, properties: { id: a ? a.id : '', event: f.properties.event, color: color(f.properties), rank: rank(f.properties.event), expires: f.properties.expires, headline: f.properties.headline, zone: true } }; });
           notes = fc.notes || [];

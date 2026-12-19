@@ -96,8 +96,15 @@
           const l = byZone.get(u) || byZone.set(u, new Map()).get(u); if (!l.has(a.event)) l.set(a.event, a);
         });
       });
-      const urls = Array.from(byZone.keys());
-      if (urls.length > MAX_ZONES) throw new Error(urls.length + ' alert areas are too many to draw (limit ' + MAX_ZONES + '). Narrow the selection with a state filter.');
+      let urls = Array.from(byZone.keys());
+      const max = f.maxZones || MAX_ZONES;
+      if (urls.length > max) {
+        if (!f.partial) throw new Error(urls.length + ' alert areas are too many to draw (limit ' + max + '). Narrow the selection with a state filter.');
+        // Keep the most important alerts' zones (emergencies/warnings before watches/advisories), say how many were left out.
+        const top = u => Math.max(...Array.from(byZone.get(u).keys()).map(alertRank));
+        urls = urls.map((u, i) => [u, top(u), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, max).map(x => x[0]);
+        notes.push((byZone.size - max) + ' lower-priority alert areas not drawn (limit ' + max + ').');
+      }
       let done = 0, failed = 0, next = 0;
       const worker = async () => {
         while (next < urls.length) {
