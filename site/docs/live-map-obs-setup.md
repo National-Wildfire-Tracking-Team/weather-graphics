@@ -82,7 +82,7 @@ The URL looks like `https://<studio address>/broadcast/live-map/<session>#t=<tok
 
 ### 2.6 Producer Deck (optional, Producer)
 
-- [ ] **Open Producer Deck** (or **Copy Deck URL** for a tablet / second screen) and sign in.
+- [ ] **Deck** in the Studio header (or **More → Copy Deck URL** for a tablet / second screen) and sign in.
 - [ ] Pick a profile (**Severe Weather**, **Wildfire**, **Hurricane**, **Winter Weather**, **General Disaster Coverage**).
 - [ ] Stay in **Preview** mode until you mean to change air; **Live** mode changes the on-air map directly.
 

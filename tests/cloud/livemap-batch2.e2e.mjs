@@ -19,6 +19,7 @@ await until(() => NS.LiveMap.debug && NS.LiveMap.debug.sync.previewVersion >= 1,
 const pv = () => NS.LiveMap.debug.pv;
 
 // ---- satellite products from NASA GIBS (GOES-East RGBs, GOES-West)
+await p.evaluate(() => document.querySelectorAll('#lmsLeft details').forEach(d => { d.open = true; })); await p.waitForTimeout(300);   // less-used sections start folded; an opened one stays open
 await p.check('input[data-layer="satellite"]'); await until(() => NS.LiveMap.debug.sync.preview.layers.satellite.on && NS.LiveMap.debug.pv.map.getSource('lm-sat'), null, 40000);
 for (const prod of ['airmass', 'firetemp', 'geocolorW']) {
   await p.evaluate(v => { const sel = [...document.querySelectorAll('#lmsLeft select, select')].find(x => [...x.options].some(o => o.value === v)); sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }, prod);

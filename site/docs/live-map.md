@@ -7,7 +7,7 @@ There are three screens, all tied to one broadcast session on the server:
 | Screen | Where | Who |
 |---|---|---|
 | **Live Map Studio** | Graphics Studio → **Live Map** → a session (`#/live/<session>`) | Producers and map operators |
-| **Producer Deck** | **Open Producer Deck** in the Studio, or its URL: `/studio/live-map/control/<session>` | Producers and map operators, any device |
+| **Producer Deck** | **Deck** in the Studio header, or its URL: `/studio/live-map/control/<session>` | Producers and map operators, any device |
 | **Broadcast output** | `/broadcast/live-map/<session>#t=<token>` in an OBS Browser Source | OBS, no account |
 
 Each session's graphics console (Preview → Take Live of Graphics Studio graphics) is still there: **Graphics & OBS** in the Studio header, or `#/live/<session>/graphics`.
@@ -18,14 +18,25 @@ Each session's graphics console (Preview → Take Live of Graphics Studio graphi
 2. A producer creates a session in **Live Map** (title, type, optional incident). The creator controls it.
 3. In the Studio, open **Session, people and control** and assign the other producers and map operators.
 
-**Ending a session:** when the broadcast is over, press **End session** in the Live Map Studio header (or **End** in the session list, or **End session** in the graphics console). Administrators and any producer of the session can end it, even without holding control (e.g. after the controller has left). Ending clears the live graphic, makes every OBS output for the session (graphics and live map) go blank and stop working, stops Producer Deck links from publishing, and makes the session read-only. The OBS remote-control (dock) link is kept, so the same OBS computer and its scenes can be used for the next session: see *The same OBS scenes, show after show* in the OBS remote control guide. It stays in the list so you can review, archive or delete it.
+**Ending a session:** when the broadcast is over, press **More → End session** in the Live Map Studio header (or **End** in the session list, or **End session** in the graphics console). Administrators and any producer of the session can end it, even without holding control (e.g. after the controller has left). Ending clears the live graphic, makes every OBS output for the session (graphics and live map) go blank and stop working, stops Producer Deck links from publishing, and makes the session read-only. The OBS remote-control (dock) link is kept, so the same OBS computer and its scenes can be used for the next session: see *The same OBS scenes, show after show* in the OBS remote control guide. It stays in the list so you can review, archive or delete it.
 
 **Deleting a session:** administrators, and the producer who created or runs a session, see **Delete** next to it in the Live Map session list. A session that is on air (or whose live map was taken live and not yet ended) can't be deleted: end it first (see above). Deleting removes its live map, preview, members, graphics history and every OBS output URL and Producer Deck link for it. Graphics Studio projects, map presets, Deck layouts and OBS scene layouts are kept, and the deletion is recorded in the activity log.
+
+## Build and Live modes
+
+The **Build | Live** switch in the Live Map Studio header changes which controls you see. It never changes the preview or what is on air.
+
+- **Build** has everything: all layers, radar sources, overlays, warnings and fires lists, OBS outputs, people and control. Less-used sections start folded; one you open stays open on that computer.
+- **Live** keeps only what you need during the show: **Scenes**, **Views**, **Quick layers**, drawing tools, the map, playback, the ON AIR monitor and **TAKE LIVE**.
+
+A session opens in Build until something has been taken live, then in Live. Your own choice is remembered per session on that computer.
+
+**Scenes** are the team's saved presets followed by eight starter scenes (radar, warnings, velocity, satellite, storm reports, future radar, SPC outlook, wildfires). Starter scenes keep the current view. Click a scene, or use **Previous / Next**: it loads into the **preview**, and TAKE LIVE puts it on air (with **Automatic sync** on, it goes straight to air). The scene that is on air is marked ON AIR; a scene you have since adjusted says *changed*. **Save view** saves the preview as a new team scene (rename, update or delete it in Build → Saved presets). Drag scenes to reorder them; the order and the thumbnails belong to that computer only.
 
 ## Running the map
 
 1. **Prepare in the preview** (yellow frame, "PREVIEW — NOT ON AIR"). Pan and zoom the map, search a place (city, address or `lat, lon`), pick a region, switch the radar product or station, toggle layers, adjust opacity, choose the basemap and overlays, select a warning or a fire, and draw annotations. Every change is saved to the server as the session's shared preview; other producers see it, nothing goes on air.
-2. **Check what is on air** in the red **ON AIR** monitor (right panel). It is exactly what the OBS outputs show. The line under it says whether the preview differs from air, and how.
+2. **Check what is on air** in the red **ON AIR** monitor (right panel in Build, under the scenes in Live). It is exactly what the OBS outputs show. The line under it says whether the preview differs from air, and how.
 3. **Take Live.** The exact preview version you were looking at becomes the live map. If someone changed the preview a moment earlier, Take Live is refused and the latest preview is shown, so you never send something you did not see.
 4. **Automatic sync** (optional, confirmed) streams every preview change straight to air, camera moves included. Use it for a moving segment and switch it off afterwards.
 5. **Lock live map** freezes what is on air: Take Live, automatic sync, the Deck in Live mode and Sentinel's panel are all refused until it is unlocked (by the controller or an administrator). The preview can still be prepared.
@@ -96,7 +107,7 @@ Freehand, arrow, circle (drag from the centre), line, polygon, text label, dista
 
 ## Producer Deck
 
-Open it from the Studio (**Open Producer Deck**, or **Copy Deck URL** for another device) and sign in with your own account. It shows large, colour-coded buttons:
+Open it from the Studio (**Deck** in the header, or **More → Copy Deck URL** for another device) and sign in with your own account. It shows large, colour-coded buttons:
 
 - **Preview / Live switch:** in Preview mode buttons change the shared preview; in Live mode they change the live map directly (controller only, refused while locked).
 - Buttons show the **actual synchronized state** (ring and green dot = active), grey out with the reason when unavailable (no control, locked, nothing selected, unsupported product), and show small status badges (station, speed, counts).

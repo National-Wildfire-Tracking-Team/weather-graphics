@@ -39,7 +39,8 @@
       this.styleId = s.style;
       this.map = new mapboxgl.Map({ container: this.mapEl, style: this.styleUrl(s.style), center: s.camera.center, zoom: s.camera.zoom + this.zoff(), bearing: s.camera.bearing, pitch: s.camera.pitch,
         projection: 'mercator', interactive: this.opts.interactive, attributionControl: false, logoPosition: 'bottom-right', fadeDuration: 0, preserveDrawingBuffer: !!this.opts.preserve,
-        maxPitch: 60, dragRotate: this.opts.interactive, pitchWithRotate: false });
+        maxPitch: 60, dragRotate: this.opts.interactive, pitchWithRotate: false,
+        trackResize: false });   // _ro below handles resizing; Mapbox's own tracking reports a resize as a user gesture, which would rewrite the shared camera
       this.map.on('error', e => { this.lastError = (e && e.error && e.error.message) || String(e); });
       await new Promise((res, rej) => { this.map.once('load', res); setTimeout(() => rej(new Error('The map did not load within 30 s (network or token problem).')), 30000); });
       this.map.on('style.load', () => this._installAll());

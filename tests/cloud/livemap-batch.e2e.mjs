@@ -19,6 +19,7 @@ await p.waitForSelector('#createSession'); await p.fill('#newSessionTitle', 'Bat
 await until(() => NS.LiveMap.debug && NS.LiveMap.debug.sync.previewVersion >= 1, null, 30000);
 
 // ---- single-station Level 3 products (KTLX: WSR-88D; clear air still sends valid products)
+await p.evaluate(() => document.querySelectorAll('#lmsLeft details').forEach(d => { d.open = true; })); await p.waitForTimeout(300);   // less-used sections start folded; an opened one stays open
 await p.click('#lmsSrcSite');
 await p.evaluate(() => NS.LiveMap.debug.sync.setPreview(Object.assign(NS.LiveMap.State.clone(NS.LiveMap.debug.sync.preview), { radar: Object.assign({}, NS.LiveMap.debug.sync.preview.radar, { source: 'site', site: 'KTLX', autoSite: false }) })));
 for (const [prod, code, re] of [['srv', 56, 'STORM-RELATIVE VELOCITY'], ['echoTops', 135, 'ECHO TOPS'], ['vil', 134, 'VERTICALLY INTEGRATED LIQUID'], ['hhc', 165, 'HYDROMETEOR CLASSIFICATION']]) {

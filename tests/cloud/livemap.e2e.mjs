@@ -55,6 +55,7 @@ check('output page background is transparent', await B.page.evaluate(() => getCo
 // ---------- A prepares the preview: region preset + layers, and it does NOT reach the output ----------
 await A.page.click('button[data-region="plains"]');
 check('regional preset changes the preview (Great Plains)', await until(A.page, () => NS.LiveMap.debug.sync.preview.region === 'Great Plains' && NS.LiveMap.debug.sync.previewVersion >= 2));
+await A.page.evaluate(() => document.querySelectorAll('#lmsLeft details').forEach(d => { d.open = true; })); await A.page.waitForTimeout(300);   // less-used sections start folded; an opened one stays open
 await A.page.check('input[data-layer="lsr"]');
 check('layer toggled in the preview', await until(A.page, () => NS.LiveMap.debug.sync.preview.layers.lsr.on));
 await sleep(5000);
